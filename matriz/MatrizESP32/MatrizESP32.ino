@@ -123,6 +123,10 @@
 //  2.0.10 (23-dic-2026): hora local en las ciudades del mundo y, en cada moneda, la hora de la ciudad más
 //  importante de su huso (euro: Fráncfort; libra: Londres; yen: Tokio...). Calculada en la placa (logica.h).
 //  2.0.11 (23-dic-2026): noticia de NASA Ciencia en español (canal oficial ciencia.nasa.gov), de los últimos 7 días.
+//  2.0.18 (24-dic-2026): los avisos (sismo, tsunami, dólar, goles, F1, última hora, fichajes...) cortan al momento
+//  lo que esté pasando, sin esperar a que termine el texto ni a la hora. Uno menos importante no corta a otro
+//  (tsunami > sismo > urgentes > los demás); el cortado vuelve a la cola. De noche, igual que antes, solo urgentes.
+//  Al terminar el aviso, el mensaje que se cortó vuelve a salir desde su parte y la rueda sigue donde iba.
 //  2.0.17 (24-dic-2026): la actualización por internet usa el mismo esquema que el tablero: la carpeta
 //  matriz/binarios del repositorio proyectos-esp32, que llena sola la tarea automática de GitHub
 //  (version.txt, manifiesto.txt con tamaño y MD5, matriz_MAX7219_8x32.bin). Revisa 3 minutos después de
@@ -174,7 +178,7 @@ bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.17"
+#define VERSION "2.0.18"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -2342,6 +2346,33 @@ void mostrarHora(uint32_t quedaMs) {
   if (PANT.anchoTexto(hora) > PANT.columnas()) PANT.mostrar(hora, EF_CORRER, EF_CORRER, 0, AJ.velocidad);
   else PANT.mostrar(hora, EF_CAER, EF_SUBIR, quedaMs > 300 ? quedaMs : 300, AJ.velocidad);
 }
+bool volverATexto = false;                          // 2.0.18: al terminar el aviso, ¿se retoma el mensaje que se cortó?
+// 2.0.18: si llegó un aviso, corta lo que esté pasando y sale ya. true si empezó un aviso.
+bool avisoAlMomento() {
+  // importancia: el de más corta al de menos, nunca al revés (lambdas: el IDE no les arma prototipos)
+  auto prioridad = [](const Aviso& a) { return a.son == SON_TSUNAMI ? 3 : a.son == SON_SISMO ? 2 : a.urgente ? 1 : 0; };
+  auto devolver = [](const Aviso& a) {             // el cortado vuelve a la cola, de primero (sin quitar uno urgente)
+    if (nAvisos >= MAX_AVISOS) { int i = nAvisos - 1; while (i >= 0 && avisos[i].urgente) i--; if (i < 0) return; quitarAviso(i); }
+    for (int j = nAvisos; j > 0; j--) avisos[j] = avisos[j - 1];
+    avisos[0] = a; nAvisos++;
+  };
+  bool noche = deNoche();
+  {
+    std::lock_guard<std::mutex> candado(muAvisos);
+    int i = elegirAviso(noche); if (i < 0) return false;
+    if (estado == E_AVISO) {
+      if (prioridad(avisos[i]) <= prioridad(avisoMostrado)) return false;   // no corta a uno igual o más importante
+      Aviso cortado = avisoMostrado; avisoMostrado = avisos[i]; quitarAviso(i); devolver(cortado);
+    } else {
+      volverATexto = estado == E_TEXTO && parteActual < nPartes;
+      avisoMostrado = avisos[i]; quitarAviso(i);
+    }
+  }
+  parpadeoDesde = 0; fechaParpadeo = 0; fechaCorre = false; rotuloDesde = 0; PANT.encender(true);
+  estado = E_AVISO; avisoVeces = 0; avisoActual = 0; pasarAviso();
+  if (!noche || avisoMostrado.urgente) sonar(avisoMostrado.son);
+  return true;
+}
 void entrarHora() { if (rotuloDesde) { rotuloDesde = 0; PANT.encender(true); }   // 2.0.6
   formato12 = AJ.alternar ? !formato12 : AJ.hora12; estado = E_HORA; tEstado = millis(); bajado = false; climaHora = 0; fechaPaso = 0; mensajesSinHora = 0; textoHora(hora, sizeof(hora)); mostrarHora(SEG_HORA * 1000UL); }
 
@@ -2606,6 +2637,7 @@ void loop() {
     if (debe != prendida) { prendida = debe; PANT.encender(debe); }
   } else if (!prendida) { prendida = true; PANT.encender(true); }
 
+  avisoAlMomento();                                // 2.0.18: los avisos no esperan
   switch (estado) {
     case E_HORA: {
       if (fechaParpadeo) {                             // 1.7: "¡Festivo!" parpadea 3 s
@@ -2725,7 +2757,8 @@ void loop() {
       }
       if (PANT.termino()) {
         if (++avisoVeces < 3) pasarAviso();
-        else entrarHora();
+        else if (volverATexto && parteActual < nPartes) { volverATexto = false; estado = E_TEXTO; mostrarParte(); }   // 2.0.18: sigue donde iba
+        else { volverATexto = false; entrarHora(); }
       }
       break;
   }
