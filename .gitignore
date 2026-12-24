@@ -1,0 +1,5 @@
+# Nada privado en este repositorio público
+datos_privados.h
+**/datos_privados.h
+build/
+*.zip

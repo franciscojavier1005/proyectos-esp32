@@ -1,0 +1,102 @@
+// =====================================================================
+//  cache.h — 1.4: copia de los últimos datos en la memoria de la placa.
+//  Al encender, el tablero muestra enseguida lo último que tenía (con la
+//  hora del dato, "*14:05", arriba a la derecha) mientras el Wi-Fi conecta
+//  y se renuevan las cifras por detrás. Se guarda cada 30 minutos, y los
+//  titulares cada 2 horas, para no gastar la memoria flash.
+// =====================================================================
+#pragma once
+#include <Preferences.h>
+#include "datos.h"
+
+#define CACHE_VERSION 16   // 1.9: 20 ciudades y estado del mar
+//      (antes 15)   // 1.4 (20-dic): más cripto y materias, 6 días
+struct CopiaDatos {
+  uint16_t version; uint32_t firma;        // firma = monedas y acciones configuradas (si cambian, no se usa)
+  Clima clima; EstadoFuente fClima;
+  CiudadDato ciudades[MAX_CIUDADES]; EstadoFuente fCiudades;
+  float trm, trmAnterior; char trmFecha[12]; float trmSerie[MAX_TRM]; int nTrmSerie; EstadoFuente fTrm;
+  float usdMercado, monedaCop[MAX_MONEDAS]; EstadoFuente fMonedas;
+  Cripto btc, eth, alt[N_ALT]; EstadoFuente fCripto;
+  float metalUsd[3]; EstadoFuente fMetal[3];
+  Cotiz materia[N_MATERIAS];
+  Cotiz accion[MAX_ACCIONES];
+  Extremo mareas[10]; int nMareas; EstadoFuente fMarea;
+};
+struct CopiaTitular { char texto[180]; char fuente[32]; };
+
+static uint32_t firmaAjustes() {
+  uint32_t h = 2166136261u;
+  String s = AJ.txtMonedas + "|" + AJ.txtAcciones + "|" + AJ.txtCiudades;
+  for (unsigned i = 0; i < s.length(); i++) { h ^= (uint8_t)s[i]; h *= 16777619u; }
+  return h;
+}
+
+void cargarCopia() {
+  Preferences p; if (!p.begin("cache", true)) return;
+  static CopiaDatos c;                     // estática: no gasta pila
+  if (p.getBytesLength("datos") == sizeof(c) && p.getBytes("datos", &c, sizeof(c)) == sizeof(c)
+      && c.version == CACHE_VERSION && c.firma == firmaAjustes()) {
+    clima = c.clima; fClima = c.fClima; fClima.ok = false;
+    for (int i = 0; i < MAX_CIUDADES; i++) ciudadDato[i] = c.ciudades[i];
+    fCiudades = c.fCiudades; fCiudades.ok = false;
+    trm = c.trm; trmAnterior = c.trmAnterior; memcpy(trmFecha, c.trmFecha, sizeof(trmFecha));
+    memcpy(trmSerie, c.trmSerie, sizeof(trmSerie)); nTrmSerie = c.nTrmSerie; fTrm = c.fTrm; fTrm.ok = false;
+    usdMercado = c.usdMercado; memcpy(monedaCop, c.monedaCop, sizeof(monedaCop)); fMonedas = c.fMonedas; fMonedas.ok = false;
+    btc = c.btc; eth = c.eth; for (int i = 0; i < N_ALT; i++) alt[i] = c.alt[i]; fCripto = c.fCripto; fCripto.ok = false;
+    for (int i = 0; i < 3; i++) { metalUsd[i] = c.metalUsd[i]; fMetal[i] = c.fMetal[i]; fMetal[i].ok = false; }
+    for (int i = 0; i < N_MATERIAS; i++) { materia[i] = c.materia[i]; materia[i].f.ok = false; }
+    for (int i = 0; i < MAX_ACCIONES; i++) { accion[i] = c.accion[i]; accion[i].f.ok = false; }
+    memcpy(mareas, c.mareas, sizeof(mareas)); nMareas = c.nMareas; fMarea = c.fMarea; fMarea.ok = false;
+    Serial.println("[Copia] datos anteriores cargados");
+  }
+  static CopiaTitular t[MAX_TEMAS];
+  if (p.getBytesLength("titul") == sizeof(t) && p.getBytes("titul", t, sizeof(t)) == sizeof(t)
+      && p.getUInt("tfirma", 0) == (uint32_t)AJ.nTemas) {
+    for (int i = 0; i < AJ.nTemas; i++) if (t[i].texto[0]) {
+      memcpy(titulares[i][0].texto, t[i].texto, sizeof(t[i].texto)); memcpy(titulares[i][0].fuente, t[i].fuente, sizeof(t[i].fuente));
+      nTitulares[i] = 1;
+    }
+  }
+  p.end();
+}
+
+void guardarCopia(bool conTitulares) {
+  static CopiaDatos c; memset((void*)&c, 0, sizeof(c));
+  c.version = CACHE_VERSION; c.firma = firmaAjustes();
+  c.clima = clima; c.fClima = fClima;
+  for (int i = 0; i < MAX_CIUDADES; i++) c.ciudades[i] = ciudadDato[i];
+  c.fCiudades = fCiudades;
+  c.trm = trm; c.trmAnterior = trmAnterior; memcpy(c.trmFecha, trmFecha, sizeof(trmFecha));
+  memcpy(c.trmSerie, trmSerie, sizeof(trmSerie)); c.nTrmSerie = nTrmSerie; c.fTrm = fTrm;
+  c.usdMercado = usdMercado; memcpy(c.monedaCop, monedaCop, sizeof(monedaCop)); c.fMonedas = fMonedas;
+  c.btc = btc; c.eth = eth; for (int i = 0; i < N_ALT; i++) c.alt[i] = alt[i]; c.fCripto = fCripto;
+  for (int i = 0; i < 3; i++) { c.metalUsd[i] = metalUsd[i]; c.fMetal[i] = fMetal[i]; }
+  for (int i = 0; i < N_MATERIAS; i++) c.materia[i] = materia[i];
+  for (int i = 0; i < MAX_ACCIONES; i++) c.accion[i] = accion[i];
+  memcpy(c.mareas, mareas, sizeof(mareas)); c.nMareas = nMareas; c.fMarea = fMarea;
+  Preferences p; if (!p.begin("cache", false)) return;
+  p.putBytes("datos", &c, sizeof(c));
+  if (conTitulares) {
+    static CopiaTitular t[MAX_TEMAS]; memset(t, 0, sizeof(t));
+    for (int i = 0; i < AJ.nTemas; i++) if (nTitulares[i] > 0) {
+      memcpy(t[i].texto, titulares[i][0].texto, sizeof(t[i].texto)); memcpy(t[i].fuente, titulares[i][0].fuente, sizeof(t[i].fuente));
+    }
+    p.putBytes("titul", t, sizeof(t)); p.putUInt("tfirma", (uint32_t)AJ.nTemas);
+  }
+  p.end();
+  Serial.printf("[Copia] guardada (%u bytes%s)\n", (unsigned)sizeof(c), conTitulares ? " + titulares" : "");
+}
+
+// Llamar en el loop: guarda a los 5 minutos de encendido (ya hay datos frescos)
+// y luego cada 30 minutos; los titulares, cada 2 horas.
+void copiaSiToca() {
+  static uint32_t ultima = 0, ultimaTit = 0; static bool primera = true;
+  uint32_t ahora = millis();
+  if (primera ? ahora < 300000UL : ahora - ultima < 1800000UL) return;
+  bool hayAlgo = fClima.ok || fTrm.ok || fCripto.ok || fMonedas.ok;
+  if (!hayAlgo) { ultima = ahora; primera = false; return; }
+  bool tit = primera || ahora - ultimaTit >= 7200000UL;
+  guardarCopia(tit);
+  ultima = ahora; primera = false; if (tit) ultimaTit = ahora;
+}

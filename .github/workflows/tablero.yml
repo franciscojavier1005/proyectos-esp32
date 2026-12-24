@@ -1,0 +1,50 @@
+# Compila el tablero ESP32-C3 para cada pantalla y deja los binarios en tablero/binarios,
+# de donde las placas se actualizan solas. Corre cuando cambia el código del tablero.
+name: Tablero - compilar y publicar
+on:
+  push:
+    branches: [main]
+    paths: ['tablero/**', '!tablero/binarios/**', '.github/workflows/tablero.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: tablero, cancel-in-progress: false }
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Placas y librerías
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "Adafruit GFX Library" "Adafruit SSD1306" "Adafruit SH110X" "Adafruit ST7735 and ST7789 Library" "Adafruit ILI9341" "U8g2_for_Adafruit_GFX" "ArduinoJson" "Adafruit NeoPixel"
+      - name: Compilar las tres pantallas
+        run: |
+          set -e
+          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs,FlashSize=4M"
+          mkdir -p salida
+          for par in Tablero_OLED13_SH1106:SH1106_128x64 Tablero_OLED096_SSD1306:SSD1306_128x64 Tablero_LCD12864_ST7920:ST7920_128x64; do
+            car=${par%%:*}; pan=${par##*:}
+            arduino-cli compile --fqbn "$FQBN" --output-dir build/$car tablero/$car
+            cp build/$car/$car.ino.bin salida/tablero_$pan.bin
+          done
+          V=$(grep '#define VERSION ' tablero/Tablero_OLED13_SH1106/config.h | cut -d'"' -f2)
+          echo "$V" > salida/version.txt
+          : > salida/manifiesto.txt
+          for f in salida/tablero_*.bin; do
+            p=$(basename $f .bin); p=${p#tablero_}
+            echo "$p $(stat -c %s $f) $(md5sum $f | cut -d' ' -f1)" >> salida/manifiesto.txt
+          done
+          cat salida/manifiesto.txt
+      - name: Publicar en tablero/binarios
+        run: |
+          cp salida/* tablero/binarios/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tablero/binarios
+          git diff --cached --quiet || git commit -m "Tablero: binarios de la versión $(cat salida/version.txt) [skip ci]"
+          git push
