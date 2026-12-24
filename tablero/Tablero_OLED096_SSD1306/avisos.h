@@ -244,9 +244,40 @@ void colorDeAlerta(TipoAlerta t, int8_t dir, uint8_t& r, uint8_t& g, uint8_t& b)
     default:         r = 0;   g = 255; b = 40;  break;                     // verde: gol
   }
 }
+// 2.0.6 (24-dic, pedido suyo): un aviso que llega mientras sale otro más importante ya no se
+// pierde: espera en una cola corta y sale apenas termina el otro, con su sonido y su luz. Si uno
+// más importante corta a otro que aún tenía tiempo, el cortado vuelve a la cola. En la cola manda
+// la importancia y, entre iguales, el que llegó primero. Lo que lleva 30 min esperando se descarta
+// (ya no es noticia). De noche solo sale de la cola el tsunami; lo demás espera o se vence.
+#define MAX_COLA_AVISOS 4
+#define COLA_VENCE_MS (30UL * 60UL * 1000UL)
+struct AvisoEnCola { TipoAlerta tipo; char t1[40], t2[64], t3[180]; uint32_t durSeg, llego; int8_t dir; };
+AvisoEnCola colaAvisos[MAX_COLA_AVISOS]; int nColaAvisos = 0;
+void encolarAviso(TipoAlerta tipo, const char* t1, const char* t2, const char* t3, uint32_t durSeg, int8_t dir) {
+  for (int i = 0; i < nColaAvisos; i++)              // el mismo aviso no se repite en la cola
+    if (colaAvisos[i].tipo == tipo && !strcmp(colaAvisos[i].t1, t1) && !strcmp(colaAvisos[i].t3, t3)) return;
+  int pos = nColaAvisos;
+  if (nColaAvisos >= MAX_COLA_AVISOS) {              // llena: sale el menos importante (y entre iguales, el más viejo)
+    int peor = 0;
+    for (int i = 1; i < nColaAvisos; i++) {
+      int pi = prioridad(colaAvisos[i].tipo), pp = prioridad(colaAvisos[peor].tipo);
+      if (pi < pp || (pi == pp && colaAvisos[i].llego < colaAvisos[peor].llego)) peor = i;
+    }
+    if (prioridad(tipo) < prioridad(colaAvisos[peor].tipo)) { Serial.printf("[Alerta] cola llena: %s se descarta\n", t1); return; }
+    pos = peor;
+  } else nColaAvisos++;
+  AvisoEnCola& a = colaAvisos[pos];
+  a.tipo = tipo; a.durSeg = durSeg < 15 ? 15 : durSeg; a.llego = millis(); a.dir = dir;
+  snprintf(a.t1, sizeof a.t1, "%s", t1); snprintf(a.t2, sizeof a.t2, "%s", t2); snprintf(a.t3, sizeof a.t3, "%s", t3);
+  Serial.printf("[Alerta] %s espera su turno (%d en cola)\n", t1, nColaAvisos);
+}
 bool lanzarAlerta(TipoAlerta tipo, const char* t1, const char* t2, const char* t3, uint32_t durSeg, int8_t dir = 0) {
   if (alertaGeneralActiva() && prioridad(alerta.tipo) > prioridad(tipo)) {
-    Serial.printf("[Alerta] %s queda tapada por otra más importante\n", t1); return false;
+    encolarAviso(tipo, t1, t2, t3, durSeg, dir); return false;   // 2.0.6: espera su turno
+  }
+  if (alertaGeneralActiva() && (alerta.tipo != tipo || strcmp(alerta.t3, t3))) {   // 2.0.6: el que se corta vuelve a la cola
+    uint32_t resta = (alerta.durMs - (millis() - alerta.desde)) / 1000UL;
+    if (resta >= 10) encolarAviso(alerta.tipo, alerta.t1, alerta.t2, alerta.t3, resta, alerta.dir);
   }
   alerta.dir = dir;
   switch (tipo) {                                   // melodía corta en el zumbador pasivo (el tsunami usa el activo)
@@ -274,6 +305,23 @@ bool lanzarAlerta(TipoAlerta tipo, const char* t1, const char* t2, const char* t
   snprintf(alerta.t3, sizeof(alerta.t3), "%s", t3);
   Serial.printf("[Alerta] %s | %s | %s\n", t1, t2, t3);
   return true;
+}
+// 2.0.6: en el loop, cuando no hay aviso en pantalla: saca el siguiente de la cola
+bool sacarDeCola() {
+  if (alertaGeneralActiva() || nColaAvisos == 0) return false;
+  for (int i = 0; i < nColaAvisos; ) {               // lo vencido ya no es noticia
+    if (millis() - colaAvisos[i].llego > COLA_VENCE_MS) { colaAvisos[i] = colaAvisos[--nColaAvisos]; } else i++;
+  }
+  bool noche = nocheSilencio(); int mejor = -1;
+  for (int i = 0; i < nColaAvisos; i++) {
+    if (noche && colaAvisos[i].tipo != AL_TSUNAMI) continue;   // de noche espera (o se vence)
+    if (mejor < 0 || prioridad(colaAvisos[i].tipo) > prioridad(colaAvisos[mejor].tipo) ||
+        (prioridad(colaAvisos[i].tipo) == prioridad(colaAvisos[mejor].tipo) && colaAvisos[i].llego < colaAvisos[mejor].llego)) mejor = i;
+  }
+  if (mejor < 0) return false;
+  AvisoEnCola a = colaAvisos[mejor]; colaAvisos[mejor] = colaAvisos[--nColaAvisos];
+  Serial.printf("[Alerta] sale de la cola: %s\n", a.t1);
+  return lanzarAlerta(a.tipo, a.t1, a.t2, a.t3, a.durSeg, a.dir);
 }
 void silenciarAlerta() { alerta.silenciada = true; luzEv.durMs = 0; zumbador(false); callarMelodia(); luzApagar(); }
 // ¿Puede parpadear la pantalla? De noche solo con tsunami o sismo fuerte.

@@ -2479,6 +2479,7 @@ void loop() {
     return;
   }
   // alertas generales (tsunami, puja, dólar, gol, F1): interrumpen la rotación y parpadean
+  sacarDeCola();                                 // 2.0.6: si terminó un aviso, sale el que esperaba su turno
   if (alertaGeneralActiva()) {
     if (!mostrandoAlerta || alerta.nueva || cambioFase) {
       alerta.nueva = false; mostrandoAlerta = true;

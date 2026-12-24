@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.5 PARA: LCD gráfica 12864 (controlador ST7920)
+//  VERSIÓN 2.0.6 PARA: LCD gráfica 12864 (controlador ST7920)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.5"
+#define VERSION        "2.0.6"
 #define VERSION_FECHA  "24-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
