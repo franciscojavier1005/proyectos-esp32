@@ -1,0 +1,2732 @@
+// =====================================================================
+//  MatrizESP32.ino — matriz LED MAX7219 de 8x32 con un ESP32-C3 Super Mini.
+//  Francisco, Tumaco, 20-dic-2026. Versión 1.0, aparte del tablero ESP32-C3.
+//
+//  Muestra lo más importante, como texto que corre:
+//   - la hora (quieta unos segundos entre mensaje y mensaje),
+//   - divisas con siglas de bolsa: TRM oficial, USD/COP y EUR/COP,
+//   - petróleo BRENT y WTI, cacao (USD por tonelada) y tecnología (MCHP, MSFT, GOOGL, AMZN),
+//   - Tumaco: temperatura, probabilidad de lluvia y presión; una frase de cómo van estos
+//     días (lluvia medida por el IDEAM y lo que viene); luna y próxima pleamar; último sismo,
+//   - otras ciudades: BOG, CAL, PAS y PER con su temperatura,
+//   - resultados puntuales de las últimas 24 h: Ferrari en la F1, David Alonso, Aprilia
+//     y deportistas colombianos,
+//   - el marcador de sus equipos, solo los días que juegan,
+//   - y los avisos solo cuando ocurren: gol de sus equipos, sismo cercano,
+//     tsunami, cortes de luz (Cedenar) y bombeo o cortes de agua (Aguas de Tumaco,
+//     sector Proyecto Ciudadela).
+//  De noche (22 a 5, editable): brillo bajo y solo la hora; sismo y tsunami sí pasan.
+//
+//  Fuentes (las mismas del tablero). Oficiales: TRM (Superfinanciera, datos.gov.co),
+//  sismos (Servicio Geológico Colombiano; si falla, USGS), tsunami (NOAA)
+//  y lluvia medida (IDEAM). No oficiales, marcadas con "*": dólar del mercado, petróleo,
+//  cacao y acciones (Yahoo), euro (ExchangeRate-API), clima y marea (Open-Meteo), partidos (ESPN), Ferrari (Jolpica) y
+//  resultados deportivos (titulares de Google Noticias). Cortes: Google Noticias.
+//
+//  Animaciones: cada nombre y cada valor entran y salen con un efecto distinto al
+//  azar (caer, subir, abrir, persiana, disolver...); lo largo pasa corriendo. La
+//  hora cae desde arriba y, si cambia el minuto, entra la nueva.
+//
+//  Librerías (Gestor de bibliotecas de Arduino): MD_Parola y MD_MAX72XX (de
+//  majicDesigns) y ArduinoJson 7. Placa: "ESP32C3 Dev Module" (núcleo esp32 3.x),
+//  con "USB CDC On Boot: Enabled" para ver los mensajes en el monitor serie.
+//
+//  Ajustes: http://matriz.local o la IP que sale en la matriz al conectarse.
+//  1.3 (20-dic-2026): lo mismo del tablero, en líneas cortas: divisas de Europa, Latinoamérica
+//  y Asia con su triangulito, índices (Dow, S&P 500, Nasdaq, COLCAP), tecnológicas y colombianas
+//  en Nueva York, energía, metales, agro y granos en pesos por kilo, cacao también en COP/kg,
+//  cripto, economía de Colombia (BanRep, inflación, desempleo, usura, libranza y CDT), próximas
+//  horas de Tumaco, noticias por temas (deportes primero, mundo, Colombia, medio ambiente...) y
+//  la hora que alterna 12 y 24 horas.
+//  1.4 (20-dic-2026): copia de los últimos datos en la memoria de la placa, como el tablero.
+//  Al encender muestra enseguida lo último que tenía mientras conecta y renueva; si se cae el
+//  Wi-Fi sigue rotando con lo que tiene. Lo que viene de la copia o lleva mucho sin renovarse
+//  sale con "(dato de las 2:05 pm)". Se guarda cada 10 minutos y los titulares cada 30.
+//  Las descargas corren en una tarea aparte: la matriz no se detiene a esperar datos.
+//  Bienvenida nueva al encender: saludo, "Tablero informativo Tumaco" y la fanfarria.
+//  1.5 (21-dic-2026): todos los textos en minúscula llevan su tilde (próxima, días, economía...).
+//  Las mayúsculas siguen sin tilde.
+//  1.6 (21-dic-2026): titulares completos, corriendo como en la OLED (sin "..."); avisos largos sin
+//  cortar; la copia de los titulares va en la memoria de archivos (LittleFS); temas de lanzamientos
+//  (Intel, Apple, Microchip, ESP32, Raspberry Pi), Claude, OpenAI y Google; el cacao en pesos
+//  por kilo quieto y parpadeando; el sismo de la rueda solo si fue hoy.
+//  1.7 (21-dic-2026): ciudades con el nombre completo (y Medellín), con ícono, temperatura,
+//  máxima/mínima y lluvia; y ciudades del mundo por turnos. La fecha con el día de la semana
+//  junto a la hora; si es festivo en Colombia, "¡Festivo!" parpadea y sale su nombre (fecha.h,
+//  calculado en la placa). Villancicos en la hora en punto, del 1 de diciembre al 6 de enero
+//  (villancicos.h), nunca de noche; se apagan en Ajustes.
+//  1.8 (21-dic-2026): todo indicador que cambió (dólar, TRM, divisas, índices, acciones,
+//  materias primas, cripto, cacao) se detiene: el precio y su variación con el triangulito
+//  quedan quietos y parpadean (3 s y 2 s; el dólar y el cacao, 5 s y 3 s). Lo que no se movió
+//  ("=") pasa corriendo en una sola línea, sin detenerse.
+//  1.9 (21-dic-2026): además del ícono, el estado del tiempo en palabras ("parcialmente nublado",
+//  "lluvia ligera"...) antes de la lluvia: en Tumaco, junto a la hora y en las ciudades.
+//  1.9.1 (21-dic-2026): corrige dos errores al compilar en el IDE de Arduino: ItemInd pasa a logica.h
+//  y el ?: de las ciudades usa JsonVariant en sus tres lados.
+//  1.9.2 (21-dic-2026): de noche (10 pm a 5 am) ya no sale solo la hora: cada 2 minutos (editable
+//  en Ajustes) pasan, con pocos detalles, la temperatura con su ícono, el estado del tiempo, la
+//  humedad y la fase de la luna de Tumaco, y un titular completo de lo más relevante (deportes,
+//  mundo, Colombia, geopolítica, guerras, pandemias, medio ambiente, Claude); entre medias, la
+//  hora. Sin sonido y con brillo de noche. Sismo y tsunami siguen pasando.
+//  El precio del cacao en Colombia (Agronet) sale primero, quieto y parpadeando, más que el de Nueva York (5 s).
+//  1.9.3 (21-dic-2026): el cacao de Colombia parpadea 10 s de fábrica (editable en Ajustes, 3 a 30).
+//  1.9.4 (21-dic-2026): dos villancicos más en villancicos.h: Los peces en el río y Campana sobre campana.
+//  1.9.5 (21-dic-2026): cuatro más: Dulce Jesús mío, La marimorena, Ay del Chiquirritín y Arre borriquito (10).
+//  Al encender, después del saludo, sale la versión del programa ("v1.9.5").
+//  2.0 (22-dic-2026, pedidos por llamada):
+//   - Nada queda pegado: lo que parpadea sale con un efecto y la matriz se borra antes de cada texto;
+//     entre indicadores de una misma línea van tres espacios.
+//   - Siempre se detienen y parpadean: dólar (TRM y USD/COP), euro, bitcoin, Brent, cacao de
+//     Colombia, tasa del Banco de la República, inflación y café. Los demás indicadores salen solo si
+//     cambian más de 5 % en el día (editable); los títulos pasan con un efecto, sin quedarse quietos.
+//   - Sismos y tsunami primero: la alerta de tsunami va antes que todo; en la rueda, los 5 sismos más
+//     fuertes y cercanos de hoy y de ayer (nada más viejo).
+//   - Estado del mar en la costa de Nariño (Bocagrande y Cabo Manglares en Tumaco, Salahonda, Mosquera,
+//     La Tola, El Charco e Iscuandé): olas y mar de fondo; aviso de mar de leva y de marea alta con
+//     oleaje fuerte.
+//   - Clima: São Paulo y Río de Janeiro. Noticias del mercado del cacao (bolsa, clima en África,
+//     norma europea antideforestación) después de los precios del cacao.
+//   - Saludo para la familia (va en la sala) y mensajes del día (contenidos.h): dato curioso, reto de
+//     matemáticas, efeméride, frases, historia de Tumaco, versículo, plantas medicinales, consejos de
+//     la casa, el perro, valores, tiempo libre, STEAM, lectura y música; recordatorio de la noche.
+//  2.0.1 (23-dic-2026): el versículo se baja cada día de bible-api.com (Reina-Valera 1909) y la
+//  efeméride de Wikipedia en español ("Un día como hoy", solo ciencia y tecnología); lo guardado en
+//  contenidos.h queda de respaldo sin internet. El reto de matemáticas cambia cada 3 horas y trae la
+//  respuesta del anterior.
+//  2.0.2 (23-dic-2026): al encender, primero el Wi-Fi: reloj de arena mientras prueba cada red
+//  guardada (3 intentos por red, con su nombre y "1/3", "2/3"...); al conectar, "Conectada a...",
+//  la hora de internet, la bienvenida y los datos recién bajados (lo guardado no sale los primeros
+//  3 minutos). Si no conecta a ninguna, la bienvenida y lo guardado con la hora del dato, y sigue
+//  intentando por detrás. Sin hora de internet dice "Sin hora" (antes "--:--"). En 12 horas, el
+//  am/pm va pegado a la hora ("9:45am").
+//  2.0.3 (23-dic-2026): Wi-Fi para encontrar y sostener mejor la red: radio sin ahorro de energía,
+//  búsqueda en todos los canales y el punto de acceso de mejor señal, canales de Colombia y potencia
+//  en Ajustes (8,5 dBm de fábrica, lo que mejor le va a la antena de la Super Mini). Al conectar, el
+//  nombre completo de la red pasa en cada intento y al final "¡Conexión lista!" con la señal.
+//  2.0.4 (23-dic-2026): las redes de config.h mandan cuando se cambian (sin borrar la flash); al
+//  encender primero busca ("Buscando redes") y prueba las guardadas que ve, de la mejor señal a la peor;
+//  no busca mientras alguien esté en Matriz-Config; hora con dos puntos angostos si llega al borde;
+//  am/pm a una columna; saludo con el apellido de la familia.
+//  2.0.5 (23-dic-2026): corregido el texto que corría ilegible en la 2.0.4 ("mmmmh"): medir el ancho
+//  de la hora en plena animación pisaba la letra que MD_Parola estaba dibujando. Ahora el ancho se
+//  calcula aparte (pantalla.h, anchoTexto) sin tocar el búfer de MD_Parola.
+//  2.0.6 (23-dic-2026): el Wi-Fi se busca por detrás, sin mostrar el proceso ni insistir; solo avisa al
+//  conectar. Avisos de puja y marea con un rótulo
+//  que parpadea antes de pasar. Retos de matemáticas: 24 clases.
+//  2.0.8 (23-dic-2026): cacao de Colombia leído de la portada de Agronet (último precio semanal, oficial)
+//  más 500 COP por kilo (Ajustes); el guardado queda solo de respaldo. Fechas especiales (Navidad,
+//  Nochebuena, Año Nuevo, Día de la Madre...) parpadean el día del evento, como los festivos. Saludo según
+//  la hora con "¡Feliz Navidad!" o "¡Feliz Año Nuevo!" en temporada. Versión al encender más discreta.
+//  Alarmas de puja, mar de leva y oleaje: el zumbador suena en cada pasada.
+//  2.0.9 (23-dic-2026): el kilo de cacao (Agronet + 500) se sube al siguiente múltiplo de 500, como él
+//  pidió: 16.000, 16.500, 17.000...
+//  2.0.10 (23-dic-2026): hora local en las ciudades del mundo y, en cada moneda, la hora de la ciudad más
+//  importante de su huso (euro: Fráncfort; libra: Londres; yen: Tokio...). Calculada en la placa (logica.h).
+//  2.0.11 (23-dic-2026): noticia de NASA Ciencia en español (canal oficial ciencia.nasa.gov), de los últimos 7 días.
+//  2.0.17 (24-dic-2026): la actualización por internet usa el mismo esquema que el tablero: la carpeta
+//  matriz/binarios del repositorio proyectos-esp32, que llena sola la tarea automática de GitHub
+//  (version.txt, manifiesto.txt con tamaño y MD5, matriz_MAX7219_8x32.bin). Revisa 3 minutos después de
+//  conectarse y luego cada 6 horas; verifica tamaño y MD5 antes de instalar, y no reinstala una versión que falló.
+//  2.0.16 (24-dic-2026, por llamada): el código ya no lleva nombres de la familia (el repositorio de GitHub es
+//  público): el saludo, el niño de los retos, quien cocina y el perro se escriben en Ajustes y quedan en la placa;
+//  sin escribirlos sale "familia", "el niño", "mamá" y "el perro". Los fichajes del América avisan en la pretemporada de
+//  cada liga, todos los años (60 días antes del arranque de la Liga I y de la Liga II, fechas en Ajustes).
+//  2.0.15 también: zumbador activo o pasivo (config.h o Ajustes) y config.h preparado para crecer (N_MODULOS, N_FILAS).
+//  2.0.15 (24-dic-2026, por llamada): las contrataciones nuevas del América de Cali salen de repente, como aviso
+//  con "¡FICHA!" parpadeando y su sonido, una vez por noticia, hasta que arranque la Liga 2027-I (23-ene-2027,
+//  según la Dimayor); la fecha se cambia en Ajustes y después de ella no busca más.
+//  2.0.14 (24-dic-2026): ACTUALIZACIÓN POR INTERNET (OTA), como pidió Francisco: la placa revisa sola si hay
+//  versión nueva en la misma carpeta de descargas de GitHub que el tablero (matriz_version.txt y
+//  MatrizESP32.ino.bin), a los 10 minutos de encender y cada madrugada a las 3, la baja y se reinicia con
+//  ella. Si la versión nueva no logra conectarse y funcionar 3 minutos, la placa vuelve sola a la anterior.
+//  Desde esta versión el esquema de particiones es "Minimal SPIFFS (1.9MB APP with OTA)", no "Huge APP".
+//  2.0.13 (24-dic-2026, pedidos por llamada): los retos para el niño son problemas redactados con cosas de la
+//  casa (el arroz, el botellón, la leche, el sancocho, la huerta), sobre todo de multiplicar y de capacidad y
+//  volumen, con nivel que sube cada 2 semanas; la respuesta ya no va junto al reto: sale sola 8 pantallas
+//  después. "COLOMBIA GANA" máximo una vez al día y sin repetir la misma noticia con otras palabras (7 días);
+//  igual "ÚLTIMA HORA" (2 días). Un titular de tema que sigue igual más de un día sale cada 6 horas.
+//  2.0.12 (24-dic-2026): saludo a la familia sin el "&" (él lo pidió el 23-dic). En un festivo sin
+//  fecha especial parpadea "¡Feliz festivo!" (antes "¡Festivo!"), y el 19 de marzo "¡Día del Hombre!", como en el tablero.
+//  2.0.7 (23-dic-2026): se quita la letra gruesa de la matriz. Él la probó: "se ve gruesa y no se lee
+//  bien"; la negrita era solo para las OLED. La matriz vuelve a la letra normal de la 2.0.5.
+//  IMPORTANTE AL COMPILAR (desde la 2.0): el programa ocupa 1,44 MB y no cabe en la partición de
+//  fábrica (1,25 MB). En el IDE: Herramientas -> Partition Scheme -> "Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)" (2.0.14; antes Huge APP).
+// =====================================================================
+#include <WiFi.h>
+#include <esp_wifi.h>          // 2.0.3: país (canales de Colombia)
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <WebServer.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include <ArduinoJson.h>
+#include <time.h>
+#include <mutex>
+#include <LittleFS.h>
+#include <Update.h>         // 2.0.14/2.0.17: actualización por internet
+#include <esp_ota_ops.h>
+#include "config.h"
+#include "logica.h"
+#include "pantalla.h"
+bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
+#include "sonidos.h"
+#include "fecha.h"         // 1.7: fecha y festivos de Colombia
+#include "villancicos.h"   // 1.7: villancicos en la hora en punto
+#include "contenidos.h"    // 2.0: mensajes del día para la familia
+
+#define VERSION "2.0.17"
+static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
+
+// ----------------------------- ajustes -----------------------------
+// 2.0.3: potencias del Wi-Fi que acepta el ESP32 (cuartos de dBm, como wifi_power_t)
+struct Potencia { int q; const char* txt; };
+struct RedVista { int i; int rssi; };              // 2.0.4: red guardada que se ve, con su señal (arriba por los prototipos del IDE)
+const Potencia POTENCIAS[] = {{34, "8,5 dBm (fábrica)"}, {44, "11 dBm"}, {52, "13 dBm"}, {60, "15 dBm"}, {68, "17 dBm"}, {74, "18,5 dBm"}, {78, "19,5 dBm (máxima)"}};
+const int N_POTENCIAS = sizeof(POTENCIAS) / sizeof(POTENCIAS[0]);
+int potenciaValida(int q) { for (int i = 0; i < N_POTENCIAS; i++) if (POTENCIAS[i].q == q) return q; return WIFI_POTENCIA_DEF; }
+struct Ajustes {
+  String ssid[4], clave[4], equipos, busqLuz, busqAgua, webClave;
+  int wifiPot;                                      // 2.0.3: potencia del Wi-Fi (cuartos de dBm)
+  int brillo, velocidad, brilloNoche, silDesde, silHasta, atenDesde, ahorroMin, nocheMin, cacaoColSeg;   // 1.9.2: nocheMin y segundos del cacao de Colombia   // 1.3: horas en minutos del día
+  String urlAct; bool autoAct;
+  String liga1, liga2; int fichDias; bool zumbActivo;   // 2.0.16: pretemporadas del América (MM-DD) y días antes
+  String saludo, nino, cocina, perro;              // 2.0.16: nombres de la casa (en la placa, no en el código)              // 2.0.15: zumbador activo (pita solo) o pasivo (piezo)
+                                  // 2.0.15: avisos de fichajes del América hasta esta fecha                      // 2.0.14: carpeta de descargas (GitHub) y revisión sola
+  bool presencia, hora12, alternar, villancicos;   // 1.7: villancicos en diciembre
+  // 1.3: noticias por temas y economía escrita a mano (como el tablero)
+  String temasTxt, inflMes, desempMes, usuraMes, cacaoRefMes;
+  float tasaBR, inflacion, inflacionAnt, desempleo, desempleoAnt, usura, cacaoRef, cacaoSuma;   // 2.0.8: cacaoSuma
+  float dolarMin, dolarMax, cacaoBase, cacaoPct, popLib, popCdt;            // 1.3: umbrales y respaldo del Popular
+  float umbral; bool verTasas, familia;                                      // 2.0: cambio brusco (%), tasas de crédito, mensajes del día
+} AJ;
+// 1.3: noticias por temas (Google Noticias): de cada tema, el titular más reciente
+#define MAX_TEMAS 48          // 2.0: 44 de fábrica (los tres del mercado del cacao) y espacio para 4 más
+struct Tema { char nombre[28]; char consulta[300]; char tit[220]; bool nuevo; time_t desde, visto; };   // 1.6: titular completo; 2.0.13: desde cuándo y última vez
+Tema temas[MAX_TEMAS]; int nTemas = 0;
+bool esDeporte(const char* nombre) {
+  static const char* const D[] = {"América de Cali", "Bayern Múnich", "Selección Colombia", "Colombianos afuera", "David Alonso",
+                                  "Aprilia", "Fórmula 1", "Ciclismo", "Más deportes", "Pesas", "Voleibol"};
+  for (const char* d : D) if (!strcmp(nombre, d)) return true;
+  return false;
+}
+struct Equipo { char liga[24]; char nombre[32]; };
+Equipo equipos[MAX_SEGUIDOS]; int nEquipos = 0;
+
+// 2.0.4: huella de las redes escritas en config.h. La placa la guarda; si al encender la huella del
+// programa cargado es distinta (usted cambió las redes en config.h), toma esas redes y reemplaza las
+// guardadas, sin tocar los demás ajustes y sin "Erase All Flash". Si config.h no trae redes, o la huella
+// es la misma, se respeta lo guardado en la página de Ajustes.
+uint32_t huellaRedes(const char* const s[4], const char* const c[4]) {
+  uint32_t h = 2166136261u;
+  for (int i = 0; i < 4; i++) {
+    for (const char* q = s[i]; *q; q++) { h ^= (uint8_t)*q; h *= 16777619u; } h ^= 0x1F; h *= 16777619u;
+    for (const char* q = c[i]; *q; q++) { h ^= (uint8_t)*q; h *= 16777619u; } h ^= 0x1E; h *= 16777619u;
+  }
+  return h;
+}
+bool redesDeConfig(const char* const s[4], const char* const c[4]) {
+  bool hay = false; for (int i = 0; i < 4; i++) if (s[i][0]) hay = true;
+  uint32_t h = huellaRedes(s, c);
+  Preferences p; p.begin("matriz", false);
+  bool cambio = hay && p.getUInt("redcfg", 0) != h;
+  if (cambio) {
+    for (int i = 0; i < 4; i++) {
+      char k[8]; snprintf(k, sizeof(k), "ssid%d", i); p.putString(k, s[i]); AJ.ssid[i] = s[i];
+      snprintf(k, sizeof(k), "clave%d", i); p.putString(k, c[i]); AJ.clave[i] = c[i];
+    }
+    Serial.println("[Wi-Fi] redes nuevas en config.h: reemplazan las guardadas");
+  }
+  p.putUInt("redcfg", h);
+  p.end();
+  return cambio;
+}
+void cargarAjustes() {
+  Preferences p; p.begin("matriz", true);
+  const char* s[4] = {WIFI_SSID1, WIFI_SSID2, WIFI_SSID3, WIFI_SSID4};
+  const char* c[4] = {WIFI_CLAVE1, WIFI_CLAVE2, WIFI_CLAVE3, WIFI_CLAVE4};
+  for (int i = 0; i < 4; i++) {
+    char k[8]; snprintf(k, sizeof(k), "ssid%d", i); AJ.ssid[i] = p.getString(k, s[i]);
+    snprintf(k, sizeof(k), "clave%d", i); AJ.clave[i] = p.getString(k, c[i]);
+  }
+  p.end();
+  redesDeConfig(s, c);                             // 2.0.4: si cambió config.h, mandan sus redes
+  p.begin("matriz", true);
+  AJ.equipos   = p.getString("equipos", EQUIPOS_DEF);
+  if (p.getInt("eqv", 0) < 216) {                 // 2.0.16: suma la Copa BetPlay y las copas de la Conmebol al América
+    String add; for (const char* l : {"col.copa|América de Cali", "conmebol.libertadores|América de Cali", "conmebol.sudamericana|América de Cali"})
+      if (AJ.equipos.indexOf(l) < 0 && AJ.equipos.indexOf("América") >= 0) add += String("\n") + l;
+    if (add.length()) { AJ.equipos += add; }
+  }
+  AJ.busqLuz   = p.getString("bluz", BUSQ_LUZ_DEF);
+  AJ.busqAgua  = p.getString("bagua", BUSQ_AGUA_DEF);
+  AJ.webClave  = p.getString("webclave", "");
+  AJ.brillo    = constrain(p.getInt("brillo", BRILLO_DEF), 0, 15);
+  AJ.velocidad = constrain(p.getInt("vel", VELOCIDAD_DEF), 10, 200);
+  AJ.brilloNoche = constrain(p.getInt("bnoche", BRILLO_NOCHE), 0, 15);
+  AJ.wifiPot = potenciaValida(p.getInt("wpot", WIFI_POTENCIA_DEF));   // 2.0.3
+  AJ.silDesde  = constrain(p.getInt("sildm", SILENCIO_DESDE * 60), 0, 1439);   // 1.3: minutos del día (21:30 = 1290)
+  AJ.silHasta  = constrain(p.getInt("silhm", SILENCIO_HASTA * 60), 0, 1439);
+  AJ.atenDesde = constrain(p.getInt("atenm", ATENUAR_DESDE * 60), 0, 1439);
+  AJ.presencia = p.getBool("pres", false);
+  AJ.hora12    = p.getBool("h12", HORA12_DEF);   // 1.2: hora en 12 o 24 horas
+  AJ.ahorroMin = constrain(p.getInt("ahorro", AHORRO_MIN_DEF), 1, 120);
+  AJ.villancicos = p.getBool("villa", true);              // 1.7
+  AJ.nocheMin  = constrain(p.getInt("nochem", 2), 1, 30);
+  AJ.cacaoColSeg = constrain(p.getInt("cacseg", 10), 3, 30); // 1.9.3: 10 s (él lo pidió), más que los 5 s de Nueva York    // 1.9.2: cada cuántos minutos los datos de noche
+  AJ.alternar  = p.getBool("halt", ALTERNAR_DEF);          // 1.3: la hora alterna 12 y 24 horas
+  { size_t L = p.getBytesLength("temasb");             // 1.6: como bloque (un texto de la NVS no pasa de 4000 bytes)
+    if (L > 0 && L < 8000) { char* b = (char*)malloc(L + 1); if (b) { p.getBytes("temasb", b, L); b[L] = 0; AJ.temasTxt = b; free(b); } }
+    else AJ.temasTxt = p.getString("temas", TEMAS_DEF); }
+  // 1.6: la página de Ajustes guarda los temas cada vez; los guardados antes de esta versión son los
+  // de fábrica viejos, así que se cambian una vez por los nuevos (Intel, Raspberry Pi, Apple, Microchip, ESP32)
+  if (p.getInt("temasv", 0) < 16) AJ.temasTxt = TEMAS_DEF;
+  // 2.0: a los temas guardados se les agregan, una vez, los tres del mercado del cacao
+  if (p.getInt("temasv", 0) < 20 && AJ.temasTxt.indexOf("Cacao: bolsa|") < 0) {
+    String d = TEMAS_DEF; int a = d.indexOf("Cacao: bolsa|");
+    if (a >= 0) { if (AJ.temasTxt.length() && AJ.temasTxt.charAt(AJ.temasTxt.length() - 1) != '\n') AJ.temasTxt += "\n"; AJ.temasTxt += d.substring(a); }
+  }
+  // 2.0.8: "Audio y streaming" se parte en tres: Spotify (lo principal), las demás plataformas de música
+  // (Amazon Music, Tidal, Apple Music, Qobuz...) y los parlantes. Una vez, también en los temas guardados.
+  if (p.getInt("temasv", 0) < 21) {
+    int a = AJ.temasTxt.indexOf("Audio y streaming|");
+    if (a >= 0) { int f = AJ.temasTxt.indexOf('\n', a); String d = TEMAS_DEF; int b = d.indexOf("Spotify|"), e = d.indexOf("Microchip|");
+      if (b >= 0 && e > b) AJ.temasTxt = AJ.temasTxt.substring(0, a) + d.substring(b, e) + (f >= 0 ? AJ.temasTxt.substring(f + 1) : String("")); }
+  }
+  AJ.tasaBR    = p.getFloat("tbr", TASA_BR_DEF);
+  AJ.inflacion = p.getFloat("infl", INFLACION_DEF);   AJ.inflacionAnt = p.getFloat("infla", INFLACION_ANT_DEF);
+  AJ.inflMes   = p.getString("inflm", INFLACION_MES_DEF);
+  AJ.desempleo = p.getFloat("desem", DESEMPLEO_DEF);  AJ.desempleoAnt = p.getFloat("desema", DESEMPLEO_ANT_DEF);
+  AJ.desempMes = p.getString("desemm", DESEMPLEO_MES_DEF);
+  AJ.usura     = p.getFloat("usura", USURA_DEF);      AJ.usuraMes = p.getString("usuram", USURA_MES_DEF);
+  AJ.cacaoRef  = p.getFloat("cacref", CACAO_REF_DEF); AJ.cacaoRefMes = p.getString("cacrefm", CACAO_REF_MES_DEF);
+  AJ.cacaoSuma = p.getFloat("cacsum", CACAO_SUMA_DEF);   // 2.0.8
+  if (AJ.cacaoRef == 13904.0f && AJ.cacaoRefMes == "nov") { AJ.cacaoRef = CACAO_REF_DEF; AJ.cacaoRefMes = CACAO_REF_MES_DEF; }   // 2.0.8: el de noviembre guardado se cambia por el de diciembre
+  AJ.dolarMin  = p.getFloat("dmin", DOLAR_MIN_DEF);   AJ.dolarMax = p.getFloat("dmax", DOLAR_MAX_DEF);
+  AJ.cacaoBase = p.getFloat("cacbase", 0);            AJ.cacaoPct = p.getFloat("cacpct", CACAO_PCT_DEF);   // 0 = se toma el de hoy
+  AJ.popLib    = p.getFloat("poplib", POP_LIBRANZA_DEF); AJ.popCdt = p.getFloat("popcdt", POP_CDT_DEF);
+  AJ.umbral    = constrain(p.getFloat("brusco", UMBRAL_BRUSCO_DEF), 0.5f, 50.0f);   // 2.0
+  AJ.verTasas  = p.getBool("vtasas", false); AJ.familia = p.getBool("famil", true);  // 2.0
+  AJ.urlAct = p.getString("urlact", URL_ACTUALIZA_DEF); AJ.urlAct.trim(); AJ.autoAct = p.getBool("autoact", true);   // 2.0.14
+  AJ.liga1 = p.getString("liga1", LIGA1_DEF); AJ.liga2 = p.getString("liga2", LIGA2_DEF); AJ.fichDias = constrain(p.getInt("fichd", FICHAJES_DIAS_DEF), 0, 180);   // 2.0.16
+  AJ.saludo = p.getString("nsalu", SALUDO_DEF); AJ.nino = p.getString("nnino", NINO_DEF); AJ.cocina = p.getString("ncoci", COCINA_DEF); AJ.perro = p.getString("nperr", PERRO_DEF);   // 2.0.16
+  if (!AJ.saludo.length()) AJ.saludo = SALUDO_DEF; if (!AJ.cocina.length()) AJ.cocina = COCINA_DEF; if (!AJ.perro.length()) AJ.perro = PERRO_DEF;
+  AJ.zumbActivo = p.getBool("zactivo", ZUMBADOR_ACTIVO_DEF); zumbadorActivo = AJ.zumbActivo;   // 2.0.15
+  p.end();
+  // 1.3: temas de noticias, "nombre|búsqueda" por línea
+  nTemas = 0; { int a = 0; String t = AJ.temasTxt;
+    while (a < (int)t.length() && nTemas < MAX_TEMAS) {
+      int b = t.indexOf('\n', a); if (b < 0) b = t.length();
+      String l = t.substring(a, b); l.trim(); int c = l.indexOf('|');
+      if (c > 0 && c < (int)l.length() - 1) {
+        snprintf(temas[nTemas].nombre, sizeof(temas[0].nombre), "%s", l.substring(0, c).c_str());
+        snprintf(temas[nTemas].consulta, sizeof(temas[0].consulta), "%s", l.substring(c + 1).c_str());
+        temas[nTemas].tit[0] = 0; temas[nTemas].nuevo = false; nTemas++;
+      }
+      a = b + 1;
+    } }
+  nEquipos = 0; int i = 0; String t = AJ.equipos;
+  while (i < (int)t.length() && nEquipos < MAX_SEGUIDOS) {
+    int j = t.indexOf('\n', i); if (j < 0) j = t.length();
+    String l = t.substring(i, j); l.trim(); int b = l.indexOf('|');
+    if (b > 0) {
+      snprintf(equipos[nEquipos].liga, sizeof(equipos[nEquipos].liga), "%s", l.substring(0, b).c_str());
+      snprintf(equipos[nEquipos].nombre, sizeof(equipos[nEquipos].nombre), "%s", l.substring(b + 1).c_str());
+      nEquipos++;
+    }
+    i = j + 1;
+  }
+}
+
+// ------------------- texto para la matriz (solo ASCII) -------------------
+// 1.4: las minúsculas con tilde, ñ, ü y ¡ ¿ se dibujan a mano (pantalla.h); las mayúsculas van
+// sin tilde y los demás acentos -> letra sin acento.
+// 1.2: ° se dibuja (GRADO).
+void aMatriz(const char* in, char* out, size_t n) {
+  size_t k = 0, i = 0, L = strlen(in);
+  while (i < L && k + 1 < n) {
+    uint32_t cp = utf8Leer(in, &i);
+    char c = 0;
+    if (cp < 128) c = (char)cp;
+    else switch (cp) {
+      // 1.4: tildes, eñe y signos dibujados a mano (ver pantalla.h)
+      case 0xE1: c = '\x01'; break;  case 0xE9: c = '\x02'; break;  case 0xED: c = '\x03'; break;   // á é í
+      case 0xF3: c = '\x04'; break;  case 0xFA: c = '\x05'; break;  case 0xF1: c = '\x06'; break;   // ó ú ñ
+      case 0xFC: c = '\x07'; break;                                                                    // ü
+      case 0xA1: c = '\x1C'; break;  case 0xBF: c = '\x1D'; break;                                    // ¡ ¿
+      case 0xE0: case 0xE4: case 0xE2: case 0xE3: c = 'a'; break;            // 2.0: ã (São Paulo)
+      case 0xC1: case 0xC0: case 0xC4: case 0xC2: case 0xC3: c = 'A'; break;
+      case 0xE8: case 0xEB: case 0xEA: c = 'e'; break;
+      case 0xC9: case 0xC8: case 0xCB: case 0xCA: c = 'E'; break;
+      case 0xEC: case 0xEF: case 0xEE: c = 'i'; break;
+      case 0xCD: case 0xCC: case 0xCF: case 0xCE: c = 'I'; break;
+      case 0xF2: case 0xF6: case 0xF4: case 0xF5: c = 'o'; break;            // 2.0: õ
+      case 0xD3: case 0xD2: case 0xD6: case 0xD4: case 0xD5: c = 'O'; break;
+      case 0xF9: case 0xFB: c = 'u'; break;
+      case 0xDA: case 0xD9: case 0xDC: case 0xDB: c = 'U'; break;
+      case 0xE7: c = 'c'; break;  case 0xC7: c = 'C'; break;  case 0xD1: c = 'N'; break;   // Ñ -> N
+      case 0x2018: case 0x2019: c = '\''; break;
+      case 0x201C: case 0x201D: case 0xAB: case 0xBB: c = '"'; break;
+      case 0x2013: case 0x2014: c = '-'; break;
+      case 0xB0: c = GRADO[0]; break;                 // 1.2: símbolo de grado dibujado a mano
+      default: c = 0;                                   // lo demás se quita
+    }
+    if (c) out[k++] = c;
+  }
+  out[k] = 0;
+}
+
+// ------------------------------- red -------------------------------
+int redActual = -1; uint32_t tRed = 0; bool apActivo = false, redLista = false;
+WebServer servidor(80);
+
+int redesConfiguradas() { int n = 0; for (int i = 0; i < 4; i++) if (AJ.ssid[i].length()) n++; return n; }
+// 2.0.3: el radio del Wi-Fi para encontrar y sostener mejor la red. La sensibilidad del receptor no
+// se puede subir por programa; lo que sí ayuda: no dormir el radio entre paquetes (setSleep false),
+// buscar en todos los canales y quedarse con el punto de acceso de mejor señal si hay varios con el
+// mismo nombre, canales de Colombia (1 a 13) y la potencia escogida en Ajustes.
+void prepararRadio() {
+  WiFi.setSleep(false);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  wifi_country_t pais = {};
+  memcpy(pais.cc, WIFI_PAIS, 2); pais.cc[2] = ' '; pais.schan = 1; pais.nchan = 13; pais.policy = WIFI_COUNTRY_POLICY_MANUAL;
+  esp_wifi_set_country(&pais);
+  WiFi.setTxPower((wifi_power_t)AJ.wifiPot);
+}
+// Calidad de la señal en palabras
+const char* calidadSenal(int rssi) {
+  if (rssi >= -55) return "excelente";
+  if (rssi >= -67) return "buena";
+  if (rssi >= -75) return "regular";
+  return "débil";
+}
+void probarRed(int i) {
+  redActual = i; tRed = millis();
+  WiFi.disconnect(); WiFi.begin(AJ.ssid[i].c_str(), AJ.clave[i].c_str());
+  WiFi.setTxPower((wifi_power_t)AJ.wifiPot);         // 2.0.3: algunas versiones la reponen al conectar
+  Serial.printf("[Wi-Fi] probando %s\n", AJ.ssid[i].c_str());
+}
+// 2.0.6: el Wi-Fi se maneja por detrás, sin mostrar nada (él lo pidió así el 23-dic): la matriz arranca
+// con la bienvenida, la hora y lo guardado; mientras tanto busca las redes, prueba solo las guardadas que
+// ve, de la mejor señal a la peor (INTENTOS_POR_RED veces cada una) y, si no ve ninguna o ninguna deja
+// entrar, no insiste: espera PAUSA_REDES_S segundos y vuelve a buscar. Solo avisa cuando ya conectó
+// ("¡Conexión lista!") y entonces empieza a mostrar lo que se baja. Todo queda en el Monitor Serie.
+enum EstadoRed { R_BUSCAR, R_BUSCANDO, R_PROBANDO, R_PAUSA, R_CONECTADA };
+EstadoRed estRed = R_BUSCAR; uint32_t tEstRed = 0; RedVista ordenRed[4]; int nOrdenRed = 0, idxRed = 0, intentoRed = 0;
+// Con la búsqueda ya hecha: las redes guardadas que se ven, de la mejor señal a la peor
+int ordenarVistas(int n, RedVista* orden) {
+  int k = 0;
+  for (int j = 0; j < n; j++) {
+    String nom = WiFi.SSID(j); int r = WiFi.RSSI(j);
+    Serial.printf("[Wi-Fi] veo %s  %d dBm\n", nom.c_str(), r);
+    for (int i = 0; i < 4; i++) {
+      if (!AJ.ssid[i].length() || AJ.ssid[i] != nom) continue;
+      bool ya = false;                             // la misma red en dos aparatos: se queda la mejor señal
+      for (int q = 0; q < k; q++) if (orden[q].i == i) { ya = true; if (r > orden[q].rssi) orden[q].rssi = r; }
+      if (!ya && k < 4) orden[k++] = {i, r};
+    }
+  }
+  for (int a = 1; a < k; a++) for (int b = a; b > 0 && orden[b].rssi > orden[b - 1].rssi; b--) { RedVista x = orden[b]; orden[b] = orden[b - 1]; orden[b - 1] = x; }
+  return k;
+}
+void gestorRed() {
+  if (WiFi.status() == WL_CONNECTED) { if (estRed != R_CONECTADA) { estRed = R_CONECTADA; Serial.println("[Wi-Fi] conectada"); } return; }
+  if (estRed == R_CONECTADA) { estRed = R_BUSCAR; Serial.println("[Wi-Fi] se perdió la red; busco otra vez"); }
+  if (!redesConfiguradas()) return;
+  // 2.0.4: mientras alguien esté conectado a Matriz-Config no se busca ni se prueba nada (la red de Ajustes se caía)
+  if (apActivo && WiFi.softAPgetStationNum() > 0) return;
+  switch (estRed) {
+    case R_BUSCAR:
+      WiFi.disconnect(); WiFi.scanNetworks(true); estRed = R_BUSCANDO; tEstRed = millis();
+      Serial.println("[Wi-Fi] buscando redes"); break;
+    case R_BUSCANDO: {
+      int n = WiFi.scanComplete();
+      if (n == WIFI_SCAN_RUNNING && millis() - tEstRed < 15000UL) break;
+      nOrdenRed = n > 0 ? ordenarVistas(n, ordenRed) : 0; WiFi.scanDelete();
+      if (!nOrdenRed) { estRed = R_PAUSA; tEstRed = millis(); Serial.printf("[Wi-Fi] no veo ninguna red guardada; busco otra vez en %d s\n", PAUSA_REDES_S); break; }
+      Serial.printf("[Wi-Fi] veo %d red(es) guardada(s)\n", nOrdenRed);
+      idxRed = 0; intentoRed = 1; probarRed(ordenRed[0].i); estRed = R_PROBANDO; break;
+    }
+    case R_PROBANDO: {
+      int e = WiFi.status();
+      bool fin = millis() - tRed >= SEG_INTENTO * 1000UL || ((e == WL_NO_SSID_AVAIL || e == WL_CONNECT_FAILED) && millis() - tRed > 4000UL);
+      if (!fin) break;
+      if (++intentoRed > INTENTOS_POR_RED) {
+        Serial.printf("[Wi-Fi] %s no dejó entrar\n", AJ.ssid[ordenRed[idxRed].i].c_str());
+        intentoRed = 1;
+        if (++idxRed >= nOrdenRed) { estRed = R_PAUSA; tEstRed = millis(); WiFi.disconnect(); Serial.printf("[Wi-Fi] ninguna dejó entrar; busco otra vez en %d s\n", PAUSA_REDES_S); break; }
+      }
+      probarRed(ordenRed[idxRed].i); break;
+    }
+    case R_PAUSA: if (millis() - tEstRed >= PAUSA_REDES_S * 1000UL) estRed = R_BUSCAR; break;
+    default: break;
+  }
+}
+
+// ------------------------------ datos ------------------------------
+static bool abrir(HTTPClient& http, WiFiClientSecure& cli, const String& url, const char* cab = nullptr, const char* val = nullptr) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  cli.setInsecure();
+  http.useHTTP10(true); http.setTimeout(12000); http.setConnectTimeout(10000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(cli, url)) return false;
+  http.setUserAgent(AGENTE);
+  if (cab && val) http.addHeader(cab, val);
+  int code = http.GET();
+  if (code != HTTP_CODE_OK) { Serial.printf("[HTTP] %d en %s\n", code, url.c_str()); http.end(); return false; }
+  return true;
+}
+static bool pedirJson(const String& url, JsonDocument& filtro, JsonDocument& doc, const char* cab = nullptr, const char* val = nullptr) {
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, url, cab, val)) return false;
+  DeserializationError e = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filtro));
+  http.end();
+  return !e;
+}
+static float numero(JsonVariant v) { return v.isNull() ? NAN : v.as<float>(); }
+
+float trmVar = NAN;   // 1.2: variación de la TRM frente a la anterior
+float trm = NAN, dolarMerc = NAN, dolarAnt = NAN, dolarVar = NAN, eurCop = NAN; long long dolarT = 0;
+// 1.3 (20-dic): divisas como el tablero. Con Yahoo (no oficial) cada moneda frente al dólar
+// ("EUR=X" = euros por dólar) y el dólar en pesos ("COP=X"): pesos por unidad = COP / moneda,
+// y su cambio frente al cierre anterior (triangulito). Si Yahoo falla queda el valor de
+// ExchangeRate-API, sin triangulito. Región 0 = Europa (euro y libra, salen junto al dólar y
+// también en la vuelta corta), 1 = Latinoamérica, 2 = Asia.
+// 2.0.10: cada moneda con la ciudad más importante de su huso horario y su hora (él lo pidió el 23-dic)
+struct Divisa { const char* cod; const char* sim; uint8_t region; const char* ciudad; int16_t zonaMin; uint8_t regla;
+                float cop = NAN, var = NAN, er = NAN; long long t = 0; };
+Divisa divs[] = { {"EUR", "EUR%3DX", 0, "Fráncfort", 60, RV_EUROPA}, {"GBP", "GBP%3DX", 0, "Londres", 0, RV_EUROPA},
+                  {"MXN", "MXN%3DX", 1, "Ciudad de México", -360, RV_NINGUNO}, {"BRL", "BRL%3DX", 1, "São Paulo", -180, RV_NINGUNO},
+                  {"CLP", "CLP%3DX", 1, "Santiago", -240, RV_CHILE}, {"PEN", "PEN%3DX", 1, "Lima", -300, RV_NINGUNO},
+                  {"CNY", "CNY%3DX", 2, "Shanghái", 480, RV_NINGUNO}, {"JPY", "JPY%3DX", 2, "Tokio", 540, RV_NINGUNO},
+                  {"KRW", "KRW%3DX", 2, "Seúl", 540, RV_NINGUNO}, {"INR", "INR%3DX", 2, "Bombay", 330, RV_NINGUNO} };
+const int N_DIV = sizeof(divs) / sizeof(divs[0]);
+#define MAX_DIV 10
+// Cotizaciones de Yahoo (no oficiales), en los grupos del tablero
+enum Grupo : uint8_t { G_CACAO, G_PETRO, G_ENERGIA, G_METAL, G_AGRO, G_GRANO, G_INDICE, G_TEC, G_COL };
+struct Cotiz { const char* sim; const char* nombre; uint8_t grupo; float precio = NAN, var = NAN; long long t = 0; };
+Cotiz cotiz[] = {
+  {"CC%3DF", "CACAO", G_CACAO}, {"BZ%3DF", "BRENT", G_PETRO},
+  {"CL%3DF", "WTI", G_ENERGIA}, {"MTF%3DF", "CARBON", G_ENERGIA}, {"NG%3DF", "GAS", G_ENERGIA},          // USD
+  {"GC%3DF", "ORO", G_METAL}, {"SI%3DF", "PLATA", G_METAL}, {"PL%3DF", "PLATINO", G_METAL}, {"HG%3DF", "COBRE", G_METAL},
+  {"KC%3DF", "CAFE", G_AGRO}, {"SB%3DF", "AZUCAR", G_AGRO}, {"ZR%3DF", "ARROZ", G_AGRO},                   // en COP/kg
+  {"ZC%3DF", "MAIZ", G_GRANO}, {"ZW%3DF", "TRIGO", G_GRANO}, {"ZS%3DF", "SOYA", G_GRANO}, {"B0%3DF", "GLP", G_GRANO},
+  {"%5EDJI", "DOW", G_INDICE}, {"%5EGSPC", "S&P500", G_INDICE}, {"%5EIXIC", "NASDAQ", G_INDICE}, {"%5ECOLCAP", "COLCAP", G_INDICE},
+  {"MCHP", "MCHP", G_TEC}, {"MSFT", "MSFT", G_TEC}, {"NVDA", "NVDA", G_TEC}, {"AMD", "AMD", G_TEC},
+  {"INTC", "INTC", G_TEC}, {"AAPL", "AAPL", G_TEC}, {"GOOGL", "GOOGL", G_TEC}, {"AMZN", "AMZN", G_TEC},
+  {"EC", "EC", G_COL}, {"CIB", "CIB", G_COL}, {"AVAL", "AVAL", G_COL}, {"TGLS", "TGLS", G_COL} };   // Ecopetrol, Bancolombia, Grupo Aval, Tecnoglass (Nueva York, USD)
+const int N_COTIZ = sizeof(cotiz) / sizeof(cotiz[0]);
+#define MAX_COTIZ 32
+#define COT_CACAO 0
+#define COT_BRENT 1
+// Criptomonedas (CoinGecko, no oficial), en dólares, con su cambio de 24 horas
+#define N_CRIPTO 6
+const char* const CRIPTO_ID[N_CRIPTO] = {"bitcoin", "ethereum", "solana", "ripple", "binancecoin", "cardano"};
+const char* const CRIPTO_COD[N_CRIPTO] = {"BTC", "ETH", "SOL", "XRP", "BNB", "ADA"};
+float criptoUsd[N_CRIPTO] = {NAN, NAN, NAN, NAN, NAN, NAN}, criptoVar[N_CRIPTO] = {NAN, NAN, NAN, NAN, NAN, NAN};
+// Economía de Colombia (oficial): tasa del Banco de la República (su servicio web), usura e
+// interés bancario corriente, libranza y CDT del Banco Popular (Superfinanciera, datos.gov.co).
+// Inflación y desempleo (DANE) se escriben en Ajustes, como en el tablero.
+float tasaBrOf = NAN, tasaBrOfAnt = NAN, usuraOf = NAN, ibcOf = NAN, libOf = NAN, cdtOf = NAN;
+bool libEsPopular = false; char usuraOfMes[6] = "";
+bool cacaoDeAgronet = false;   // 2.0.8: el precio del cacao ya se leyó de Agronet en esta sesión
+static const char* MESES_CORTOS[12] = {"ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"};
+// 1.3: próximas horas de Tumaco (Open-Meteo, no oficial): hora, temperatura y probabilidad de lluvia
+#define N_HORAS 6
+struct HoraPron { int8_t h = -1; float t = NAN, p = NAN; int cod = -1; } pronH[N_HORAS];
+int solSaleMin = 6 * 60, solPoneMin = 18 * 60;      // minutos del día (para el UV y los íconos de noche)
+float presion = NAN, prob3[3] = {NAN, NAN, NAN}; float lluvia5 = NAN;
+float lluviaHoyMm = NAN;     // 2.0: lluvia del día en Tumaco (modelo, mm), para el consejo de las matas
+// 2.0.1: contenido del día bajado de internet (si falta, sale el guardado en contenidos.h)
+char efemRed[300] = ""; int efemRedAnio = 0; bool efemRedNace = false; long efemRedDia = -1;
+char versoRed[400] = ""; const char* versoRedCita = ""; long versoRedDia = -1;
+// Otras ciudades (las del tablero), con su sigla de 3 letras
+// 1.7: nombre completo, ícono del tiempo, temperatura, máxima/mínima y probabilidad de lluvia del día
+// (Open-Meteo, no oficial). Las 5 primeras son de Colombia; las demás, del mundo (salen por turnos).
+// 2.0.10: las ciudades del mundo llevan su huso horario (minutos frente a la hora universal y regla de verano)
+struct Ciudad { const char* nombre; float lat, lon; int16_t zonaMin = -300; uint8_t regla = RV_NINGUNO;
+                float temp = NAN, tmax = NAN, tmin = NAN, prob = NAN; int cod = -1; bool dia = true; };
+Ciudad ciudades[] = { {"Bogotá", 4.711, -74.072}, {"Medellín", 6.244, -75.581}, {"Cali", 3.452, -76.532}, {"Pasto", 1.214, -77.281},
+                      {"Pereira", 4.813, -75.696},
+                      {"Buenos Aires", -34.604, -58.382, -180}, {"Lima", -12.046, -77.043, -300}, {"Brasilia", -15.794, -47.882, -180},
+                      {"São Paulo", -23.551, -46.633, -180}, {"Río de Janeiro", -22.907, -43.173, -180},   // 2.0
+                      {"Ciudad de México", 19.433, -99.133, -360}, {"San José, Costa Rica", 9.928, -84.091, -360}, {"La Habana", 23.113, -82.366, -300, RV_CUBA},
+                      {"Nueva York", 40.713, -74.006, -300, RV_EEUU}, {"París", 48.857, 2.352, 60, RV_EUROPA}, {"Madrid", 40.417, -3.704, 60, RV_EUROPA},
+                      {"Tokio", 35.690, 139.692, 540}, {"Pekín", 39.904, 116.407, 480}, {"Seúl", 37.567, 126.978, 540} };
+const int N_CIUDADES = sizeof(ciudades) / sizeof(ciudades[0]);
+#define N_COLOMBIA 5            // las de Colombia van primero
+#define MUNDO_POR_VUELTA 4      // de las del mundo salen 4 en cada vuelta, por turnos
+float temp = NAN, humedad = NAN, lluviaProb = NAN; int codCielo = -1;
+// 1.2: más del clima de Tumaco (Open-Meteo, no oficial)
+float tMax = NAN, tMin = NAN, sensacion = NAN, viento = NAN, uv = NAN, lluviaProxHora = NAN;
+char amanecer[8] = "", atardecer[8] = "";
+float lluviaAyer = NAN;                 // mm medidos ayer por el IDEAM en Tumaco (oficial)
+Extremo pleamar, bajamar; bool hayPleamar = false, hayBajamar = false;   // 1.2: también bajamar
+Sismo ultimoSismo; bool haySismo = false, sismoOficial = true;
+// 2.0: los 5 sismos más fuertes y cercanos de hoy y de ayer (para la rueda), y la alerta de tsunami vigente
+Sismo sismosHoy[SISMOS_MAX]; int nSismosHoy = 0;
+char tsunamiTxt[180] = ""; long long tsunamiSeg = 0;
+// 2.0: estado del mar en puntos de la costa de Nariño (Open-Meteo Marine, no oficial). Las coordenadas
+// son de un punto de mar frente a cada lugar (la consulta toma la celda de mar más cercana).
+struct PuntoMar { const char* nombre; float lat, lon; float ola = NAN, fondo = NAN, periodo = NAN, olaMax = NAN, fondoMax = NAN; };
+PuntoMar puntosMar[] = { {"Bocagrande", 1.84, -78.80}, {"Cabo Manglares", 1.61, -79.08}, {"Salahonda", 2.12, -78.77},
+                         {"Mosquera", 2.55, -78.55}, {"La Tola", 2.62, -78.33}, {"El Charco", 2.70, -78.22}, {"Iscuandé", 2.76, -78.06} };
+const int N_MAR = sizeof(puntosMar) / sizeof(puntosMar[0]);
+char f1txt[90] = ""; long long f1fecha = 0;
+// Marcador de cada equipo seguido, solo si juega hoy (en vivo o terminado)
+char marcador[MAX_SEGUIDOS][64]; bool enVivo[MAX_SEGUIDOS];
+
+// 1.4: las descargas corren en su propia tarea, mientras la matriz sigue mostrando. Estos
+// candados cuidan lo que comparten: los textos de los datos y la lista de avisos.
+std::mutex muDatos, muAvisos;
+#define BLOQUEAR_DATOS std::lock_guard<std::mutex> _candado(muDatos)
+// 1.3: declaraciones adelantadas
+String vistoLeer(const char* k); void vistoGuardar(const char* k, const String& v);
+void horaFija(char* out, size_t n);
+Sonido sonidoPendiente = SON_NADA;   // suena al empezar el siguiente mensaje (F1, Claude, MotoGP), no de noche
+bool bajarTrm() {          // TRM oficial de la Superfinanciera
+  JsonDocument f, d; f.add<JsonObject>()["valor"] = true;
+  if (!pedirJson("https://www.datos.gov.co/resource/32sa-8pi3.json?$limit=2&$order=vigenciadesde%20DESC", f, d)) return false;
+  const char* v = d[0]["valor"] | ""; if (!v[0]) return false;
+  trm = atof(v);
+  const char* v2 = d[1]["valor"] | ""; float ant = v2[0] ? atof(v2) : 0;   // 1.2: la TRM anterior
+  trmVar = ant > 0 ? (trm - ant) / ant * 100.0f : NAN; return true;
+}
+// 1.3: Yahoo, común a todo: precio, cierre anterior y hora de la última cotización
+bool yahoo(const char* sim, float& p, float& a, long long& t) {
+  JsonDocument f, d;
+  JsonObject m = f["chart"]["result"].add<JsonObject>()["meta"].to<JsonObject>();
+  m["regularMarketPrice"] = true; m["chartPreviousClose"] = true; m["previousClose"] = true; m["regularMarketTime"] = true;
+  bool ok = false;
+  for (int s = 1; s <= 2 && !ok; s++)          // dos servidores: si query1 no responde, query2
+    ok = pedirJson(String("https://query") + s + ".finance.yahoo.com/v8/finance/chart/" + sim + "?range=1d&interval=1d", f, d, "Accept", "application/json");
+  if (!ok) return false;
+  JsonObject meta = d["chart"]["result"][0]["meta"];
+  p = numero(meta["regularMarketPrice"]);
+  a = numero(meta["chartPreviousClose"]); if (isnan(a)) a = numero(meta["previousClose"]);
+  t = (long long)(meta["regularMarketTime"] | 0L);
+  return !isnan(p);
+}
+bool bajarDolarMercado() { // Yahoo COP=X
+  float p, a; long long t;
+  if (!yahoo("COP%3DX", p, a, t)) return false;
+  dolarMerc = p; dolarAnt = a; dolarT = t; dolarVar = a > 0 ? (p - a) / a * 100.0f : NAN; return true;
+}
+bool bajarCotiz(int i) {   // Yahoo: precio y cambio frente al cierre anterior
+  float p, a; long long t;
+  if (!yahoo(cotiz[i].sim, p, a, t)) return false;
+  cotiz[i].precio = p; cotiz[i].t = t; cotiz[i].var = a > 0 ? (p - a) / a * 100.0f : NAN; return true;
+}
+bool bajarDivisa(int i) {  // 1.3: pesos por unidad y su cambio frente al cierre anterior
+  if (isnan(dolarMerc)) return false;                     // primero el dólar (se reintenta pronto)
+  float p, a; long long t;
+  if (!yahoo(divs[i].sim, p, a, t)) return false;
+  float cop = cruceCop(dolarMerc, p), prev = cruceCop(dolarAnt, a);
+  if (isnan(cop)) return false;
+  divs[i].cop = cop; divs[i].t = t; divs[i].var = prev > 0 ? (cop - prev) / prev * 100.0f : NAN; return true;
+}
+bool bajarEuro() {         // respaldo de las divisas (ExchangeRate-API, no oficial, una vez al día)
+  JsonDocument f, d; f["rates"]["COP"] = true;
+  for (int i = 0; i < N_DIV; i++) f["rates"][divs[i].cod] = true;
+  if (!pedirJson("https://open.er-api.com/v6/latest/USD", f, d)) return false;
+  float cop = numero(d["rates"]["COP"]);
+  if (!(cop > 0)) return false;
+  for (int i = 0; i < N_DIV; i++) { float r = numero(d["rates"][divs[i].cod]); divs[i].er = r > 0 ? cop / r : NAN; }
+  eurCop = divs[0].er; return true;
+}
+// 1.3: cripto en dólares con su cambio de 24 horas (CoinGecko, no oficial)
+bool bajarCripto() {
+  JsonDocument f, d;
+  for (int i = 0; i < N_CRIPTO; i++) { f[CRIPTO_ID[i]]["usd"] = true; f[CRIPTO_ID[i]]["usd_24h_change"] = true; }
+  String url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,ripple,binancecoin,cardano&vs_currencies=usd&include_24hr_change=true";
+  bool ok = strlen(COINGECKO_CLAVE) ? pedirJson(url, f, d, "x-cg-demo-api-key", COINGECKO_CLAVE) : pedirJson(url, f, d);
+  if (!ok) return false;
+  bool alguno = false;
+  for (int i = 0; i < N_CRIPTO; i++) {
+    criptoUsd[i] = numero(d[CRIPTO_ID[i]]["usd"]); criptoVar[i] = numero(d[CRIPTO_ID[i]]["usd_24h_change"]);
+    if (!isnan(criptoUsd[i])) alguno = true;
+  }
+  return alguno;
+}
+// 1.3: tasa de política monetaria del Banco de la República (servicio SDMX, XML, oficial)
+bool bajarTasaBanrep() {
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, "https://totoro.banrep.gov.co/nsi-jax-ws/rest/data/ESTAT,DF_CBR_DAILY_LATEST,1.0/all/ALL/?detail=full")) return false;
+  String x; x.reserve(4000); Stream& st = http.getStream(); uint32_t t0 = millis();
+  while (millis() - t0 < 12000 && x.length() < 60000) {
+    int d = st.available(); if (d <= 0) { if (!http.connected()) break; delay(2); continue; }
+    while (d-- > 0) x += (char)st.read();
+  }
+  http.end();
+  float u, a; if (!ultimosValoresSdmx(x.c_str(), u, a)) return false;
+  tasaBrOf = u; tasaBrOfAnt = a; return true;
+}
+// 2.0.8: precio semanal del cacao en la portada de Agronet (oficial). Él pidió (23-dic) nada de datos
+// fijos: siempre el último precio de la fuente oficial. Cuando se lee, queda guardado como respaldo
+// (con su mes) para cuando Agronet no responda. Si la portada cambia y no se encuentra, sigue el guardado.
+bool bajarCacaoAgronet() {
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, "https://www.agronet.gov.co/")) return false;
+  LectorCacaoAgronet* L = new LectorCacaoAgronet(); Stream& st = http.getStream();
+  uint32_t t0 = millis(); long leidas = 0;
+  while (!L->listo && millis() - t0 < 25000 && leidas < 1500000L) {
+    int d = st.available(); if (d <= 0) { if (!http.connected()) break; delay(2); continue; }
+    while (d-- > 0 && !L->listo) { L->letra((char)st.read()); leidas++; }
+  }
+  http.end();
+  bool ok = L->hallado(); float v = L->precio; String mes = L->mes[0] ? String(L->mes) : String("");
+  delete L;
+  Serial.printf("[Agronet] %s (%ld letras): %.0f COP/kg %s\n", ok ? "cacao leído" : "no encontré el cacao", leidas, ok ? v : 0.0f, mes.c_str());
+  if (!ok) return false;
+  { BLOQUEAR_DATOS; AJ.cacaoRef = v; if (mes.length()) AJ.cacaoRefMes = mes; cacaoDeAgronet = true; }
+  Preferences p; p.begin("matriz", false); p.putFloat("cacref", v); if (mes.length()) p.putString("cacrefm", mes); p.end();
+  return true;
+}
+// 2.0.11: la noticia más reciente de NASA Ciencia, en español (ciencia.nasa.gov, canal RSS oficial). Él la pidió
+// el 23-dic para todos los tableros. Sale en la rueda junto a las noticias si es de los últimos 7 días.
+char nasaTit[240] = ""; int nasaDia = 0, nasaMes = 0, nasaAnio = 0;
+bool bajarNasa() {
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, "https://ciencia.nasa.gov/feed/")) return false;
+  LectorRssPrimero* L = new LectorRssPrimero(); Stream& st = http.getStream(); uint32_t t0 = millis(); long leidas = 0;
+  while (!L->listo() && millis() - t0 < 20000 && leidas < 400000L) {
+    int d = st.available(); if (d <= 0) { if (!http.connected()) break; delay(2); continue; }
+    while (d-- > 0 && !L->listo()) { L->letra((char)st.read()); leidas++; }
+  }
+  http.end();
+  char t[240]; limpiarTextoRss(L->tit, t, sizeof(t)); int d = 0, m = 0, a = 0; bool f = fechaRss(L->fecha, d, m, a);
+  delete L;
+  Serial.printf("[NASA] %s\n", t[0] ? t : "(sin titular)");
+  if (!t[0]) return false;
+  BLOQUEAR_DATOS; snprintf(nasaTit, sizeof(nasaTit), "%s", t); if (f) { nasaDia = d; nasaMes = m; nasaAnio = a; } else nasaDia = 0;
+  return true;
+}
+// 1.3: usura (1,5 x interés bancario corriente), libranza y CDT del Banco Popular (Superfinanciera)
+bool bajarTasas() {
+  bool alguno = false;
+  { JsonDocument f, d; JsonObject f0 = f.add<JsonObject>(); f0["interes_bancario_corriente"] = true; f0["vigencia_desde"] = true;
+    if (pedirJson("https://www.datos.gov.co/resource/pare-7x5i.json?$where=modalidad%3D%27CONSUMO%20Y%20ORDINARIO%27"
+                  "&$order=vigencia_desde%20DESC&$limit=1", f, d)) {
+      float ibc = atof(d[0]["interes_bancario_corriente"] | ""); const char* v = d[0]["vigencia_desde"] | "";
+      if (ibc > 5 && ibc < 80 && strlen(v) >= 7) {
+        ibcOf = ibc; usuraOf = roundf(ibc * 150.0f) / 100.0f; int m = atoi(v + 5);
+        { BLOQUEAR_DATOS; snprintf(usuraOfMes, sizeof(usuraOfMes), "%s", (m >= 1 && m <= 12) ? MESES_CORTOS[m - 1] : ""); } alguno = true;
+      } } }
+  const char* urls[2] = {
+    "https://www.datos.gov.co/resource/w9zh-vetq.json?$select=fecha_corte,avg(tasa_efectiva_promedio)"
+    "&$where=tipo_entidad%3D%271%27%20AND%20codigo_entidad%3D%272%27%20AND%20producto_de_cr_dito%20like%20%27Libranza%25%27"
+    "&$group=fecha_corte&$order=fecha_corte%20DESC&$limit=1",
+    "https://www.datos.gov.co/resource/w9zh-vetq.json?$select=fecha_corte,avg(tasa_efectiva_promedio)"
+    "&$where=tipo_entidad%3D%271%27%20AND%20producto_de_cr_dito%20like%20%27Libranza%25%27"
+    "&$group=fecha_corte&$order=fecha_corte%20DESC&$limit=1" };
+  for (int k = 0; k < 2; k++) {
+    JsonDocument f, d; JsonObject f0 = f.add<JsonObject>(); f0["avg_tasa_efectiva_promedio"] = true;
+    if (!pedirJson(urls[k], f, d)) continue;
+    float t = atof(d[0]["avg_tasa_efectiva_promedio"] | "");
+    if (t > 3 && t < 60) { libOf = t; libEsPopular = (k == 0); alguno = true; break; }
+  }
+  { JsonDocument f, d; JsonObject f0 = f.add<JsonObject>(); f0["tasa"] = true;
+    if (pedirJson("https://www.datos.gov.co/resource/axk9-g2nh.json?$where=nombreentidad%3D%27Banco%20Popular%27"
+                  "%20AND%20uca%3D%271%27%20AND%20subcuenta%3D%27130%27&$order=fechacorte%20DESC&$limit=1", f, d)) {
+      float t = atof(d[0]["tasa"] | ""); if (t > 1 && t < 40) { cdtOf = t; alguno = true; } } }
+  return alguno;
+}
+bool bajarClima() {
+  char url[460];          // 1.4: antes 300 y la dirección (unos 400 caracteres) se cortaba
+  snprintf(url, sizeof(url), "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
+           "&current=temperature_2m,relative_humidity_2m,pressure_msl,weather_code,apparent_temperature,wind_speed_10m,uv_index"
+           "&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_sum"
+           "&hourly=precipitation_probability,temperature_2m,weather_code&forecast_hours=8"
+           "&forecast_days=3&timezone=America%%2FBogota", LATITUD, LONGITUD);
+  JsonDocument f, d; f["current"] = true; f["daily"] = true; f["hourly"]["precipitation_probability"] = true;
+  f["hourly"]["temperature_2m"] = true; f["hourly"]["time"] = true; f["hourly"]["weather_code"] = true;          // 1.3: próximas horas
+  if (!pedirJson(url, f, d)) return false;
+  temp = numero(d["current"]["temperature_2m"]); humedad = numero(d["current"]["relative_humidity_2m"]);
+  codCielo = d["current"]["weather_code"] | -1;
+  lluviaProb = numero(d["daily"]["precipitation_probability_max"][0]);
+  lluviaHoyMm = numero(d["daily"]["precipitation_sum"][0]);   // 2.0
+  presion = numero(d["current"]["pressure_msl"]);
+  for (int i = 0; i < 3; i++) prob3[i] = numero(d["daily"]["precipitation_probability_max"][i]);
+  // 1.2: máxima y mínima, sensación, viento, UV, sol y lluvia en la próxima hora
+  tMax = numero(d["daily"]["temperature_2m_max"][0]); tMin = numero(d["daily"]["temperature_2m_min"][0]);
+  sensacion = numero(d["current"]["apparent_temperature"]); viento = numero(d["current"]["wind_speed_10m"]);
+  uv = numero(d["current"]["uv_index"]);
+  float p0 = numero(d["hourly"]["precipitation_probability"][0]), p1 = numero(d["hourly"]["precipitation_probability"][1]);
+  lluviaProxHora = isnan(p1) ? p0 : (isnan(p0) ? p1 : max(p0, p1));
+  // 1.3: las próximas 6 horas (la primera es la hora que viene)
+  for (int i = 0; i < N_HORAS; i++) {
+    const char* tt = d["hourly"]["time"][i + 1] | "";         // "2026-12-20T18:00"
+    pronH[i].h = strlen(tt) >= 13 ? atoi(tt + 11) : -1;
+    pronH[i].t = numero(d["hourly"]["temperature_2m"][i + 1]); pronH[i].p = numero(d["hourly"]["precipitation_probability"][i + 1]);
+    pronH[i].cod = d["hourly"]["weather_code"][i + 1] | -1;
+  }
+  const char* sa = d["daily"]["sunrise"][0] | ""; const char* ss = d["daily"]["sunset"][0] | "";   // "2026-12-20T06:02"
+  amanecer[0] = atardecer[0] = 0;
+  if (strlen(sa) >= 16) solSaleMin = atoi(sa + 11) * 60 + atoi(sa + 14);
+  if (strlen(ss) >= 16) solPoneMin = atoi(ss + 11) * 60 + atoi(ss + 14);
+  BLOQUEAR_DATOS;                                    // 1.4: textos de la hora del sol
+  if (strlen(sa) >= 16) { int h = atoi(sa + 11), m = atoi(sa + 14); snprintf(amanecer, sizeof(amanecer), "%d:%02d", h % 12 ? h % 12 : 12, m); }
+  if (strlen(ss) >= 16) { int h = atoi(ss + 11), m = atoi(ss + 14); snprintf(atardecer, sizeof(atardecer), "%d:%02d", h % 12 ? h % 12 : 12, m); }
+  return !isnan(temp);
+}
+// Temperatura actual de las otras ciudades, en una sola consulta (Open-Meteo, no oficial)
+// 1.7: un grupo de ciudades en una sola consulta: ahora, máxima, mínima y lluvia del día (hora local de cada una)
+bool bajarGrupoCiudades(int desde, int hasta) {
+  String la, lo;
+  for (int i = desde; i < hasta; i++) { if (i > desde) { la += ","; lo += ","; } la += String(ciudades[i].lat, 3); lo += String(ciudades[i].lon, 3); }
+  String url = "https://api.open-meteo.com/v1/forecast?latitude=" + la + "&longitude=" + lo +
+               "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+               "&forecast_days=1&timezone=auto";
+  JsonDocument f, d; JsonObject f0 = f.add<JsonObject>();
+  f0["current"]["temperature_2m"] = true; f0["current"]["weather_code"] = true; f0["current"]["is_day"] = true; f0["daily"] = true;
+  if (!pedirJson(url, f, d)) {          // 1.3: si el filtro de lista fallara, sin filtro (la respuesta es pequeña)
+    JsonDocument todo; todo.set(true);
+    if (!pedirJson(url, todo, d)) return false;
+  }
+  bool alguno = false;
+  for (int i = desde; i < hasta; i++) {
+    // 1.9.1: los tres lados del ?: como JsonVariant (ArduinoJson 7 no mezcla un elemento con un JsonVariant)
+    JsonVariant c = d.is<JsonArray>() ? d[i - desde].as<JsonVariant>() : (i == desde ? d.as<JsonVariant>() : JsonVariant());
+    Ciudad& x = ciudades[i];
+    x.temp = numero(c["current"]["temperature_2m"]); x.cod = c["current"]["weather_code"] | -1; x.dia = (c["current"]["is_day"] | 1) != 0;
+    x.tmax = numero(c["daily"]["temperature_2m_max"][0]); x.tmin = numero(c["daily"]["temperature_2m_min"][0]);
+    x.prob = numero(c["daily"]["precipitation_probability_max"][0]);
+    if (!isnan(x.temp)) alguno = true;
+  }
+  Serial.printf("[Ciudades %d-%d] %s\n", desde, hasta - 1, alguno ? "ok" : "sin datos");
+  return alguno;
+}
+bool bajarCiudades() { return bajarGrupoCiudades(0, N_COLOMBIA); }
+bool bajarMundo() { return bajarGrupoCiudades(N_COLOMBIA, N_CIUDADES); }
+// Lluvia de ayer medida por el IDEAM en su estación automática de Tumaco (datos.gov.co, oficial)
+bool bajarLluviaAyer() {    // ayer y los últimos 5 días, sumas diarias
+  time_t a = time(nullptr); if (a < 1700000000) return false;
+  time_t hoy = (a - 5 * 3600) / 86400 * 86400, desde = hoy - 5 * 86400;   // días de Colombia
+  char d1[12], d2[12]; struct tm g;
+  gmtime_r(&desde, &g); strftime(d1, sizeof(d1), "%Y-%m-%d", &g); gmtime_r(&hoy, &g); strftime(d2, sizeof(d2), "%Y-%m-%d", &g);
+  char url[420];
+  snprintf(url, sizeof(url), "https://www.datos.gov.co/resource/s54a-sgyg.json?$select=date_trunc_ymd(fechaobservacion)%%20as%%20dia,"
+           "sum(valorobservado)%%20as%%20mm&$where=codigoestacion%%3D%%27%s%%27%%20AND%%20fechaobservacion%%3E%%3D%%27%s%%27"
+           "%%20AND%%20fechaobservacion%%3C%%27%s%%27&$group=dia&$order=dia", IDEAM_ESTACION, d1, d2);
+  JsonDocument f, d; JsonObject f0 = f.add<JsonObject>(); f0["dia"] = true; f0["mm"] = true;
+  if (!pedirJson(url, f, d)) return false;
+  int n = d.size(); if (n < 1) return false;
+  float suma = 0;
+  for (int i = 0; i < n; i++) { const char* v = d[i]["mm"] | ""; if (v[0]) suma += atof(v); }
+  const char* ult = d[n - 1]["mm"] | "";
+  char ayer[12]; time_t ay = hoy - 86400; gmtime_r(&ay, &g); strftime(ayer, sizeof(ayer), "%Y-%m-%d", &g);
+  const char* dia = d[n - 1]["dia"] | "";
+  lluviaAyer = (!strncmp(dia, ayer, 10) && ult[0]) ? atof(ult) : NAN;
+  lluvia5 = suma; return true;
+}
+// Frase corta de cómo van estos días: lluvia medida (IDEAM) de 5 días, probabilidad de los
+// próximos 3 días y si viene puja (pleamar alta).
+void resumenClima(float mm5, const float* prob, bool puja, char* out, size_t n) {
+  int lluviosos = 0, secos = 0, validos = 0;
+  for (int i = 0; i < 3; i++) if (!isnan(prob[i])) { validos++; if (prob[i] >= 70) lluviosos++; if (prob[i] < 30) secos++; }
+  const char* pasado = isnan(mm5) ? "" : (mm5 >= 40 ? "Días muy lluviosos" : (mm5 >= 10 ? "Días de lluvia" : "Días secos"));
+  const char* viene = !validos ? "" : (lluviosos >= 2 ? "sigue la lluvia" : (secos >= 2 ? "vienen días secos" : "lluvia a ratos"));
+  bool llovio = !isnan(mm5) && mm5 >= 10, seco = !isnan(mm5) && mm5 < 10;
+  if (llovio && lluviosos >= 2) viene = "y sigue la lluvia";
+  else if (seco && secos >= 2) viene = "y siguen así";
+  else if (pasado[0] && viene[0]) { char v[40]; snprintf(v, sizeof(v), "%s", viene); snprintf(out, n, "%s; %s%s", pasado, v, puja ? ". Mar en puja" : ""); return; }
+  snprintf(out, n, "%s%s%s%s", pasado, (pasado[0] && viene[0]) ? " " : "", viene, puja ? ". Mar en puja" : "");
+}
+// Próxima pleamar en Tumaco (modelo de Open-Meteo: no oficial; la DIMAR solo publica PDF)
+bool bajarMarea() {
+  char url[260];
+  snprintf(url, sizeof(url), "https://marine-api.open-meteo.com/v1/marine?latitude=%.3f&longitude=%.3f"
+           "&hourly=sea_level_height_msl&forecast_days=2&timezone=America%%2FBogota", MAREA_LAT, MAREA_LON);
+  JsonDocument f, d; f["hourly"] = true;
+  if (!pedirJson(url, f, d)) return false;
+  static float serie[48]; int n = 0;
+  for (JsonVariant x : d["hourly"]["sea_level_height_msl"].as<JsonArray>()) { if (n >= 48) break; serie[n++] = numero(x); }
+  if (n < 6) return false;
+  Extremo e[12]; int k = buscarExtremos(serie, n, isoASegundos(d["hourly"]["time"][0] | ""), e, 12);
+  time_t a = time(nullptr); long long ahoraLocal = (long long)a - 5 * 3600;
+  hayPleamar = false; hayBajamar = false;
+  for (int i = 0; i < k; i++) if (e[i].alta && e[i].seg >= ahoraLocal) { pleamar = e[i]; hayPleamar = true; break; }
+  for (int i = 0; i < k; i++) if (!e[i].alta && e[i].seg >= ahoraLocal) { bajamar = e[i]; hayBajamar = true; break; }   // 1.2
+  return true;
+}
+// 2.0: olas y mar de fondo ahora y lo más alto de las próximas 12 horas, en los 7 puntos de una vez
+bool bajarMar() {
+  String la, lo;
+  for (int i = 0; i < N_MAR; i++) { if (i) { la += ","; lo += ","; } la += String(puntosMar[i].lat, 2); lo += String(puntosMar[i].lon, 2); }
+  String url = "https://marine-api.open-meteo.com/v1/marine?latitude=" + la + "&longitude=" + lo +
+               "&current=wave_height,swell_wave_height,swell_wave_period&hourly=wave_height,swell_wave_height"
+               "&forecast_hours=12&cell_selection=sea&timezone=America%2FBogota";
+  JsonDocument f, d; JsonObject f0 = f.add<JsonObject>();
+  f0["current"]["wave_height"] = true; f0["current"]["swell_wave_height"] = true; f0["current"]["swell_wave_period"] = true;
+  f0["hourly"]["wave_height"] = true; f0["hourly"]["swell_wave_height"] = true;
+  if (!pedirJson(url, f, d)) { JsonDocument todo; todo.set(true); if (!pedirJson(url, todo, d)) return false; }
+  bool alguno = false;
+  BLOQUEAR_DATOS;
+  for (int i = 0; i < N_MAR; i++) {
+    JsonVariant c = d.is<JsonArray>() ? d[i].as<JsonVariant>() : (i == 0 ? d.as<JsonVariant>() : JsonVariant());
+    PuntoMar& m = puntosMar[i];
+    m.ola = numero(c["current"]["wave_height"]); m.fondo = numero(c["current"]["swell_wave_height"]); m.periodo = numero(c["current"]["swell_wave_period"]);
+    float mo = m.ola, mf = m.fondo;
+    for (JsonVariant x : c["hourly"]["wave_height"].as<JsonArray>()) { float v = numero(x); if (!isnan(v) && (isnan(mo) || v > mo)) mo = v; }
+    for (JsonVariant x : c["hourly"]["swell_wave_height"].as<JsonArray>()) { float v = numero(x); if (!isnan(v) && (isnan(mf) || v > mf)) mf = v; }
+    m.olaMax = mo; m.fondoMax = mf;
+    if (!isnan(m.ola)) alguno = true;
+  }
+  return alguno;
+}
+// 2.0.1: limpia un texto bajado: saltos de línea y espacios dobles -> un espacio; sin espacios al final
+static void limpiarTexto(char* t) {
+  char* o = t; bool esp = true;
+  for (char* p = t; *p; p++) { char c = (*p == '\n' || *p == '\r' || *p == '\t') ? ' ' : *p;
+    if (c == ' ') { if (!esp) *o++ = ' '; esp = true; } else { *o++ = c; esp = false; } }
+  while (o > t && o[-1] == ' ') o--;
+  *o = 0;
+}
+long diaLocal();
+// 2.0.1: versículo del día (bible-api.com, Reina-Valera 1909, dominio público): una de las citas
+// escogidas en contenidos.h. Una vez al día; si falla, sale el guardado.
+bool bajarVersiculo() {
+  long d = diaLocal(); if (!d) return false;
+  if (versoRedDia == d) return true;
+  const RefVerso& r = REFS_VERSOS[delDia(d, N_REFS_VERSOS, 0)];
+  JsonDocument f, doc; f["text"] = true;
+  if (!pedirJson(String("https://bible-api.com/") + r.consulta + "?translation=rv1909", f, doc)) return false;
+  const char* t = doc["text"] | ""; if (strlen(t) < 10) return false;
+  BLOQUEAR_DATOS; snprintf(versoRed, sizeof(versoRed), "%s", t); limpiarTexto(versoRed); recortarUtf8(versoRed, 300);
+  versoRedCita = r.cita; versoRedDia = d; return true;
+}
+// 2.0.1: efeméride de ciencia del día (Wikipedia en español, "Un día como hoy"): primero los
+// acontecimientos escogidos; si ninguno es de ciencia o tecnología, los nacimientos. Una vez al día.
+static int efemerideWiki(const char* tipo, long d, int mes, int dia) {   // 1 hay, 0 ninguna de ciencia, -1 no respondió
+  char url[120]; snprintf(url, sizeof(url), "https://es.wikipedia.org/api/rest_v1/feed/onthisday/%s/%02d/%02d", tipo, mes, dia);
+  JsonDocument f, doc; JsonObject x = f[tipo].add<JsonObject>(); x["text"] = true; x["year"] = true;
+  if (!pedirJson(url, f, doc)) return -1;
+  JsonArray a = doc[tipo].as<JsonArray>(); int nCien = 0;
+  for (JsonVariant e : a) if (esDeCiencia(e["text"] | "")) nCien++;
+  if (!nCien) return 0;
+  int elegido = delDia(d, nCien, 0), k = 0;
+  for (JsonVariant e : a) {
+    const char* t = e["text"] | ""; if (!esDeCiencia(t)) continue;
+    if (k++ != elegido) continue;
+    BLOQUEAR_DATOS; snprintf(efemRed, sizeof(efemRed), "%s", t); limpiarTexto(efemRed); recortarUtf8(efemRed, 240);
+    efemRedAnio = e["year"] | 0; efemRedNace = !strcmp(tipo, "births"); efemRedDia = d; return 1;
+  }
+  return 0;
+}
+bool bajarEfemeride() {
+  long d = diaLocal(); if (!d) return false;
+  static long sinCiencia = -1;
+  if (efemRedDia == d || sinCiencia == d) return true;
+  time_t a = time(nullptr); struct tm t; localtime_r(&a, &t);
+  int r1 = efemerideWiki("selected", d, t.tm_mon + 1, t.tm_mday); if (r1 > 0) return true;
+  int r2 = efemerideWiki("births", d, t.tm_mon + 1, t.tm_mday); if (r2 > 0) return true;
+  if (r1 < 0 && r2 < 0) return false;    // Wikipedia no respondió: se reintenta (mientras, la guardada)
+  sinCiencia = d; return true;           // hoy no hubo de ciencia: sale la guardada (no se reintenta hasta mañana)
+}
+// Ferrari en la última carrera de F1 (Jolpica, no oficial): solo si fue hace 3 días o menos
+bool bajarF1() {
+  JsonDocument f, d;
+  JsonObject r = f["MRData"]["RaceTable"]["Races"].add<JsonObject>();
+  r["raceName"] = true; r["date"] = true;
+  JsonObject x = r["Results"].add<JsonObject>(); x["position"] = true; x["Driver"]["familyName"] = true;
+  if (!pedirJson("https://api.jolpi.ca/ergast/f1/current/last/constructors/ferrari/results.json", f, d)) return false;
+  JsonObject c = d["MRData"]["RaceTable"]["Races"][0]; f1txt[0] = 0;
+  if (c.isNull()) return true;
+  f1fecha = isoASegundos(c["date"] | "");
+  int mejor = 99; const char* quien = "";
+  for (JsonObject res : c["Results"].as<JsonArray>()) { int p = atoi(res["position"] | "0"); if (p > 0 && p < mejor) { mejor = p; quien = res["Driver"]["familyName"] | ""; } }
+  if (mejor < 99) { BLOQUEAR_DATOS; snprintf(f1txt, sizeof(f1txt), "Ferrari: %s P%d en %s", quien, mejor, (const char*)(c["raceName"] | "")); }
+  if (f1txt[0]) {                                    // 1.3: resultado nuevo = semáforo de largada (sin aviso: sale en la rueda)
+    String antes = vistoLeer("f1"); if (antes != f1txt) { vistoGuardar("f1", f1txt); if (antes.length()) sonidoPendiente = SON_F1; }
+  }
+  return true;
+}
+
+// 2.0.2: "am"/"pm" pegados a la hora (2.0.4: sin espacio, a una columna, con las letras de la fuente)
+static const char* amPm(int h) { return h < 12 ? "am" : "pm"; }   // 2.0.4: letras de la fuente, a 1 columna
+static void horaCorta(long long segLocal, char* out, size_t n) {
+  long long s = ((segLocal % 86400) + 86400) % 86400; int h = s / 3600, m = s % 3600 / 60;
+  snprintf(out, n, "%d:%02d%s", h % 12 ? h % 12 : 12, m, amPm(h));
+}
+// ------------------------------ avisos ------------------------------
+// (sonidoPendiente se declara arriba) 1.3: suena al empezar el siguiente mensaje (F1, Claude, MotoGP), no de noche
+// 1.3: ícono del tiempo según el código de Open-Meteo (WMO) y si es de día
+const char* iconoCielo(int cod, bool dia) {
+  if (cod < 0) return "";
+  if (cod >= 95) return ICONO_TORMENTA;
+  if ((cod >= 51 && cod <= 67) || (cod >= 80 && cod <= 82)) return ICONO_LLUVIA;
+  if (cod <= 1) return dia ? ICONO_SOL : ICONO_LUNA;
+  if (cod == 2) return dia ? ICONO_PARCIAL : ICONO_LUNA;
+  return ICONO_NUBE;                                   // nublado, niebla y lo demás
+}
+// 1.9: el estado del tiempo en palabras, en minúscula (código WMO de Open-Meteo); nullptr si no hay
+const char* estadoCielo(int c) {
+  switch (c) {
+    case 0: return "despejado";             case 1: return "casi despejado";
+    case 2: return "parcialmente nublado";  case 3: return "nublado";
+    case 45: case 48: return "niebla";
+    case 51: return "llovizna débil";       case 53: return "llovizna";          case 55: return "llovizna fuerte";
+    case 56: case 57: return "llovizna helada";
+    case 61: return "lluvia ligera";        case 63: return "lluvia moderada";   case 65: return "lluvia fuerte";
+    case 66: case 67: return "lluvia helada";
+    case 71: case 73: case 75: case 77: return "nieve";
+    case 80: return "chubascos";            case 81: return "chubascos fuertes"; case 82: return "aguacero";
+    case 85: case 86: return "chubascos de nieve";
+    case 95: return "tormenta eléctrica";   case 96: case 99: return "tormenta con granizo";
+    default: return nullptr;
+  }
+}
+// Con la primera letra en mayúscula, para cuando va solo ("Parcialmente nublado")
+void estadoMayus(int c, char* out, size_t n) {
+  const char* e = estadoCielo(c); if (!e) { if (n) out[0] = 0; return; }
+  snprintf(out, n, "%s", e); if (out[0] >= 'a' && out[0] <= 'z') out[0] -= 32;
+}
+int minutoDelDia() { time_t a = time(nullptr); if (a < 1700000000) return -1; struct tm t; localtime_r(&a, &t); return t.tm_hour * 60 + t.tm_min; }
+// 2.0: número del día en Colombia (días desde 1970); 0 si todavía no hay hora
+long diaLocal() { time_t a = time(nullptr); return a < 1700000000 ? 0 : (long)(((long long)a - 5 * 3600) / 86400); }
+bool esDeDia(int minuto) { return minuto < 0 || (minuto >= solSaleMin && minuto < solPoneMin); }
+#define MAX_AVISOS 4
+// urgente = sismo o tsunami: pasa también de noche. Los demás esperan a la mañana.
+struct Aviso { char t[260]; bool urgente; Sonido son; char rot[16]; };   // 1.6: textos largos completos; 2.0.6: rótulo que parpadea
+Aviso avisos[MAX_AVISOS]; int nAvisos = 0; Aviso avisoMostrado;   // 1.4: el que está pasando (copia)
+// 2.0: cuál aviso pasa ahora: la alerta de tsunami siempre primero; luego el sismo; luego lo demás,
+// en orden de llegada (de noche solo los urgentes). -1 si no hay. Se llama con el candado de avisos.
+int elegirAviso(bool noche) {
+  for (int i = 0; i < nAvisos; i++) if (avisos[i].son == SON_TSUNAMI) return i;
+  for (int i = 0; i < nAvisos; i++) if (avisos[i].son == SON_SISMO) return i;
+  for (int i = 0; i < nAvisos; i++) if (avisos[i].urgente || !noche) return i;
+  return -1;
+}
+void quitarAviso(int i) { for (int j = i + 1; j < nAvisos; j++) avisos[j - 1] = avisos[j]; nAvisos--; }
+// 2.0.6: "rotulo" (corto, cabe quieto) parpadea ROTULO_SEG segundos antes de cada pasada del aviso
+void nuevoAviso(const char* t, bool urgente = false, Sonido son = SON_NADA, const char* rotulo = nullptr) {
+  std::lock_guard<std::mutex> candado(muAvisos);       // 1.4: las descargas también agregan avisos
+  if (nAvisos >= MAX_AVISOS) {                         // lleno: sale el más viejo que no sea urgente
+    int i = 0; while (i < nAvisos && avisos[i].urgente) i++;
+    quitarAviso(i < nAvisos ? i : 0);
+  }
+  aMatriz(t, avisos[nAvisos].t, sizeof(avisos[0].t)); avisos[nAvisos].urgente = urgente; avisos[nAvisos].son = son;
+  if (rotulo) aMatriz(rotulo, avisos[nAvisos].rot, sizeof(avisos[0].rot)); else avisos[nAvisos].rot[0] = 0;
+  nAvisos++;
+  Serial.printf("[Aviso] %s\n", t);
+}
+Preferences visto;      // lo ya avisado (para no repetir al reiniciar)
+String vistoLeer(const char* k) { visto.begin("mvisto", true); String s = visto.getString(k, ""); visto.end(); return s; }
+void vistoGuardar(const char* k, const String& v) { visto.begin("mvisto", false); visto.putString(k, v); visto.end(); }
+
+// 1.3: avisos de lluvia, tormenta y puja, como el tablero (una vez por evento)
+void revisarClimaAviso() {
+  static bool lluviaAvisada = false, tormentaAvisada = false;
+  bool tormenta = codCielo >= 95;
+  for (int i = 0; i < 3; i++) if (pronH[i].cod >= 95) tormenta = true;
+  if (tormenta && !tormentaAvisada) nuevoAviso("Tormenta eléctrica cerca de Tumaco *", false, SON_TORMENTA);
+  tormentaAvisada = tormenta;
+  bool lluvia = !isnan(lluviaProxHora) && lluviaProxHora >= 60;
+  if (lluvia && !lluviaAvisada && !tormenta) {
+    char t[80]; snprintf(t, sizeof(t), "Viene lluvia en la próxima hora (%.0f%%) *", lluviaProxHora); nuevoAviso(t, false, SON_LLUVIA);
+  }
+  lluviaAvisada = lluvia;
+}
+void revisarPujaAviso() {
+  static long long avisada = 0;
+  if (!hayPleamar || pleamar.altura < PUJA_M || pleamar.seg == avisada) return;
+  avisada = pleamar.seg;
+  char a[16], b[12], t[100]; horaCorta(pleamar.seg, a, sizeof(a)); fmtNum(pleamar.altura, 1, b, sizeof(b));
+  snprintf(t, sizeof(t), "Marea de puja: pleamar %s (%s m) *", a, b); nuevoAviso(t, false, SON_PUJA, "¡PUJA!");
+}
+// 2.0: mar de leva y marea alta con oleaje fuerte (el oleaje se está comiendo las playas aun sin puja).
+// Una vez por día el de leva y una vez por pleamar el de marea alta. No oficial: la DIMAR no tiene un
+// servicio que la placa pueda leer.
+void revisarMarAviso() {
+  int peor = -1, nivel = 0; float olaMax = NAN;
+  for (int i = 0; i < N_MAR; i++) {
+    const PuntoMar& m = puntosMar[i];
+    int nv = nivelMar(m.olaMax, m.fondoMax, m.periodo, OLEAJE_FUERTE_M, MAR_LEVA_M, MAR_LEVA_FONDO_M, MAR_LEVA_PERIODO_S);
+    if (nv > nivel || (nv == nivel && nv > 0 && peor >= 0 && m.fondoMax > puntosMar[peor].fondoMax)) { nivel = nv; peor = i; }
+    if (!isnan(m.olaMax) && (isnan(olaMax) || m.olaMax > olaMax)) olaMax = m.olaMax;
+  }
+  long long ahora = time(nullptr); char t[200], a[12], b[12];
+  if (nivel == 2 && ahora > 1700000000) {
+    static long levaDia = -1; long dia = (long)((ahora - 5 * 3600) / 86400);
+    String hoy = String(dia);
+    if (levaDia != dia && vistoLeer("leva") != hoy) {      // una vez al día (también si se reinicia)
+      levaDia = dia; vistoGuardar("leva", hoy); const PuntoMar& m = puntosMar[peor];
+      fmtNum(m.fondoMax, 1, a, sizeof(a));
+      if (!isnan(m.periodo)) snprintf(b, sizeof(b), ", %.0f s", m.periodo); else b[0] = 0;
+      snprintf(t, sizeof(t), "MAR DE LEVA en la costa de Nariño: mar de fondo hasta %s m en %s%s. Cuidado en las playas *", a, m.nombre, b);
+      nuevoAviso(t, false, SON_PUJA, "¡LEVA!");
+    }
+  }
+  static long long pleaAvisada = 0;
+  if (hayPleamar && pleamar.altura >= PUJA_M && !isnan(olaMax) && olaMax >= OLEAJE_FUERTE_M && pleamar.seg != pleaAvisada) {
+    pleaAvisada = pleamar.seg;
+    char h[16]; horaCorta(pleamar.seg, h, sizeof(h)); fmtNum(pleamar.altura, 1, a, sizeof(a)); fmtNum(olaMax, 1, b, sizeof(b));
+    snprintf(t, sizeof(t), "Marea alta con oleaje fuerte: pleamar %s (%s m) y olas de %s m. Las playas se pueden erosionar *", h, a, b);
+    nuevoAviso(t, false, SON_PUJA, "¡OLAS!");
+  }
+}
+TablaGoles tablaGoles;
+bool revisarGol(int k) {
+  char fecha[12] = ""; time_t a = time(nullptr);
+  if (a > 1700000000) { struct tm g; gmtime_r(&a, &g); strftime(fecha, sizeof(fecha), "%Y%m%d", &g); }
+  String url = String("https://site.api.espn.com/apis/site/v2/sports/soccer/") + equipos[k].liga + "/scoreboard";
+  if (fecha[0]) url += String("?dates=") + fecha;
+  JsonDocument f, d;
+  JsonObject e = f["events"].add<JsonObject>(); e["id"] = true; e["status"]["type"]["state"] = true;
+  JsonObject cp = e["competitions"].add<JsonObject>()["competitors"].add<JsonObject>();
+  cp["score"] = true; cp["team"]["displayName"] = true;
+  if (!pedirJson(url, f, d)) return false;
+  marcador[k][0] = 0; enVivo[k] = false;
+  for (JsonObject ev : d["events"].as<JsonArray>()) {
+    JsonArray cs = ev["competitions"][0]["competitors"]; if (cs.size() < 2) continue;
+    int mio = -1;
+    for (int i = 0; i < (int)cs.size(); i++) if (contieneNombre(cs[i]["team"]["displayName"] | "", equipos[k].nombre)) { mio = i; break; }
+    if (mio < 0) continue;
+    const char* est = ev["status"]["type"]["state"] | "";
+    if (strcmp(est, "in") && strcmp(est, "post")) continue;
+    int g = atoi(cs[mio]["score"] | "0"), gr = atoi(cs[mio ? 0 : 1]["score"] | "0");
+    if (!marcador[k][0] || !strcmp(est, "in")) {        // para la rueda: el partido de hoy (el que va en juego manda)
+      enVivo[k] = !strcmp(est, "in");
+      BLOQUEAR_DATOS; snprintf(marcador[k], sizeof(marcador[k]), "%s %d-%d %s", equipos[k].nombre, g, gr, (const char*)(cs[mio ? 0 : 1]["team"]["displayName"] | ""));
+    }
+    if (tablaGoles.nuevos(ev["id"] | "", g) > 0) {
+      char t[160]; snprintf(t, sizeof(t), "¡GOL de %s!  %s %d - %d %s *", equipos[k].nombre, equipos[k].nombre, g, gr,
+                            (const char*)(cs[mio ? 0 : 1]["team"]["displayName"] | ""));
+      Sonido son = strstr(equipos[k].nombre, "Bayern") ? SON_GOL_BAYERN :
+                   (strstr(equipos[k].nombre, "America") || strstr(equipos[k].nombre, "América")) ? SON_GOL_AMERICA : SON_GOL_OTRO;
+      nuevoAviso(t, false, son);
+    }
+  }
+  return true;
+}
+// Sismos: primero el Servicio Geológico Colombiano (oficial); si falla, el USGS.
+// 2.0: además del último (para el aviso), junta en "lista" los más fuertes y cercanos de hoy y de ayer.
+static bool ultimoSismoSgc(Sismo& mejor, Sismo* lista, int& n) {
+  JsonDocument f, d;
+  JsonObject ft = f["features"].add<JsonObject>();
+  ft["id"] = true; ft["geometry"]["coordinates"] = true;
+  ft["properties"]["mag"] = true; ft["properties"]["place"] = true; ft["properties"]["utcTime"] = true;
+  if (!pedirJson("https://archive.sgc.gov.co/feed/v1.0.1/summary/five_days_all.json", f, d)) return false;
+  bool hay = false; long long ahora = time(nullptr); n = 0;
+  for (JsonObject e : d["features"].as<JsonArray>()) {
+    Sismo s;
+    if (!leerSismoSgc(e["id"] | "", numero(e["geometry"]["coordinates"][0]), numero(e["geometry"]["coordinates"][1]),
+                      numero(e["geometry"]["coordinates"][2]), numero(e["properties"]["mag"]), e["properties"]["place"] | "",
+                      e["properties"]["utcTime"] | "", LATITUD, LONGITUD, s)) continue;
+    if (s.mag < SISMO_MAG || s.distKm > SISMO_KM) continue;
+    if (ahora > 1700000000 && deHoyOAyer(ahora, s.segUTC)) meterSismo(lista, n, SISMOS_MAX, s);   // 2.0
+    if (!hay || s.segUTC > mejor.segUTC) { mejor = s; hay = true; }
+  }
+  if (!hay) mejor.id[0] = 0;
+  return true;
+}
+static bool ultimoSismoUsgs(Sismo& s, Sismo* lista, int& n) {
+  char url[320], desde[32] = ""; long long ahora = time(nullptr); n = 0;
+  if (ahora > 1700000000) {                          // 2.0: desde ayer a medianoche (hora de Colombia)
+    time_t ay = (time_t)(((ahora - 5 * 3600) / 86400 - 1) * 86400 + 5 * 3600); struct tm g; gmtime_r(&ay, &g);
+    strftime(desde, sizeof(desde), "&starttime=%Y-%m-%dT%H:%M:%S", &g);
+  }
+  snprintf(url, sizeof(url), "https://earthquake.usgs.gov/fdsnws/event/1/query?format=text&latitude=%.3f&longitude=%.3f"
+           "&maxradiuskm=%d&minmagnitude=%.1f&limit=%d&orderby=time%s", LATITUD, LONGITUD, SISMO_KM, SISMO_MAG, desde[0] ? 30 : 1, desde);
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, url)) return false;
+  Stream& st = http.getStream(); bool hay = false; uint32_t t0 = millis();
+  while (millis() - t0 < 10000) {
+    String l = st.readStringUntil('\n');
+    if (!l.length()) { if (!http.connected() && !st.available()) break; continue; }
+    char buf[300]; snprintf(buf, sizeof(buf), "%s", l.c_str());
+    Sismo x; if (!leerLineaSismo(buf, x, LATITUD, LONGITUD)) continue;
+    if (!hay) { s = x; hay = true; }                   // la primera línea es la más reciente
+    if (ahora > 1700000000 && deHoyOAyer(ahora, x.segUTC)) meterSismo(lista, n, SISMOS_MAX, x);
+  }
+  http.end();
+  if (!hay) s.id[0] = 0;
+  return true;
+}
+bool revisarSismos() {
+  Sismo s; bool oficial = true; static Sismo lista[SISMOS_MAX]; int n = 0;
+  if (!ultimoSismoSgc(s, lista, n)) { oficial = false; if (!ultimoSismoUsgs(s, lista, n)) return false; }
+  { BLOQUEAR_DATOS; for (int i = 0; i < n; i++) sismosHoy[i] = lista[i]; nSismosHoy = n; if (s.id[0]) sismoOficial = oficial; }   // 2.0
+  if (!s.id[0]) return true;
+  { BLOQUEAR_DATOS; ultimoSismo = s; haySismo = true; sismoOficial = oficial; }           // para el aviso (último relevante)
+  long long ahora = time(nullptr);
+  if (ahora > 1700000000 && ahora - s.segUTC > 6 * 3600) return true;    // solo de las últimas 6 horas
+  String antes = vistoLeer("sismo");
+  if (antes == s.id) return true;
+  vistoGuardar("sismo", s.id);
+  if (!antes.length()) return true;                                       // al estrenar no avisa lo viejo
+  char m[8], t[180]; fmtNum(s.mag, 1, m, sizeof(m));
+  snprintf(t, sizeof(t), "SISMO M%s a %.0f km: %s%s", m, s.distKm, s.lugar, oficial ? "" : " *");
+  nuevoAviso(t, true, SON_SISMO);
+  return true;
+}
+bool revisarTsunami() {
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, "https://www.tsunami.gov/events/xml/PHEBAtom.xml")) return false;
+  String x; x.reserve(8000); Stream& st = http.getStream(); uint32_t t0 = millis();
+  while (millis() - t0 < 12000 && x.length() < 30000) {
+    int n = st.available(); if (n <= 0) { if (!http.connected()) break; delay(2); continue; }
+    while (n-- > 0) x += (char)st.read();
+  }
+  http.end();
+  BoletinTsunami b[4]; int n = leerAtomTsunami(x.c_str(), b, 4);
+  long long ahora = time(nullptr);
+  for (int i = 0; i < n; i++) {
+    if (nivelTsunami(b[i].categoria) < 1) continue;
+    if (distanciaKm(LATITUD, LONGITUD, b[i].lat, b[i].lon) > TSUNAMI_KM) continue;
+    if (ahora > 1700000000 && ahora - b[i].segUTC > 3 * 3600) continue;
+    { BLOQUEAR_DATOS;                                  // 2.0: queda vigente 3 horas, primero en la rueda
+      snprintf(tsunamiTxt, sizeof(tsunamiTxt), "%s TSUNAMI: %s. Atienda a DIMAR y UNGRD",
+               nivelTsunami(b[i].categoria) == 2 ? "AMENAZA DE" : "VIGILANCIA DE", b[i].region); tsunamiSeg = b[i].segUTC; }
+    String clave = String((long)(b[i].segUTC / 60));
+    if (vistoLeer("tsu") == clave) continue;
+    vistoGuardar("tsu", clave);
+    char t[180]; snprintf(t, sizeof(t), "%s TSUNAMI: %s. Atienda a DIMAR y UNGRD",
+                          nivelTsunami(b[i].categoria) == 2 ? "AMENAZA DE" : "VIGILANCIA DE", b[i].region);
+    nuevoAviso(t, true, SON_TSUNAMI);
+    return true;
+  }
+  return true;
+}
+// El titular más reciente de una búsqueda de Google Noticias (ventana: "12h", "1d"...)
+bool ultimoTitular(const String& consulta, const char* ventana, char* tit, size_t n) {
+  tit[0] = 0;
+  char q[640]; codificarUrl(consulta.c_str(), q, sizeof(q));   // 1.6: consultas más largas
+  String url = String("https://news.google.com/rss/search?q=") + q + ((ventana && ventana[0]) ? String("+when:") + ventana : String("")) + "&hl=es-419&gl=CO&ceid=CO:es-419";   // 1.3: el tema puede traer su ventana
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, url)) return false;
+  Stream& st = http.getStream(); static LectorRSS L; L.reiniciar();
+  bool listo = false; uint32_t t0 = millis(); size_t leidos = 0; uint8_t b[256];
+  while (!listo && millis() - t0 < 15000 && leidos < 200000) {
+    int d = st.available(); if (d <= 0) { if (!http.connected()) break; delay(2); continue; }
+    int k = st.readBytes(b, d > 256 ? 256 : d); leidos += k;
+    for (int j = 0; j < k && !listo; j++) if (L.alimentar((char)b[j])) { snprintf(tit, n, "%s", L.buf); listo = true; }
+  }
+  http.end();
+  if (tit[0]) { char fuente[32]; separarFuente(tit, fuente, sizeof(fuente)); }
+  return true;
+}
+// 2.0.15: los fichajes del América se buscan solo antes del arranque de la liga
+bool fichajesActivos() {                          // 2.0.16: en la pretemporada de cada liga, todos los años
+  time_t a = time(nullptr); if (a < 1700000000 || AJ.fichDias <= 0) return false;
+  struct tm t; localtime_r(&a, &t);
+  return enPretemporada(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, AJ.liga1.c_str(), AJ.liga2.c_str(), AJ.fichDias);
+}
+bool revisarBusqueda(const String& consulta, const char* nombre, const char* clave) {
+  if (!consulta.length()) return true;
+  char tit[400];
+  if (!ultimoTitular(consulta, "12h", tit, sizeof(tit))) return false;
+  if (!tit[0]) return true;
+  uint32_t h = 2166136261u; for (const char* p = tit; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
+  String hs = String(h);
+  String antes = vistoLeer(clave);
+  if (antes == hs) return true;
+  vistoGuardar(clave, hs);
+  if (!antes.length()) return true;
+  // 2.0.13: que no se repita la misma noticia con otras palabras (Francisco, 24-dic: el campeón de la Copa
+  // BetPlay salía muy seguido). Se guardan los últimos titulares avisados con su día; uno parecido no se avisa.
+  // De "COLOMBIA GANA", además, máximo uno al día.
+  bool gana = !strcmp(nombre, "COLOMBIA GANA"), ultima = !strcmp(nombre, "ULTIMA HORA"), fichaje = !strcmp(nombre, "AMERICA FICHA");
+  if (gana || ultima || fichaje) {
+    long hoy = diaLocal(); String clr = String(clave) + "r"; String lista = vistoLeer(clr.c_str());
+    if (gana && hoy > 0 && lista.startsWith(String(hoy) + "|")) return true;           // ya hubo uno hoy
+    if (titularRepetido(lista.c_str(), tit, hoy, gana || fichaje ? GANA_DIAS : ULTIMA_DIAS)) return true;
+    String nueva = String(hoy) + "|" + String(tit); int nl = 0, ini = 0;
+    while (ini < (int)lista.length() && nl < 5) { int f = lista.indexOf('\n', ini); if (f < 0) f = lista.length();
+      nueva += "\n" + lista.substring(ini, f); nl++; ini = f + 1; }
+    vistoGuardar(clr.c_str(), nueva);
+  }
+  char t[300]; snprintf(t, sizeof(t), "%s: %s", nombre, tit); recortarUtf8(t, 255);   // 1.6: el titular completo
+  if (fichaje) {                                   // 2.0.15: de repente, con su rótulo que parpadea y el tadá
+    if (strstr(tit, "América")) snprintf(t, sizeof(t), "%s", tit);      // el titular ya lo nombra
+    else snprintf(t, sizeof(t), "América de Cali: %s", tit);
+    recortarUtf8(t, 255);
+    nuevoAviso(t, false, SON_COLOMBIA, ROTULO_AMERICA); return true;
+  }
+  Sonido son = !strcmp(nombre, "LUZ") ? SON_LUZ : !strcmp(nombre, "AGUA") ? SON_AGUA :
+               !strcmp(nombre, "COLOMBIA GANA") ? SON_COLOMBIA : SON_ULTIMA;    // 1.3: última hora y triunfos colombianos
+  nuevoAviso(t, false, son);
+  return true;
+}
+// 1.3: el titular más reciente de un tema (si trae su "when:" se respeta; si no, 2 días)
+bool bajarTema(int i) {
+  char tit[400];
+  bool propia = strstr(temas[i].consulta, "when:") != nullptr;
+  if (!ultimoTitular(temas[i].consulta, propia ? "" : "2d", tit, sizeof(tit))) return false;   // 1.6: entero
+  recortarUtf8(tit, sizeof(temas[i].tit) - 1);
+  if (tit[0] && temas[i].tit[0] && strcmp(tit, temas[i].tit)) temas[i].nuevo = true;   // titular nuevo (no al arrancar)
+  BLOQUEAR_DATOS; if (strcmp(tit, temas[i].tit)) { temas[i].desde = time(nullptr); temas[i].visto = 0; }   // 2.0.13
+  snprintf(temas[i].tit, sizeof(temas[i].tit), "%s", tit);      // vacío si no hubo noticias: no sale
+  return true;
+}
+// 1.3: umbrales del dólar y del cacao (como el tablero). Avisan al cruzar, una vez por cruce.
+float tasaPesos() { return !isnan(trm) ? trm : dolarMerc; }
+float tasaPesosVar() { return !isnan(trm) ? trmVar : dolarVar; }
+float cacaoCopKg() { float t = tasaPesos(); return (isnan(t) || isnan(cotiz[COT_CACAO].precio)) ? NAN : cotiz[COT_CACAO].precio * t / 1000.0f; }
+void revisarUmbrales() {
+  static int8_t edoDolar = 0, edoCacao = 0;        // -1 abajo, 0 normal, 1 arriba
+  char t[160], v[20], r[20];
+  if (!isnan(dolarMerc)) {
+    int8_t e = (AJ.dolarMin > 0 && dolarMerc < AJ.dolarMin) ? -1 : (AJ.dolarMax > 0 && dolarMerc > AJ.dolarMax) ? 1 : 0;
+    if (e && e != edoDolar) {
+      fmtNum(dolarMerc, 2, v, sizeof(v)); fmtNum(e < 0 ? AJ.dolarMin : AJ.dolarMax, 0, r, sizeof(r));
+      snprintf(t, sizeof(t), "DOLAR %s de %s: %s COP *", e < 0 ? "por debajo" : "por encima", r, v);
+      nuevoAviso(t, false, e < 0 ? SON_DOLAR_BAJA : SON_DOLAR_SUBE);
+    }
+    edoDolar = e;
+  }
+  float c = cacaoCopKg();
+  if (!isnan(c)) {
+    if (!(AJ.cacaoBase > 0)) {                       // primera lectura (o 0 en Ajustes): la de hoy queda de referencia
+      AJ.cacaoBase = roundf(c); Preferences p; p.begin("matriz", false); p.putFloat("cacbase", AJ.cacaoBase); p.end();
+      Serial.printf("[Cacao] referencia %.0f COP/kg\n", AJ.cacaoBase);
+    }
+    float pct = (c / AJ.cacaoBase - 1.0f) * 100.0f;
+    int8_t e = (AJ.cacaoPct > 0 && pct <= -AJ.cacaoPct) ? -1 : (AJ.cacaoPct > 0 && pct >= AJ.cacaoPct) ? 1 : 0;
+    if (e && e != edoCacao) {
+      char pc[16]; fmtNum(c, 0, v, sizeof(v)); fmtNum(AJ.cacaoBase, 0, r, sizeof(r)); fmtPct(pct, pc, sizeof(pc));
+      snprintf(t, sizeof(t), "CACAO %s: %s COP/kg, %s frente a %s *", e < 0 ? "bajo" : "alto", v, pc, r);
+      nuevoAviso(t, false, SON_CACAO);
+    }
+    edoCacao = e;
+  }
+}
+
+// ---------------------- qué se baja y cuándo ----------------------
+enum { D_TRM, D_DOLAR, D_EURO, D_CLIMA, D_CIUDADES, D_SISMO, D_TSUNAMI, D_LUZ, D_AGUA, D_ULTIMA, D_GANA, D_LLUVIA, D_MAREA, D_F1,
+       D_CRIPTO, D_BANREP, D_TASAS, D_MUNDO, D_MAR, D_VERSO, D_EFEM, D_AGRONET, D_NASA, D_AMERICA, D_COT0, D_DIV0 = D_COT0 + MAX_COTIZ, D_TEMA0 = D_DIV0 + MAX_DIV,
+       D_GOL0 = D_TEMA0 + MAX_TEMAS, D_TOTAL = D_GOL0 + MAX_SEGUIDOS };
+uint32_t ultimo[D_TOTAL]; bool hecho[D_TOTAL];
+// Minutos entre descargas. 1.3: con el mercado quieto (fin de semana, festivo) se espacian.
+uint32_t cadaMin(int t) {
+  long long ahora = time(nullptr);
+  if (t >= D_COT0 && t < D_DIV0) {
+    const Cotiz& c = cotiz[t - D_COT0];
+    uint32_t base = (c.grupo == G_CACAO || c.grupo == G_PETRO) ? 20 : (c.grupo == G_INDICE || c.grupo == G_TEC || c.grupo == G_COL) ? 30 : 60;
+    return mercadoQuieto(ahora, c.t) ? min(base * 4, (uint32_t)120) : base;
+  }
+  if (t >= D_DIV0 && t < D_TEMA0) {
+    const Divisa& v = divs[t - D_DIV0]; uint32_t base = v.region == 0 ? 20 : 60;
+    return mercadoQuieto(ahora, v.t) ? 120 : base;
+  }
+  if (t >= D_TEMA0 && t < D_GOL0) return esDeporte(temas[t - D_TEMA0].nombre) ? 30 : 60;
+  if (t >= D_GOL0) return 2;                         // goles cada 2 minutos
+  switch (t) {
+    case D_TRM: return 120; case D_DOLAR: return 15; case D_EURO: return 180; case D_CIUDADES: return 30; case D_MUNDO: return 60; case D_CLIMA: return 15;
+    case D_SISMO: return 3; case D_TSUNAMI: return 5; case D_LUZ: case D_AGUA: case D_ULTIMA: return 15; case D_GANA: return 30;
+    case D_LLUVIA: return 120; case D_MAREA: return 180; case D_F1: return 60; case D_MAR: return 60; case D_VERSO: case D_EFEM: return 60;   // 2.0.1: se bajan una vez al día
+    case D_CRIPTO: return 20; case D_BANREP: return 360; case D_TASAS: return 720; case D_AGRONET: return 360;   // 2.0.8
+    case D_NASA: return 120;      // 2.0.11
+    case D_AMERICA: return 30;    // 2.0.15
+    default: return 60;
+  }
+}
+bool activa(int t) {
+  if (t >= D_COT0 && t < D_DIV0) return t - D_COT0 < N_COTIZ;
+  if (t >= D_DIV0 && t < D_TEMA0) return t - D_DIV0 < N_DIV;
+  if (t >= D_TEMA0 && t < D_GOL0) return t - D_TEMA0 < nTemas;
+  if (t >= D_GOL0) return t - D_GOL0 < nEquipos;
+  return true;
+}
+bool ejecutarUno(int t) {
+  if (t >= D_COT0 && t < D_DIV0) { bool ok = bajarCotiz(t - D_COT0); if (ok && t - D_COT0 == COT_CACAO) revisarUmbrales(); return ok; }
+  if (t >= D_DIV0 && t < D_TEMA0) return bajarDivisa(t - D_DIV0);
+  if (t >= D_TEMA0 && t < D_GOL0) return bajarTema(t - D_TEMA0);
+  if (t >= D_GOL0) return revisarGol(t - D_GOL0);
+  switch (t) {
+    case D_TRM: return bajarTrm();
+    case D_DOLAR: { bool ok = bajarDolarMercado(); if (ok) revisarUmbrales(); return ok; }
+    case D_EURO: return bajarEuro();
+    case D_CIUDADES: return bajarCiudades();
+    case D_MUNDO: return bajarMundo();
+    case D_CLIMA: { bool ok = bajarClima(); if (ok) revisarClimaAviso(); return ok; }
+    case D_SISMO: return revisarSismos();
+    case D_TSUNAMI: return revisarTsunami();
+    case D_LUZ: return revisarBusqueda(AJ.busqLuz, "LUZ", "bluz");
+    case D_AGUA: return revisarBusqueda(AJ.busqAgua, "AGUA", "bagua");
+    case D_ULTIMA: return revisarBusqueda(BUSQ_ULTIMA_DEF, "ULTIMA HORA", "bult");
+    case D_GANA: return revisarBusqueda(BUSQ_GANA_DEF, "COLOMBIA GANA", "bgana");
+    case D_LLUVIA: return bajarLluviaAyer();
+    case D_MAREA: { bool ok = bajarMarea(); if (ok) revisarPujaAviso(); return ok; }
+    case D_F1: return bajarF1();
+    case D_MAR: { bool ok = bajarMar(); if (ok) revisarMarAviso(); return ok; }   // 2.0
+    case D_VERSO: return bajarVersiculo();         // 2.0.1
+    case D_EFEM: return bajarEfemeride();
+    case D_CRIPTO: return bajarCripto();
+    case D_BANREP: return bajarTasaBanrep();
+    case D_TASAS: return bajarTasas();
+    case D_AGRONET: return bajarCacaoAgronet();     // 2.0.8
+    case D_NASA: return bajarNasa();                // 2.0.11
+    case D_AMERICA: return fichajesActivos() ? revisarBusqueda(BUSQ_AMERICA_DEF, "AMERICA FICHA", "bame") : true;   // 2.0.15
+    default: return false;
+  }
+}
+// ------------------- 1.4: copia de los últimos datos -------------------
+// okEpoch = cuándo se bajó bien cada cosa (hora real). deCopia = el dato viene de la copia guardada
+// y todavía no se ha renovado desde que encendió.
+long long okEpoch[D_TOTAL]; bool deCopia[D_TOTAL]; bool okDesdeArranque = false;
+bool ejecutar(int t) {
+  bool ok = ejecutarUno(t);
+  if (ok) { long long a = time(nullptr); okEpoch[t] = a > 1700000000 ? a : 0; deCopia[t] = false; okDesdeArranque = true; }
+  return ok;
+}
+// ¿Este dato está viejo? Viene de la copia, o lleva más de 3 veces su intervalo (mínimo 1 hora) sin renovarse.
+bool datoViejo(int t) {
+  if (t < 0 || t >= D_TOTAL) return false;
+  if (deCopia[t]) return true;
+  long long a = time(nullptr);
+  if (a < 1700000000 || okEpoch[t] <= 0) return false;
+  long long lim = max((long long)cadaMin(t) * 3 * 60, 3600LL);
+  return a - okEpoch[t] > lim;
+}
+// "(dato de las 2:05 pm)", o "(dato del 19/12, 2:05 pm)" si no es de hoy
+void textoDatoViejo(int t, char* out, size_t n) {
+  long long e = okEpoch[t]; if (e <= 0) { snprintf(out, n, "(dato anterior)"); return; }
+  char h[16]; horaCorta(e - 5 * 3600, h, sizeof(h));
+  long long a = time(nullptr);
+  bool hoy = a > 1700000000 && (a - 5 * 3600) / 86400 == (e - 5 * 3600) / 86400;
+  if (hoy) { snprintf(out, n, "(dato de las %s)", h); return; }
+  time_t el = (time_t)(e - 5 * 3600); struct tm g; gmtime_r(&el, &g);
+  snprintf(out, n, "(dato del %d/%02d, %s)", g.tm_mday, g.tm_mon + 1, h);
+}
+#define COPIA_VERSION 22      // 2.0.8: lectura de Agronet; 2.0.11: NASA (cambia la lista de descargas)
+// 1.6: los titulares completos van en un archivo de LittleFS (/titulares.bin), no en la NVS, que es
+// pequeña (20 KB). Cada uno: largo (1 byte) y el texto. Se escribe en un archivo temporal y luego se
+// cambia de nombre, para no dejar una copia a medias si se va la luz.
+bool fsListo = false;
+uint32_t firmaTemas();
+void cargarTitulares() {
+  if (!fsListo || !LittleFS.exists("/titulares.bin")) return;
+  File f = LittleFS.open("/titulares.bin", "r"); if (!f) return;
+  uint32_t firma = 0; int64_t ep = 0; uint8_t n = 0;
+  if (f.read((uint8_t*)&firma, 4) == 4 && f.read((uint8_t*)&ep, 8) == 8 && f.read(&n, 1) == 1 && firma == firmaTemas() && n == nTemas) {
+    for (int i = 0; i < n; i++) {
+      uint8_t L = 0; if (f.read(&L, 1) != 1) break;
+      char b[256]; if (f.read((uint8_t*)b, L) != L) break; b[L] = 0;
+      if (L && L < sizeof(temas[0].tit)) { memcpy(temas[i].tit, b, L + 1); okEpoch[D_TEMA0 + i] = ep; deCopia[D_TEMA0 + i] = true; }
+    }
+  }
+  f.close();
+}
+void guardarTitulares() {        // con el candado de datos: unos milisegundos sin armar mensajes
+  if (!fsListo) return;
+  File f = LittleFS.open("/titulares.tmp", "w"); if (!f) return;
+  uint32_t firma = firmaTemas(); long long a = time(nullptr); int64_t ep = a > 1700000000 ? a : 0; uint8_t n = (uint8_t)nTemas;
+  f.write((const uint8_t*)&firma, 4); f.write((const uint8_t*)&ep, 8); f.write(&n, 1);
+  BLOQUEAR_DATOS;
+  for (int i = 0; i < nTemas; i++) { uint8_t L = (uint8_t)strnlen(temas[i].tit, sizeof(temas[0].tit) - 1); f.write(&L, 1); f.write((const uint8_t*)temas[i].tit, L); }
+  f.close();
+  LittleFS.remove("/titulares.bin"); LittleFS.rename("/titulares.tmp", "/titulares.bin");
+}
+struct CopiaCot { float precio, var; long long t; };
+struct CopiaDiv { float cop, var, er; long long t; };
+struct CopiaMatriz {
+  uint16_t version; uint32_t firma; long long okEpoch[D_COT0 + MAX_COTIZ + MAX_DIV];
+  float trm, trmVar, dolarMerc, dolarAnt, dolarVar; long long dolarT;
+  CopiaDiv div[MAX_DIV]; CopiaCot cot[MAX_COTIZ];
+  float criptoUsd[N_CRIPTO], criptoVar[N_CRIPTO];
+  float tasaBrOf, tasaBrOfAnt, usuraOf, ibcOf, libOf, cdtOf; bool libEsPopular; char usuraOfMes[6];
+  float temp, humedad, lluviaProb, presion, prob3[3], lluvia5, tMax, tMin, sensacion, viento, uv, lluviaProxHora, lluviaAyer;
+  int codCielo, solSaleMin, solPoneMin; char amanecer[8], atardecer[8]; HoraPron pronH[N_HORAS];
+  struct { float temp, tmax, tmin, prob; int cod; bool dia; } ciudad[N_CIUDADES];
+  Extremo pleamar, bajamar; bool hayPleamar, hayBajamar;
+  Sismo sismo; bool haySismo, sismoOficial;
+  char f1txt[90]; long long f1fecha;
+  Sismo sismosHoy[SISMOS_MAX]; int nSismosHoy; float lluviaHoyMm;                // 2.0
+  struct { float ola, fondo, periodo, olaMax, fondoMax; } mar[7];
+};
+// Firma de las listas: si cambian (otro programa con otras monedas o acciones), la copia no se usa
+uint32_t firmaCopia() {
+  uint32_t h = 2166136261u;
+  auto mezclar = [&](const char* t) { for (const char* c = t; *c; c++) { h ^= (uint8_t)*c; h *= 16777619u; } h ^= '|'; h *= 16777619u; };
+  for (int i = 0; i < N_COTIZ; i++) mezclar(cotiz[i].sim);
+  for (int i = 0; i < N_DIV; i++) mezclar(divs[i].sim);
+  return h ^ (uint32_t)(N_COTIZ * 131 + N_DIV * 7 + N_CRIPTO + N_CIUDADES * 1009 + N_MAR * 65537);
+}
+uint32_t firmaTemas() { uint32_t h = 2166136261u; for (int i = 0; i < nTemas; i++) for (const char* c = temas[i].nombre; *c; c++) { h ^= (uint8_t)*c; h *= 16777619u; } return h ^ nTemas; }
+long long copiaGuardada = 0;     // hora de la copia que se cargó al encender (0 = ninguna)
+void cargarCopia() {
+  Preferences p; if (!p.begin("copia", true)) return;
+  static CopiaMatriz c;
+  bool ok = p.getBytesLength("datos") == sizeof(c) && p.getBytes("datos", &c, sizeof(c)) == sizeof(c)
+            && c.version == COPIA_VERSION && c.firma == firmaCopia();
+  if (ok) {
+    for (int t = 0; t < D_COT0 + MAX_COTIZ + MAX_DIV && t < D_TOTAL; t++) { okEpoch[t] = c.okEpoch[t]; deCopia[t] = c.okEpoch[t] > 0; }
+    trm = c.trm; trmVar = c.trmVar; dolarMerc = c.dolarMerc; dolarAnt = c.dolarAnt; dolarVar = c.dolarVar; dolarT = c.dolarT;
+    for (int i = 0; i < N_DIV; i++) { divs[i].cop = c.div[i].cop; divs[i].var = c.div[i].var; divs[i].er = c.div[i].er; divs[i].t = c.div[i].t; }
+    eurCop = divs[0].er;
+    for (int i = 0; i < N_COTIZ; i++) { cotiz[i].precio = c.cot[i].precio; cotiz[i].var = c.cot[i].var; cotiz[i].t = c.cot[i].t; }
+    for (int i = 0; i < N_CRIPTO; i++) { criptoUsd[i] = c.criptoUsd[i]; criptoVar[i] = c.criptoVar[i]; }
+    tasaBrOf = c.tasaBrOf; tasaBrOfAnt = c.tasaBrOfAnt; usuraOf = c.usuraOf; ibcOf = c.ibcOf; libOf = c.libOf; cdtOf = c.cdtOf;
+    libEsPopular = c.libEsPopular; memcpy(usuraOfMes, c.usuraOfMes, sizeof(usuraOfMes));
+    temp = c.temp; humedad = c.humedad; lluviaProb = c.lluviaProb; presion = c.presion; memcpy(prob3, c.prob3, sizeof(prob3));
+    lluvia5 = c.lluvia5; tMax = c.tMax; tMin = c.tMin; sensacion = c.sensacion; viento = c.viento; uv = c.uv;
+    lluviaProxHora = c.lluviaProxHora; lluviaAyer = c.lluviaAyer; codCielo = c.codCielo; solSaleMin = c.solSaleMin; solPoneMin = c.solPoneMin;
+    memcpy(amanecer, c.amanecer, sizeof(amanecer)); memcpy(atardecer, c.atardecer, sizeof(atardecer));
+    for (int i = 0; i < N_HORAS; i++) pronH[i] = c.pronH[i];
+    for (int i = 0; i < N_CIUDADES; i++) { Ciudad& x = ciudades[i]; x.temp = c.ciudad[i].temp; x.tmax = c.ciudad[i].tmax; x.tmin = c.ciudad[i].tmin;
+                                           x.prob = c.ciudad[i].prob; x.cod = c.ciudad[i].cod; x.dia = c.ciudad[i].dia; }
+    pleamar = c.pleamar; bajamar = c.bajamar; hayPleamar = c.hayPleamar; hayBajamar = c.hayBajamar;
+    ultimoSismo = c.sismo; haySismo = c.haySismo; sismoOficial = c.sismoOficial;
+    ultimoSismo.rumbo = puntoCardinal(rumboGrados(LATITUD, LONGITUD, ultimoSismo.lat, ultimoSismo.lon));   // no se guarda el puntero
+    memcpy(f1txt, c.f1txt, sizeof(f1txt)); f1fecha = c.f1fecha;
+    nSismosHoy = c.nSismosHoy < 0 || c.nSismosHoy > SISMOS_MAX ? 0 : c.nSismosHoy;   // 2.0
+    for (int i = 0; i < nSismosHoy; i++) { sismosHoy[i] = c.sismosHoy[i]; sismosHoy[i].rumbo = puntoCardinal(rumboGrados(LATITUD, LONGITUD, sismosHoy[i].lat, sismosHoy[i].lon)); }
+    lluviaHoyMm = c.lluviaHoyMm;
+    for (int i = 0; i < N_MAR && i < 7; i++) { PuntoMar& m = puntosMar[i]; m.ola = c.mar[i].ola; m.fondo = c.mar[i].fondo; m.periodo = c.mar[i].periodo; m.olaMax = c.mar[i].olaMax; m.fondoMax = c.mar[i].fondoMax; }
+    long long mas = 0; for (int t = 0; t < D_COT0; t++) if (c.okEpoch[t] > mas) mas = c.okEpoch[t];
+    copiaGuardada = mas;
+    Serial.println("[Copia] datos anteriores cargados");
+  }
+  p.end();
+  cargarTitulares();                                 // 1.6: los titulares, de la memoria de archivos
+}
+
+void guardarCopia(bool conTitulares) {
+  static CopiaMatriz c;
+  {
+  BLOQUEAR_DATOS;                                    // 1.4: se copia en RAM con candado y se escribe en la flash sin él
+  memset((void*)&c, 0, sizeof(c));
+  c.version = COPIA_VERSION; c.firma = firmaCopia();
+  for (int t = 0; t < D_COT0 + MAX_COTIZ + MAX_DIV && t < D_TOTAL; t++) c.okEpoch[t] = okEpoch[t];
+  c.trm = trm; c.trmVar = trmVar; c.dolarMerc = dolarMerc; c.dolarAnt = dolarAnt; c.dolarVar = dolarVar; c.dolarT = dolarT;
+  for (int i = 0; i < N_DIV; i++) c.div[i] = {divs[i].cop, divs[i].var, divs[i].er, divs[i].t};
+  for (int i = 0; i < N_COTIZ; i++) c.cot[i] = {cotiz[i].precio, cotiz[i].var, cotiz[i].t};
+  for (int i = 0; i < N_CRIPTO; i++) { c.criptoUsd[i] = criptoUsd[i]; c.criptoVar[i] = criptoVar[i]; }
+  c.tasaBrOf = tasaBrOf; c.tasaBrOfAnt = tasaBrOfAnt; c.usuraOf = usuraOf; c.ibcOf = ibcOf; c.libOf = libOf; c.cdtOf = cdtOf;
+  c.libEsPopular = libEsPopular; memcpy(c.usuraOfMes, usuraOfMes, sizeof(usuraOfMes));
+  c.temp = temp; c.humedad = humedad; c.lluviaProb = lluviaProb; c.presion = presion; memcpy(c.prob3, prob3, sizeof(prob3));
+  c.lluvia5 = lluvia5; c.tMax = tMax; c.tMin = tMin; c.sensacion = sensacion; c.viento = viento; c.uv = uv;
+  c.lluviaProxHora = lluviaProxHora; c.lluviaAyer = lluviaAyer; c.codCielo = codCielo; c.solSaleMin = solSaleMin; c.solPoneMin = solPoneMin;
+  memcpy(c.amanecer, amanecer, sizeof(amanecer)); memcpy(c.atardecer, atardecer, sizeof(atardecer));
+  for (int i = 0; i < N_HORAS; i++) c.pronH[i] = pronH[i];
+  for (int i = 0; i < N_CIUDADES; i++) { const Ciudad& x = ciudades[i]; c.ciudad[i] = {x.temp, x.tmax, x.tmin, x.prob, x.cod, x.dia}; }
+  c.pleamar = pleamar; c.bajamar = bajamar; c.hayPleamar = hayPleamar; c.hayBajamar = hayBajamar;
+  c.sismo = ultimoSismo; c.sismo.rumbo = nullptr; c.haySismo = haySismo; c.sismoOficial = sismoOficial;
+  memcpy(c.f1txt, f1txt, sizeof(f1txt)); c.f1fecha = f1fecha;
+  c.nSismosHoy = nSismosHoy; for (int i = 0; i < nSismosHoy; i++) { c.sismosHoy[i] = sismosHoy[i]; c.sismosHoy[i].rumbo = nullptr; }   // 2.0
+  c.lluviaHoyMm = lluviaHoyMm;
+  for (int i = 0; i < N_MAR && i < 7; i++) { const PuntoMar& m = puntosMar[i]; c.mar[i] = {m.ola, m.fondo, m.periodo, m.olaMax, m.fondoMax}; }
+  }
+  Preferences p; if (!p.begin("copia", false)) return;
+  p.putBytes("datos", &c, sizeof(c));
+  if (conTitulares) {
+    p.remove("titul"); p.remove("tfirma"); p.remove("tepoch");   // 1.6: los titulares ya no van en la NVS
+  }
+  p.end();
+  if (conTitulares) guardarTitulares();
+  Serial.printf("[Copia] guardada (%u bytes%s)\n", (unsigned)sizeof(c), conTitulares ? " + titulares" : "");
+}
+// En el loop: la primera a los 3 minutos de encendida, luego cada 10 minutos lo que se está mostrando;
+// los titulares cada 30 minutos. Solo si bajó algo nuevo desde la última copia (no reescribe lo mismo).
+// Unas 150 escrituras al día de unos 2 KB: la memoria de la placa lo aguanta por muchos años.
+void copiaSiToca() {
+  static uint32_t ultima = 0, ultimaTit = 0; static bool primera = true;
+  uint32_t ahora = millis();
+  if (primera ? ahora < 180000UL : ahora - ultima < 600000UL) return;
+  if (!okDesdeArranque) { ultima = ahora; primera = false; return; }
+  bool tit = primera || ahora - ultimaTit >= 1800000UL;
+  guardarCopia(tit);
+  okDesdeArranque = false;
+  ultima = ahora; primera = false; if (tit) ultimaTit = ahora;
+}
+
+// Baja UNA cosa, la más atrasada (entre mensaje y mensaje, para no frenar el texto)
+bool descargarUna(float minimo = 1.0f) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  int elegida = -1; float peor = minimo; uint32_t ahora = millis();
+  for (int t = 0; t < D_TOTAL; t++) {
+    if (!activa(t)) continue;
+    float atraso = hecho[t] ? (float)(ahora - ultimo[t]) / (cadaMin(t) * 60000.0f) : 99.0f;
+    if (atraso > peor || (elegida < 0 && atraso >= peor)) { peor = atraso; elegida = t; }   // 1.4: en empate, el primero (clima y dólar antes)
+  }
+  if (elegida < 0) return false;
+  bool ok = ejecutar(elegida);
+  ultimo[elegida] = millis(); hecho[elegida] = true;
+  if (!ok) ultimo[elegida] -= cadaMin(elegida) * 60000UL * 3 / 4;   // si falló, reintenta pronto
+  return true;
+}
+// 1.1 (20-dic): al conectar, baja enseguida lo principal (clima, dólar, cacao, sismos, marea,
+// divisas) para que la rueda arranque con datos y no se quede en la hora.
+void cargaInicial() {
+  // 1.3.1 / 1.4: lo principal queda "sin bajar" (máxima prioridad) y lo demás casi vencido; la tarea
+  // de descargas lo baja de a uno mientras la matriz sigue mostrando la hora y lo que tenga.
+  const int prim[] = {D_TSUNAMI, D_SISMO, D_CLIMA, D_CIUDADES, D_TRM, D_DOLAR, D_DIV0, D_DIV0 + 1, D_COT0 + COT_CACAO, D_COT0 + COT_BRENT, D_CRIPTO, D_EURO, D_MAREA, D_MAR, D_LLUVIA};
+  bool esPrim[D_TOTAL] = {false};
+  for (int t : prim) esPrim[t] = true;
+  for (int t = 0; t < D_TOTAL; t++) if (!esPrim[t] && activa(t) && !hecho[t]) {
+    hecho[t] = true; ultimo[t] = millis() - cadaMin(t) * 60000UL / 10 * 9;
+  }
+}
+// 1.4: tarea de descargas. Corre aparte del loop: baja lo vencido de a uno, sin frenar el texto
+// que corre ni la hora. Sin Wi-Fi espera y la matriz sigue rotando con lo que tiene.
+uint32_t tConectada = 0;                          // cuándo quedó conectada (antes más abajo; 2.0.14 la usa aquí)
+// ------------- 2.0.14/2.0.17: actualización por internet (OTA desde GitHub) -------------
+// En AJ.urlAct va la carpeta PÚBLICA con los binarios (de fábrica la del repositorio proyectos-esp32,
+// ver URL_ACTUALIZA_DEF en config.h). La tarea automática del repositorio (.github/workflows/matriz.yml)
+// compila cada versión nueva y deja allí, igual que para el tablero:
+//   version.txt                  solo el número, por ejemplo 2.0.18
+//   manifiesto.txt               "MAX7219_8x32 <tamaño> <MD5 de 32 cifras>"
+//   matriz_MAX7219_8x32.bin      el programa
+// La placa lee version.txt; si es más nueva, busca su línea del manifiesto, baja el binario a la otra
+// mitad de la memoria, comprueba tamaño y MD5 y solo entonces reinicia con la nueva. Si algo falla,
+// sigue con la que tiene. La nueva arranca "a prueba" (ver confirmarVersion); si no logra quedar,
+// vuelve la anterior y esa versión no se vuelve a instalar.
+#define MATRIZ_ID "MAX7219_8x32"
+volatile bool pedirActualiza = false;
+String estadoActualiza = "Sin revisar todavía.";
+char actualizandoA[16] = "";                      // el loop muestra el número mientras baja
+static String leerCorto(const String& url, size_t maxLargo = 16) {
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, url)) return String();
+  String t = http.getString(); http.end(); t.trim();
+  return t.length() > maxLargo ? String() : t;     // el archivo de versión es corto; otra cosa es un error
+}
+bool tocaActualizar() {
+  if (pedirActualiza) return true;
+  if (!AJ.autoAct || !AJ.urlAct.length() || !tConectada) return false;
+  static uint32_t ultimaRevision = 0;              // 0 = todavía no ha revisado desde que encendió
+  if (!ultimaRevision) {
+    if (millis() - tConectada > ACT_MIN_TRAS_ARRANQUE * 60000UL) { ultimaRevision = millis() | 1; return true; }
+    return false;
+  }
+  if (millis() - ultimaRevision > ACT_CADA_H * 3600000UL) { ultimaRevision = millis() | 1; return true; }
+  return false;
+}
+void buscarActualizacion() {
+  pedirActualiza = false;
+  if (!AJ.urlAct.length()) { estadoActualiza = "Falta la carpeta de descargas de GitHub en Ajustes."; return; }
+  String base = AJ.urlAct; if (!base.endsWith("/")) base += "/";
+  String v = leerCorto(base + ACT_ARCHIVO_VERSION);
+  if (!versionValida(v.c_str())) { estadoActualiza = "No se pudo leer " ACT_ARCHIVO_VERSION " en GitHub."; return; }
+  if (compararVersion(v.c_str(), VERSION) <= 0) { estadoActualiza = "Ya tiene la última versión (" VERSION ")."; return; }
+  { Preferences p; p.begin("ota", true); String malo = p.getString("malo", ""); p.end();
+    if (malo == v) { estadoActualiza = "La " + v + " no logró funcionar en esta placa; se espera una más nueva."; return; } }
+  String man = leerCorto(base + ACT_ARCHIVO_MANIFIESTO, 2048);
+  long tam = 0; char md5[40];
+  if (!man.length() || !buscarEnManifiesto(man.c_str(), MATRIZ_ID, &tam, md5, sizeof md5)) { estadoActualiza = "La " + v + " no trae binario para la matriz."; return; }
+  Serial.printf("[Actualización] %s -> %s, %ld bytes\n", VERSION, v.c_str(), tam);
+  snprintf(actualizandoA, sizeof(actualizandoA), "%s", v.c_str());
+  delay(1500);                                     // que el loop alcance a mostrarlo
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, base + ACT_ARCHIVO_BIN)) { actualizandoA[0] = 0; estadoActualiza = "No se pudo bajar el binario de la " + v + "."; return; }
+  int largo = http.getSize();
+  if (largo > 0 && largo != tam) { http.end(); actualizandoA[0] = 0; estadoActualiza = "El binario de la " + v + " no tiene el tamaño anunciado; no se instaló."; return; }
+  if (!Update.begin(tam)) { http.end(); actualizandoA[0] = 0; estadoActualiza = "No cabe la " + v + ": " + String(Update.errorString()); return; }
+  Update.setMD5(md5);                              // Update.end() compara el MD5 de lo escrito
+  size_t escritos = Update.writeStream(http.getStream());
+  http.end();
+  if ((long)escritos != tam) { Update.abort(); actualizandoA[0] = 0; estadoActualiza = "Se cortó la descarga de la " + v + "; sigue la " VERSION "."; return; }
+  if (!Update.end()) { actualizandoA[0] = 0; estadoActualiza = "La " + v + " llegó dañada (" + String(Update.errorString()) + "); sigue la " VERSION "."; return; }
+  { Preferences p; p.begin("ota", false); p.putString("intento", v); p.end(); }
+  estadoActualiza = "Instalada la " + v + ". Reiniciando...";
+  Serial.println("[Actualización] instalada y verificada; reinicio");
+  delay(500); ESP.restart();
+}
+// Al encender: si se intentó instalar una versión y la que corre es otra, esa versión falló y volvió la anterior
+void revisarIntento() {
+  Preferences p; p.begin("ota", false); String intento = p.getString("intento", "");
+  if (intento.length() && intento != VERSION) {
+    p.putString("malo", intento); p.putString("intento", "");
+    estadoActualiza = "La " + intento + " no logró funcionar: volvió sola a la " VERSION " y no se instalará de nuevo.";
+  }
+  p.end();
+}
+// Prueba de la versión nueva: el núcleo deja la imagen "por verificar" (verifyRollbackLater, en config.h).
+// Si en ACT_PRUEBA_MIN minutos se conecta y funciona 3, queda; si no, o si se reinicia antes, vuelve la anterior.
+void confirmarVersion() {
+  static bool listo = false; if (listo) return;
+  const esp_partition_t* corre = esp_ota_get_running_partition(); esp_ota_img_states_t edo;
+  if (!corre || esp_ota_get_state_partition(corre, &edo) != ESP_OK || edo != ESP_OTA_IMG_PENDING_VERIFY) { listo = true; return; }
+  if (tConectada && millis() - tConectada > 3 * 60000UL) {
+    esp_ota_mark_app_valid_cancel_rollback(); listo = true;
+    { Preferences p; p.begin("ota", false); p.putString("intento", ""); p.end(); }
+    char t[120]; snprintf(t, sizeof(t), "Versión %s instalada por internet", VERSION); nuevoAviso(t, false, SON_WIFI);
+  } else if (millis() > ACT_PRUEBA_MIN * 60000UL) {
+    Serial.println("[Actualización] la versión nueva no logró funcionar: vuelve la anterior");
+    esp_ota_mark_app_invalid_rollback_and_reboot();
+  }
+}
+void paginaActualizar() {
+  pedirActualiza = true;
+  servidor.send(200, "text/html; charset=utf-8", "<meta charset='utf-8'><meta http-equiv='refresh' content='20;url=/'>"
+                "Buscando versión nueva en GitHub... Si hay una, la matriz la baja y se reinicia sola.");
+}
+
+void tareaDescargas(void*) {
+  bool preparada = false;
+  for (;;) {
+    if (WiFi.status() == WL_CONNECTED) {
+      if (!preparada) { preparada = true; cargaInicial(); }
+      if (tocaActualizar()) buscarActualizacion();   // 2.0.14
+      delay(descargarUna() ? 50 : 1000);
+    } else delay(1000);
+  }
+}
+
+// ----------------------------- mensajes -----------------------------
+// 1.3: formato de la hora de esta vez. Si "alternar" está marcado (de fábrica), cambia cada vez
+// que sale la hora: 12 horas (5:33 pm) y luego 24 horas (17:33).
+bool formato12 = true;
+bool deNoche() {
+  time_t a = time(nullptr); if (a < 1700000000) return false;
+  struct tm t; localtime_r(&a, &t); return enSilencio(t.tm_hour * 60 + t.tm_min, AJ.silDesde, AJ.silHasta);
+}
+// 1.3: brillo bajo desde la hora de atenuar (9 pm) hasta el final de la noche
+bool atenuada() { int m = minutoDelDia(); return deNoche() || (m >= 0 && enSilencio(m, AJ.atenDesde, AJ.silHasta)); }
+// "21:30" o "21" -> minutos del día; texto -> "21:30"
+int leerHoraMin(const String& v, int def) {
+  String t = v; t.trim(); if (!t.length()) return def;
+  int c = t.indexOf(':'); int h = (c < 0 ? t : t.substring(0, c)).toInt(), m = c < 0 ? 0 : t.substring(c + 1).toInt();
+  if (h < 0 || h > 23 || m < 0 || m > 59) return def;
+  return h * 60 + m;
+}
+String horaMinTxt(int m) { char b[16]; snprintf(b, sizeof(b), "%d:%02d", m / 60, m % 60); return String(b); }
+// 2.0.4: él vio que a veces a la hora le faltaba la primera columna (el piquito del 1). Si la hora
+// llega a una columna del borde, los dos puntos pasan a la versión angosta (0x0E) para dejar margen.
+void angostar(char* t) {
+  int w = PANT.anchoTexto(t), c = PANT.columnas();
+  if (w + 1 < c || w - 1 > c) return;              // cabe con margen, o igual va a pasar corriendo
+  for (char* q = t; *q; q++) if (*q == ':') *q = '\x0E';
+}
+void textoHora(char* out, size_t n) {
+  time_t a = time(nullptr);
+  if (a < 1700000000) { snprintf(out, n, "Sin hora"); return; }   // 2.0.2: antes "--:--"
+  struct tm t; localtime_r(&a, &t);
+  if (!formato12) { snprintf(out, n, "%d:%02d", t.tm_hour, t.tm_min); angostar(out); return; }
+  // 1.2: 12 horas. Si cabe va "5:25 pm"; si no, "5:25p"; y si tampoco, "5:25".
+  int h = t.tm_hour % 12 ? t.tm_hour % 12 : 12;
+  // 1.3.1: siempre "10:45 pm" completo; si no cabe en la matriz, mostrarHora lo hace correr
+  // 2.0.2: "10:45pm" con el am/pm pegado (dos columnas de separación en vez de cuatro)
+  snprintf(out, n, "%d:%02d%s", h, t.tm_min, amPm(t.tm_hour));
+  angostar(out);
+}
+// 1.3.1: hora quieta (mientras baja datos): si la de 12 horas no cabe, va en 24 horas
+void horaFija(char* out, size_t n) {
+  textoHora(out, n); if (PANT.anchoTexto(out) <= PANT.columnas()) return;
+  if (time(nullptr) < 1700000000) return;          // 2.0.2: "Sin hora" se queda como está
+  time_t a = time(nullptr); struct tm t; localtime_r(&a, &t); snprintf(out, n, "%d:%02d", t.tm_hour, t.tm_min); angostar(out);
+}
+static void conCop(float v, char* out, size_t n) { if (isnan(v)) snprintf(out, n, "--"); else fmtNum(v, 2, out, n); }
+
+// Un mensaje es una lista corta de partes: el nombre y luego el valor. Lo que cabe en la
+// matriz entra y sale con un efecto al azar; lo que no cabe pasa corriendo.
+// "*" = dato de fuente no oficial (Yahoo, ExchangeRate-API, Open-Meteo, ESPN).
+struct Parte { char t[260]; Efecto entra, sale; uint16_t pausa; bool parpadea; uint16_t parpadeoMs; };   // 1.8: cuánto parpadea   // 1.6: parpadea = quieto y parpadeando   // 1.6: titulares completos
+#define MAX_PARTES 24     // 1.8: un grupo con 6 indicadores que cambiaron: título + 3 partes por cada uno
+Parte partes[MAX_PARTES]; int nPartes = 0, parteActual = 0;
+// 1.3.1: sin persiana ni disolver, que eran las transiciones más lentas
+const Efecto ENTRADAS[] = {EF_CAER, EF_SUBIR, EF_ABRIR, EF_CRECER, EF_BARRER, EF_DIAGONAL};   // 1.3.1: sin tajada (lenta)
+const Efecto SALIDAS[]  = {EF_CAER, EF_SUBIR, EF_CERRAR, EF_BARRER};
+void parte(const char* utf8, uint16_t pausa = 1600) {
+  if (nPartes >= MAX_PARTES) return;
+  Parte& p = partes[nPartes++]; p.parpadea = false; p.parpadeoMs = 5000;
+  aMatriz(utf8, p.t, sizeof(p.t));
+  if (PANT.anchoTexto(p.t) <= PANT.columnas()) {
+    p.entra = ENTRADAS[random(sizeof(ENTRADAS) / sizeof(ENTRADAS[0]))];
+    p.sale  = SALIDAS[random(sizeof(SALIDAS) / sizeof(SALIDAS[0]))];
+    p.pausa = pausa;
+  } else { p.entra = EF_CORRER; p.sale = EF_CORRER; p.pausa = 0; }
+}
+// 1.8: ¿la variación muestra un cambio? (triangulito que sube o baja; "=" o vacío = quieto)
+static bool cambio(const char* var) { return var && (var[0] == '\x1E' || var[0] == '\x1F'); }
+// 1.8: una parte quieta y parpadeando "ms" milisegundos (si no cabe en la matriz, pasa corriendo)
+// Si el precio no cabe (p. ej. 3.942,50 en 32 columnas), se detiene redondeado sin centavos (3.943)
+// y, si tampoco, sin punto de miles (3943); si ni así cabe, pasa corriendo.
+void parteParpadea(const char* utf8, uint16_t ms, float valor = NAN) {
+  parte(utf8); Parte& p = partes[nPartes - 1];
+  if (PANT.anchoTexto(p.t) > PANT.columnas() && !isnan(valor)) {
+    char r[24]; fmtNum(valor, 0, r, sizeof(r)); aMatriz(r, p.t, sizeof(p.t));
+    if (PANT.anchoTexto(p.t) > PANT.columnas()) { snprintf(r, sizeof(r), "%.0f", valor); aMatriz(r, p.t, sizeof(p.t)); }
+    if (PANT.anchoTexto(p.t) > PANT.columnas()) aMatriz(utf8, p.t, sizeof(p.t));
+  }
+  if (PANT.anchoTexto(p.t) <= PANT.columnas()) { p.parpadea = true; p.parpadeoMs = ms; p.entra = p.sale = EF_CAER; p.pausa = 0; }
+}
+// 2.0: una parte que no se queda quieta: entra con un efecto al azar y sale enseguida (títulos de
+// los grupos, "=" del mercado cerrado). Si no cabe en la matriz, pasa corriendo.
+void parteDePaso(const char* utf8) { parte(utf8, 250); }
+// 1.8 / 2.0: un indicador que se detiene: el nombre, el precio quieto y parpadeando, y la variación con
+// su triangulito también parpadeando (si no se movió, "=" pasa con un efecto). "largo" = los de su
+// interés (dólar, euro, bitcoin, Brent, cacao, café): 5 s y 3 s; los que cambiaron de golpe, 3 s y 2 s.
+void indicador(const char* nombre, const char* precio, const char* var, bool largo = false, float valor = NAN) {
+  parte(nombre, 900);
+  parteParpadea(precio, largo ? 5000 : 3000, valor);
+  if (cambio(var)) parteParpadea(var, largo ? 3000 : 2000); else if (var && var[0]) parteDePaso(var);
+}
+// 2.0: ¿este indicador sale? Los de su interés siempre; los demás solo si cambiaron más del umbral.
+static bool sale(const ItemInd& x) { return x.interes || cambioBrusco(x.pct, AJ.umbral); }
+// 2.0: un grupo (Latinoamérica, Asia, índices, acciones, materias primas, cripto): el título pasa con
+// un efecto y luego cada indicador que sale se detiene y parpadea. Si ninguno sale, el grupo no sale.
+// (struct ItemInd está en logica.h: el IDE de Arduino pone los prototipos antes de lo definido aquí)
+bool armarGrupo(const char* titulo, const ItemInd* it, int n) {
+  int salen = 0; for (int i = 0; i < n; i++) if (sale(it[i])) salen++;
+  if (!salen) return false;
+  char t[64]; snprintf(t, sizeof(t), "%s *", titulo); parteDePaso(t);
+  for (int i = 0; i < n; i++) if (sale(it[i])) indicador(it[i].nom, it[i].val, it[i].var, it[i].interes, it[i].num);
+  return true;
+}
+// Arma el mensaje número k de la rueda. Devuelve false si todavía no hay dato para él (se salta:
+// ninguna pantalla vacía). "*" = dato de fuente no oficial.
+// 1.3 (20-dic): la matriz lleva lo mismo del tablero, cada cosa en una línea corta.
+enum { M_DOLAR, M_EUROPA, M_LATAM, M_ASIA, M_INDICES, M_TEC, M_TEC2, M_COLOMB, M_BRENT, M_ENERGIA, M_METALES, M_AGRO,
+       M_GRANOS, M_CACAO, M_CRIPTO, M_ECON, M_CREDITO, M_TUMACO, M_HORAS, M_CLIMA, M_CIUDADES, M_LUNA, M_SISMO, M_F1, M_MUNDO,
+       M_TSUNAMI, M_MAR, M_NASA, MSG_FIJOS };   // 2.0.11: NASA Ciencia   // 2.0: tsunami vigente y estado del mar
+#define M_PARTIDO0 MSG_FIJOS                    // los partidos de hoy de sus equipos
+#define M_TEMA0 (MSG_FIJOS + MAX_SEGUIDOS)      // las noticias por temas
+// La rueda va por categorías, en el orden del tablero: el tiempo (Tumaco, próximas horas, cómo va
+// el clima, ciudades) > luna y marea > sismo > mercados (dólar, euro y libra, Latinoamérica, Asia,
+// índices, tecnológicas, colombianas, Brent, energía, metales, agro, granos, cacao, cripto) >
+// economía > noticias (partidos de hoy y deportes primero, Ferrari, y luego los demás temas por turnos).
+// -1 = partidos de hoy, -2 = noticias de deportes (todas), -3 = otras noticias (NOTICIAS_POR_VUELTA por vuelta).
+// 2.0: primero el tsunami (si hay alerta vigente) y los sismos; el mar junto a la marea; las noticias
+// del cacao (-4) después de sus precios; mensajes para la familia (-5) en tres tandas por vuelta.
+const int8_t RUEDA_COMPLETA[] = {M_TSUNAMI, M_SISMO, M_TUMACO, M_HORAS, M_CLIMA, M_CIUDADES, M_MUNDO, M_LUNA, M_MAR, -5,
+  M_DOLAR, M_EUROPA, M_LATAM, M_ASIA, M_INDICES, M_TEC, M_TEC2, M_COLOMB, M_BRENT, M_ENERGIA, M_METALES, M_AGRO, M_GRANOS, M_CACAO, -4, M_CRIPTO,
+  M_ECON, M_CREDITO, -5, -1, -2, M_F1, M_NASA, -3, -5};
+// Lo que más le interesa sale el doble: después de cada vuelta completa, una corta con esto
+// 2.0: tsunami y sismos primero; luego clima, dólar, euro, cacao y Brent
+const int8_t RUEDA_PRINCIPAL[] = {M_TSUNAMI, M_SISMO, M_CLIMA, M_DOLAR, M_EUROPA, M_CACAO, M_BRENT};
+// Titular corto: hasta unas 60 letras, cortado en una palabra, con "..." si sigue
+static void titularCorto(const char* in, char* out, size_t n, int maxLetras = 60) {
+  char t[220]; aMatriz(in, t, sizeof(t));
+  if ((int)strlen(t) <= maxLetras) { snprintf(out, n, "%s", t); return; }
+  int corte = maxLetras; while (corte > 20 && t[corte] != ' ') corte--;
+  t[corte] = 0; snprintf(out, n, "%s...", t);
+}
+// "=" si el mercado está quieto (fin de semana, festivo), triangulito con el % si se movió, "" sin dato
+static void textoVar(float var, long long t, char* out, size_t n) {
+  if (mercadoQuieto(time(nullptr), t)) { snprintf(out, n, "="); return; }
+  if (isnan(var)) { if (n) out[0] = 0; return; }
+  fmtPct(var, out, n);
+}
+// Lo que se muestra de cada cotización: lo agro y los granos en pesos por kilo (como el tablero)
+static bool enPesos(int i) { return cotiz[i].grupo == G_AGRO || cotiz[i].grupo == G_GRANO; }
+static float valorCotiz(int i, float tasa, int& dec) {
+  const Cotiz& c = cotiz[i]; float p = c.precio; dec = 2;
+  if (isnan(p)) return NAN;
+  const char* n = c.nombre;
+  if (enPesos(i)) {
+    if (isnan(tasa)) return NAN;
+    dec = 0;
+    if (!strcmp(n, "CAFE") || !strcmp(n, "AZUCAR")) return p / 100.0f * 2.20462f * tasa;   // centavos de USD por libra
+    if (!strcmp(n, "ARROZ")) return (p > 100 ? p / 100.0f : p) * tasa / 45.3592f;          // USD por quintal de 100 lb
+    if (!strcmp(n, "MAIZ")) return p / 100.0f * tasa / 25.4012f;                          // centavos por bushel de 25,4 kg
+    if (!strcmp(n, "GLP")) return p * tasa / 1.923f;                                       // propano: USD por galón de 1,92 kg
+    return p / 100.0f * tasa / 27.2155f;                                                    // trigo y soya: bushel de 27,2 kg
+  }
+  if (c.grupo == G_INDICE) dec = strcmp(n, "COLCAP") ? 0 : 2;
+  if (c.grupo == G_CACAO) dec = 0;
+  return p;
+}
+// Una línea con un grupo: "Metales USD: ORO 2.650,10 ^0,4%  PLATA 31,40 v0,2% ... *"
+static bool lineaGrupo(uint8_t g, const char* titulo, char* tx, size_t n, int desde = 0, int hasta = 99, ItemInd* items = nullptr, int* nItems = nullptr) {
+  float tasa = tasaPesos(), tasaVar = tasaPesosVar();
+  snprintf(tx, n, "%s:", titulo); int hay = 0, k = 0;
+  for (int i = 0; i < N_COTIZ; i++) {
+    if (cotiz[i].grupo != g) continue;
+    int pos = k++; if (pos < desde || pos >= hasta) continue;
+    int dec; float v = valorCotiz(i, tasa, dec); if (isnan(v)) continue;
+    char a[20], b[16], una[60]; fmtNum(v, dec, a, sizeof(a));
+    textoVar(enPesos(i) ? varCompuesta(cotiz[i].var, tasaVar) : cotiz[i].var, cotiz[i].t, b, sizeof(b));
+    snprintf(una, sizeof(una), "%s%s %s%s%s", hay ? SEP : " ", cotiz[i].nombre, a, b[0] ? " " : "", b);
+    if (items && hay < 8) { ItemInd& x = items[hay]; x.num = v; snprintf(x.nom, sizeof(x.nom), "%s", cotiz[i].nombre); snprintf(x.val, sizeof(x.val), "%s", a); snprintf(x.var, sizeof(x.var), "%s", b);
+      x.pct = mercadoQuieto(time(nullptr), cotiz[i].t) ? 0.0f : (enPesos(i) ? varCompuesta(cotiz[i].var, tasaVar) : cotiz[i].var);   // 2.0
+      x.interes = !strcmp(cotiz[i].nombre, "CAFE"); }                                                                             // 2.0: el café siempre
+    strlcat(tx, una, n); hay++;
+  }
+  if (nItems) *nItems = hay < 8 ? hay : 8;
+  if (!hay) return false;
+  strlcat(tx, " *", n); return true;
+}
+// 2.0.10: "EUR/COP* (Fráncfort 9:45pm)": la moneda con la hora de la ciudad más importante de su huso
+static void nombreDivisa(int i, const char* tras, char* out, size_t n) {
+  time_t a = time(nullptr);
+  if (a > 1700000000 && divs[i].ciudad) { char h[12]; horaEnZona(a, divs[i].zonaMin, divs[i].regla, AJ.hora12, h, sizeof(h)); snprintf(out, n, "%s%s (%s %s)", divs[i].cod, tras, divs[i].ciudad, h); }
+  else snprintf(out, n, "%s%s", divs[i].cod, tras);
+}
+static bool lineaDivisas(uint8_t region, const char* titulo, char* tx, size_t n, ItemInd* items = nullptr, int* nItems = nullptr) {
+  snprintf(tx, n, "%s:", titulo); int hay = 0;
+  for (int i = 0; i < N_DIV; i++) {
+    if (divs[i].region != region) continue;
+    bool yh = !isnan(divs[i].cop); float v = yh ? divs[i].cop : divs[i].er; if (isnan(v)) continue;
+    char a[20], b[16], una[56]; fmtNum(v, 2, a, sizeof(a));
+    if (yh) textoVar(divs[i].var, divs[i].t, b, sizeof(b)); else b[0] = 0;
+    snprintf(una, sizeof(una), "%s%s %s%s%s", hay ? SEP : " ", divs[i].cod, a, b[0] ? " " : "", b);
+    if (items && hay < 8) { ItemInd& x = items[hay]; x.num = v; nombreDivisa(i, "", x.nom, sizeof(x.nom)); snprintf(x.val, sizeof(x.val), "%s", a); snprintf(x.var, sizeof(x.var), "%s", b);
+      x.pct = !yh ? NAN : (mercadoQuieto(time(nullptr), divs[i].t) ? 0.0f : divs[i].var); x.interes = false; }   // 2.0
+    strlcat(tx, una, n); hay++;
+  }
+  if (nItems) *nItems = hay < 8 ? hay : 8;
+  if (!hay) return false;
+  strlcat(tx, " *", n); return true;
+}
+static void pct2(float v, char* out, size_t n) { fmtNum(v, 2, out, n); strlcat(out, "%", n); }
+bool armarMensajeBase(int k) {
+  char a[24], b[48], tx[280]; nPartes = 0;
+  ItemInd it[8]; int nit = 0;                                 // 1.8: indicadores de un grupo
+  time_t ahora = time(nullptr);
+  if (k >= M_TEMA0) {                                         // noticias por temas: titular corto
+    int i = k - M_TEMA0; if (i >= nTemas || !temas[i].tit[0]) return false;
+    { time_t ya = time(nullptr);                              // 2.0.13: un titular de hace más de un día sale cada tanto
+      if (temas[i].desde && ya - temas[i].desde > NOTICIA_VIEJA_H * 3600L && temas[i].visto && ya - temas[i].visto < NOTICIA_VIEJA_CADA_H * 3600L) return false;
+      temas[i].visto = ya; }
+    char c[240], nom[40]; aMatriz(temas[i].tit, c, sizeof(c)); aMatriz(temas[i].nombre, nom, sizeof(nom));   // 1.6: completo
+    if (contieneNombre(c, nom)) snprintf(tx, sizeof(tx), "%s *", c);         // el titular ya lo nombra
+    else snprintf(tx, sizeof(tx), "%s: %s *", nom, c);
+    if (temas[i].nuevo) {                                     // novedad: su sonido (Claude, MotoGP, F1)
+      temas[i].nuevo = false;
+      if (strstr(temas[i].nombre, "Claude")) sonidoPendiente = SON_CLAUDE;
+      else if (strstr(temas[i].nombre, "Alonso") || strstr(temas[i].nombre, "Aprilia")) sonidoPendiente = SON_MOTO;
+      else if (strstr(temas[i].nombre, "rmula 1")) sonidoPendiente = SON_F1;
+    }
+    parte(tx); return true;
+  }
+  if (k >= M_PARTIDO0) {                                      // partidos de hoy (en vivo o terminados)
+    int e = k - M_PARTIDO0; if (e < 0 || e >= nEquipos || !marcador[e][0]) return false;
+    for (int i = 0; i < e; i++) if (!strcmp(marcador[i], marcador[e])) return false;   // mismo partido en dos ligas
+    snprintf(tx, sizeof(tx), "%s%s *", enVivo[e] ? "EN VIVO " : "Final ", marcador[e]);
+    parte(tx); return true;
+  }
+  switch (k) {
+    case M_DOLAR:                                             // TRM (oficial) y dólar de mercado
+      if (isnan(trm) && isnan(dolarMerc)) return false;
+      // 1.8: si cambió, el precio se detiene y parpadea con su triangulito
+      if (!isnan(trm)) { fmtNum(trm, 2, a, sizeof(a)); b[0] = 0; if (!isnan(trmVar)) fmtPct(trmVar, b, sizeof(b)); indicador("TRM", a, b, true, trm); }
+      if (!isnan(dolarMerc)) { fmtNum(dolarMerc, 2, a, sizeof(a)); textoVar(dolarVar, dolarT, b, sizeof(b)); indicador("USD/COP*", a, b, true, dolarMerc); }
+      return true;
+    case M_EUROPA: {                                          // euro y libra, igual que el dólar, con su triangulito
+      int hay = 0;
+      for (int i = 0; i < N_DIV; i++) {
+        if (divs[i].region != 0) continue;
+        bool yh = !isnan(divs[i].cop); float v = yh ? divs[i].cop : divs[i].er; if (isnan(v)) continue;
+        char nom[48]; nombreDivisa(i, "/COP*", nom, sizeof(nom));   // 2.0.10: con la hora de su ciudad
+        fmtNum(v, 2, a, sizeof(a)); b[0] = 0; if (yh) textoVar(divs[i].var, divs[i].t, b, sizeof(b));
+        // 2.0: el euro siempre se detiene; la libra, solo si cambió más del umbral
+        float pc = !yh ? NAN : (mercadoQuieto(time(nullptr), divs[i].t) ? 0.0f : divs[i].var);
+        if (i != 0 && !cambioBrusco(pc, AJ.umbral)) continue;
+        indicador(nom, a, b, i == 0, v);
+        hay++;
+      }
+      return hay > 0;
+    }
+    case M_LATAM: if (!lineaDivisas(1, "Latinoamérica", tx, sizeof(tx), it, &nit)) return false; return armarGrupo("Latinoamérica", it, nit);
+    case M_ASIA:  if (!lineaDivisas(2, "Asia", tx, sizeof(tx), it, &nit)) return false; return armarGrupo("Asia", it, nit);
+    case M_INDICES: if (!lineaGrupo(G_INDICE, "Indices", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Indices", it, nit);
+    case M_TEC:   if (!lineaGrupo(G_TEC, "Tecnológicas", tx, sizeof(tx), 0, 4, it, &nit)) return false; return armarGrupo("Tecnológicas", it, nit);
+    case M_TEC2:  if (!lineaGrupo(G_TEC, "Tecnológicas", tx, sizeof(tx), 4, 99, it, &nit)) return false; return armarGrupo("Tecnológicas", it, nit);
+    case M_COLOMB: if (!lineaGrupo(G_COL, "Colombianas en NY", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Colombianas en NY", it, nit);
+    case M_ENERGIA: if (!lineaGrupo(G_ENERGIA, "Energía USD", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Energía USD", it, nit);
+    case M_METALES: if (!lineaGrupo(G_METAL, "Metales USD", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Metales USD", it, nit);
+    case M_AGRO:  if (!lineaGrupo(G_AGRO, "Agro COP/kg", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Agro COP/kg", it, nit);
+    case M_GRANOS: if (!lineaGrupo(G_GRANO, "Granos y gas COP/kg", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Granos y gas COP/kg", it, nit);
+    case M_BRENT: {                                           // Brent: la referencia del crudo colombiano
+      Cotiz& c = cotiz[COT_BRENT]; if (isnan(c.precio)) return false;
+      fmtNum(c.precio, 2, a, sizeof(a)); textoVar(c.var, c.t, b, sizeof(b)); indicador("BRENT*", a, b, true, c.precio); return true;   // 2.0: siempre se detiene
+    }
+    case M_CACAO: {                                           // 1.9.2: primero el precio en Colombia; luego la bolsa de Nueva York
+      Cotiz& c = cotiz[COT_CACAO];
+      if (isnan(c.precio) && !(AJ.cacaoRef > 0)) return false;
+      if (AJ.cacaoRef > 0) {                                  // 1.9.2: Colombia (Agronet, oficial), quieto y parpadeando 5 s como el de NY
+        // 2.0.8: el precio de Agronet más lo que él suma por kilo (500 COP de fábrica, en Ajustes)
+        // 2.0.9: y se sube al siguiente múltiplo de CACAO_REDONDEO (500): 16.428 -> 16.500; 16.500 queda igual
+        float kilo = redondearArriba(AJ.cacaoRef + AJ.cacaoSuma, CACAO_REDONDEO); char v[20], rot[80], sm[16] = ""; fmtNum(kilo, 0, v, sizeof(v));
+        if (AJ.cacaoSuma > 0) { char q[12]; fmtNum(AJ.cacaoSuma, 0, q, sizeof(q)); snprintf(sm, sizeof(sm), " + %s", q); }
+        snprintf(rot, sizeof(rot), "Cacao en Colombia COP/kg (Agronet %s%s)", AJ.cacaoRefMes.c_str(), sm);
+        parte(rot); parteParpadea(v, (uint16_t)(AJ.cacaoColSeg * 1000), kilo);   // 10 s de fábrica (NY: 5 s)
+      }
+      // 2.0: la bolsa de Nueva York (y su precio en pesos) solo si cambió más del umbral en el día
+      float pcNy = mercadoQuieto((long long)ahora, c.t) ? 0.0f : c.var;
+      if (isnan(c.precio) || !cambioBrusco(pcNy, AJ.umbral)) return AJ.cacaoRef > 0;
+      fmtNum(c.precio, 0, a, sizeof(a)); textoVar(c.var, c.t, b, sizeof(b));   // USD por tonelada
+      indicador("CACAO NY USD/t*", a, b, false, c.precio);    // 1.8
+      float kg = cacaoCopKg();
+      if (!isnan(kg)) {                                       // 1.6: el precio en pesos por kilo, quieto y parpadeando
+        char v[20], pc[16]; fmtNum(kg, 0, v, sizeof(v)); textoVar(varCompuesta(c.var, tasaPesosVar()), c.t, pc, sizeof(pc));
+        parte("Bolsa NY en pesos, COP/kg *");
+        parteParpadea(v, 5000, kg);                           // siempre quieto y parpadeando (1.6)
+        if (cambio(pc)) parteParpadea(pc, 3000); else if (pc[0]) parte(pc, 1100);   // 1.8
+      }
+      return true;
+    }
+    case M_CRIPTO: {
+      int hay = 0;                                            // 1.8: como los demás grupos
+      for (int i = 0; i < N_CRIPTO && hay < 8; i++) if (!isnan(criptoUsd[i])) {
+        ItemInd& x = it[hay++]; x.num = criptoUsd[i]; snprintf(x.nom, sizeof(x.nom), "%s", CRIPTO_COD[i]);
+        fmtNum(criptoUsd[i], criptoUsd[i] >= 1000 ? 0 : 2, x.val, sizeof(x.val));
+        if (!isnan(criptoVar[i])) fmtPct(criptoVar[i], x.var, sizeof(x.var)); else x.var[0] = 0;
+        x.pct = criptoVar[i]; x.interes = (i == 0);           // 2.0: el bitcoin siempre
+      }
+      return armarGrupo("Cripto USD", it, hay);
+    }
+    case M_ECON: {                                            // oficial: BanRep, DANE (a mano en Ajustes)
+      // 2.0: la tasa del Banco de la República y la inflación siempre se detienen y parpadean; el
+      // desempleo, solo si cambió más del umbral frente al dato anterior. La tasa real ya no sale.
+      float tbr = !isnan(tasaBrOf) ? tasaBrOf : AJ.tasaBR;
+      float tbrAnt = !isnan(tasaBrOf) ? (isnan(tasaBrOfAnt) ? tasaBrOf : tasaBrOfAnt) : NAN;
+      char v[16], ant[40]; int hay = 0;
+      auto antes = [&](float act, float an) {                 // "▼ antes 9,50%" pasa con un efecto
+        const char* f = flecha(act, an); if (!f[0] || f[0] == '=') return;
+        char x[16]; pct2(an, x, sizeof(x)); snprintf(ant, sizeof(ant), "%s antes %s", f, x); parteDePaso(ant); };
+      if (tbr > 0) { pct2(tbr, v, sizeof(v)); parte("Tasa BanRep", 900); parteParpadea(v, 5000); antes(tbr, tbrAnt); hay++; }
+      if (AJ.inflacion > 0) { pct2(AJ.inflacion, v, sizeof(v)); snprintf(b, sizeof(b), "Inflación %s", AJ.inflMes.c_str());
+        parte(b, 900); parteParpadea(v, 5000); antes(AJ.inflacion, AJ.inflacionAnt); hay++; }
+      if (AJ.desempleo > 0 && AJ.desempleoAnt > 0 && cambioBrusco((AJ.desempleo / AJ.desempleoAnt - 1) * 100, AJ.umbral)) {
+        fmtNum(AJ.desempleo, 1, v, sizeof(v)); strlcat(v, "%", sizeof(v)); snprintf(b, sizeof(b), "Desempleo %s", AJ.desempMes.c_str());
+        parte(b, 900); parteParpadea(v, 3000); antes(AJ.desempleo, AJ.desempleoAnt); hay++; }
+      return hay > 0;
+    }
+    case M_CREDITO: {                                         // oficial: Superfinanciera (o Ajustes de respaldo)
+      if (!AJ.verTasas) return false;                         // 2.0: no cambian en el día; se prenden en Ajustes
+      char v[16]; tx[0] = 0;
+      bool us = !isnan(usuraOf); float u = us ? usuraOf : AJ.usura;
+      if (u > 0) { pct2(u, v, sizeof(v)); snprintf(b, sizeof(b), "Usura %s %s", v, us ? usuraOfMes : AJ.usuraMes.c_str()); strlcat(tx, b, sizeof(tx)); }
+      if (!isnan(ibcOf)) { pct2(ibcOf, v, sizeof(v)); snprintf(b, sizeof(b), SEP "Interés corriente %s", v); strlcat(tx, b, sizeof(tx)); }
+      float lib = !isnan(libOf) ? libOf : AJ.popLib;
+      if (lib > 0) { pct2(lib, v, sizeof(v)); snprintf(b, sizeof(b), "%sLibranza %s %s", tx[0] ? SEP : "", (isnan(libOf) || libEsPopular) ? "Popular" : "promedio", v); strlcat(tx, b, sizeof(tx)); }
+      float cdt = !isnan(cdtOf) ? cdtOf : AJ.popCdt;
+      if (cdt > 0) { pct2(cdt, v, sizeof(v)); snprintf(b, sizeof(b), "%sCDT Popular %s", tx[0] ? SEP : "", v); strlcat(tx, b, sizeof(tx)); }
+      if (!tx[0]) return false;
+      char t2[240]; snprintf(t2, sizeof(t2), "Tasas: %s", tx); parte(t2); return true;
+    }
+    case M_TUMACO: {
+      if (isnan(temp)) return false;
+      int mi = minutoDelDia(); bool dia = esDeDia(mi);
+      parte(CIUDAD); snprintf(a, sizeof(a), "%s%.0f" GRADO "*", iconoCielo(codCielo, dia), temp); parte(a);   // 1.3: con ícono
+      { char e[40]; estadoMayus(codCielo, e, sizeof(e)); if (e[0]) { strlcat(e, "*", sizeof(e)); parte(e); } }   // 1.9: en palabras
+      if (!isnan(tMax) && !isnan(tMin)) { snprintf(b, sizeof(b), "Máx %.0f" GRADO " Mín %.0f" GRADO "*", tMax, tMin); parte(b); }
+      if (!isnan(lluviaProb)) { snprintf(b, sizeof(b), "Lluvia hoy %.0f%%*", lluviaProb); parte(b); }
+      if (!isnan(presion)) { snprintf(b, sizeof(b), "%.0f hPa*", presion); parte(b); }
+      if (!isnan(sensacion)) { snprintf(b, sizeof(b), "Sensación térmica %.0f" GRADO "C*", sensacion); parte(b); }
+      if (!isnan(viento)) { snprintf(b, sizeof(b), "Viento %.0f km/h*", viento); parte(b); }
+      if (!isnan(uv) && uv > 0 && dia) {                      // 1.3: el UV solo de día
+        const char* n = uv < 3 ? "bajo" : uv < 6 ? "moderado" : uv < 8 ? "alto" : uv < 11 ? "muy alto" : "extremo";
+        snprintf(b, sizeof(b), "UV %.0f %s*", uv, n); parte(b); }
+      if (amanecer[0] && atardecer[0]) { snprintf(b, sizeof(b), "Sol sale %s am, se oculta %s pm*", amanecer, atardecer); parte(b); }
+      return true;
+    }
+    case M_HORAS: {                                           // 1.3: próximas horas: ícono, temperatura y lluvia
+      snprintf(tx, sizeof(tx), "Próximas horas:"); int hay = 0;
+      for (int i = 0; i < N_HORAS; i++) {
+        if (pronH[i].h < 0 || isnan(pronH[i].t)) continue;
+        char h[8], una[40], pp[8] = ""; horaPron(pronH[i].h, true, h, sizeof(h));
+        if (!isnan(pronH[i].p)) snprintf(pp, sizeof(pp), " %.0f%%", pronH[i].p);
+        snprintf(una, sizeof(una), "%s%s %s%.0f" GRADO "%s", hay ? SEP : " ", h, iconoCielo(pronH[i].cod, esDeDia(pronH[i].h * 60)), pronH[i].t, pp);
+        strlcat(tx, una, sizeof(tx)); hay++;
+      }
+      if (!hay) return false;
+      strlcat(tx, " *", sizeof(tx)); parte(tx); return true;
+    }
+    case M_CLIMA: {                                           // cómo van estos días
+      bool puja = hayPleamar && pleamar.altura >= PUJA_M;
+      resumenClima(lluvia5, prob3, puja, tx, sizeof(tx));
+      if (!tx[0]) return false;
+      if (!isnan(lluviaAyer)) { fmtNum(lluviaAyer, 1, a, sizeof(a)); snprintf(b, sizeof(b), ". Ayer %s mm (IDEAM)", a); strlcat(tx, b, sizeof(tx)); }
+      parte(tx); return true;
+    }
+    case M_LUNA: {                                            // luna, marea y saber tradicional
+      double edad = edadLuna((long long)ahora);
+      char luna[40]; aMatriz(nombreFase(faseLuna(edad)), luna, sizeof(luna));
+      parte(luna);
+      tx[0] = 0;
+      if (hayPleamar) { horaCorta(pleamar.seg, a, sizeof(a)); fmtNum(pleamar.altura, 1, b, 12);
+                        snprintf(tx, sizeof(tx), "Pleamar %s (%s m)", a, b); }
+      if (hayBajamar) { char c2[48]; horaCorta(bajamar.seg, a, sizeof(a)); fmtNum(bajamar.altura, 1, b, 12);
+                        snprintf(c2, sizeof(c2), "%sBajamar %s (%s m)", tx[0] ? SEP : "", a, b); strlcat(tx, c2, sizeof(tx)); }
+      if (hayPleamar && pleamar.altura >= PUJA_M) strlcat(tx, SEP "Puja", sizeof(tx));
+      if (!isnan(puntosMar[0].ola)) {                         // 2.0: el oleaje junto a la marea
+        char o[12]; fmtNum(puntosMar[0].ola, 1, o, sizeof(o));
+        char c2[48]; snprintf(c2, sizeof(c2), "%sOlas en %s %s m", tx[0] ? SEP : "", puntosMar[0].nombre, o); strlcat(tx, c2, sizeof(tx)); }
+      if (tx[0]) { strlcat(tx, " *", sizeof(tx)); parte(tx); }
+      GuiaCampo g = guiaTradicional(edad);
+      snprintf(tx, sizeof(tx), "Saber tradicional. Sembrar: %s. Podar: %s", g.sembrar, g.podar); parte(tx);
+      snprintf(tx, sizeof(tx), "Cosechar: %s. Pesca: %s. Cacao: %s", g.cosechar, g.pescar, g.cacao); parte(tx);
+      { const Planta& pl = PLANTAS[delDia(diaLocal(), N_PLANTAS, 0)];   // 2.0: planta medicinal de la región
+        snprintf(tx, sizeof(tx), "Planta medicinal: %s, %s. " NOTA_PLANTAS, pl.nombre, pl.uso); parte(tx); }
+      return true;
+    }
+    case M_SISMO: {                                           // 2.0: los 5 más fuertes y cercanos de hoy y de ayer
+      int n = 0;
+      for (int i = 0; i < nSismosHoy; i++) {
+        const Sismo& x = sismosHoy[i];
+        if (ahora > 1700000000 && !deHoyOAyer((long long)ahora, x.segUTC)) continue;   // nada más viejo que ayer
+        if (!n) parteDePaso(sismoOficial ? "Sismos hoy y ayer" : "Sismos hoy y ayer *");
+        char m[8], cuando[24]; fmtNum(x.mag, 1, m, sizeof(m));
+        bool hoy = ahora < 1700000000 || ((long long)ahora - 5 * 3600) / 86400 == (x.segUTC - 5 * 3600) / 86400;
+        if (hoy) haceCuanto(ahora, x.segUTC, cuando, sizeof(cuando));
+        else { char h[16]; horaCorta(x.segUTC - 5 * 3600, h, sizeof(h)); snprintf(cuando, sizeof(cuando), "ayer %s", h); }
+        snprintf(tx, sizeof(tx), "M%s %s, %.0f km, %s", m, x.lugar, x.distKm, cuando);
+        if (n < MAX_PARTES - 2) parte(tx);
+        n++;
+      }
+      return n > 0;
+    }
+    case M_TSUNAMI: {                                         // 2.0: alerta vigente (3 horas), siempre primero
+      if (!tsunamiTxt[0] || (ahora > 1700000000 && (long long)ahora - tsunamiSeg > 3 * 3600)) return false;
+      parte(tsunamiTxt); return true;
+    }
+    case M_MAR: {                                             // 2.0: olas y mar de fondo en la costa de Nariño
+      int n = 0;
+      for (int i = 0; i < N_MAR; i++) {
+        const PuntoMar& m = puntosMar[i]; if (isnan(m.ola)) continue;
+        if (!n) parteDePaso("Estado del mar *");
+        char o[12], f[12], ex[40] = "";
+        fmtNum(m.ola, 1, o, sizeof(o));
+        if (!isnan(m.fondo)) { fmtNum(m.fondo, 1, f, sizeof(f)); snprintf(ex, sizeof(ex), ", mar de fondo %s m", f);
+          if (!isnan(m.periodo)) { char pe[12]; snprintf(pe, sizeof(pe), " (%.0f s)", m.periodo); strlcat(ex, pe, sizeof(ex)); } }
+        int nv = nivelMar(m.olaMax, m.fondoMax, m.periodo, OLEAJE_FUERTE_M, MAR_LEVA_M, MAR_LEVA_FONDO_M, MAR_LEVA_PERIODO_S);
+        snprintf(tx, sizeof(tx), "%s: olas %s m%s%s", m.nombre, o, ex, nv == 2 ? ". Mar de leva" : nv == 1 ? ". Oleaje fuerte" : "");
+        parte(tx); n++;
+      }
+      if (n) strlcat(partes[nPartes - 1].t, " *", sizeof(partes[nPartes - 1].t));
+      return n > 0;
+    }
+    case M_NASA: {                                            // 2.0.11: NASA Ciencia (oficial, sin asterisco)
+      if (!nasaTit[0]) return false;
+      char f[24] = "";
+      if (nasaDia) {
+        if (ahora > 1700000000) {                             // solo si es de los últimos 7 días
+          long hoy = (long)((ahora - 5 * 3600) / 86400); long dn = (long)diasCivil(nasaAnio, nasaMes, nasaDia);
+          if (hoy - dn > 7) return false;
+        }
+        snprintf(f, sizeof(f), " (%d de %s)", nasaDia, MESES_LARGOS[(nasaMes - 1) % 12]);
+      }
+      snprintf(tx, sizeof(tx), "NASA Ciencia: %s%s", nasaTit, f); parte(tx); return true;
+    }
+    case M_F1: {                                              // Ferrari, solo si corrió en los últimos 3 días
+      bool f1ok = f1txt[0] && f1fecha && !(ahora > 1700000000 && ahora - f1fecha > 3 * 86400);
+      if (!f1ok) return false;
+      char c[120]; aMatriz(f1txt, c, sizeof(c)); snprintf(tx, sizeof(tx), "%s *", c); parte(tx); return true;
+    }
+    case M_CIUDADES: case M_MUNDO: {                          // 1.7: "Bogotá (ícono)18°, 20°/11°, lluvia 40%  Medellín ..."
+      static int turnoMundo = 0;
+      int desde = 0, hasta = N_COLOMBIA;
+      if (k == M_MUNDO) {                                     // del mundo, 4 por vuelta y por turnos
+        int nm = N_CIUDADES - N_COLOMBIA; if (nm <= 0) return false;
+        desde = N_COLOMBIA + (turnoMundo % nm); hasta = desde + MUNDO_POR_VUELTA;
+        turnoMundo = (turnoMundo + MUNDO_POR_VUELTA) % nm;
+      }
+      int hay = 0;                                            // 1.9: una parte por ciudad (con el estado en palabras)
+      for (int n = desde; n < hasta; n++) {
+        int i = k == M_MUNDO ? N_COLOMBIA + (n - N_COLOMBIA) % (N_CIUDADES - N_COLOMBIA) : n;
+        const Ciudad& x = ciudades[i]; if (isnan(x.temp)) continue;
+        char una[140], mm[24] = "", ll[20] = "", es[32] = "";
+        if (!isnan(x.tmax) && !isnan(x.tmin)) snprintf(mm, sizeof(mm), ", %.0f" GRADO "/%.0f" GRADO, x.tmax, x.tmin);
+        if (!isnan(x.prob)) snprintf(ll, sizeof(ll), ", lluvia %.0f%%", x.prob);
+        if (estadoCielo(x.cod)) snprintf(es, sizeof(es), ", %s", estadoCielo(x.cod));
+        char hz[24] = "";                                     // 2.0.10: la hora de allá, en las ciudades del mundo
+        if (k == M_MUNDO && ahora > 1700000000) { char h[12]; horaEnZona(ahora, x.zonaMin, x.regla, AJ.hora12, h, sizeof(h)); snprintf(hz, sizeof(hz), " (%s)", h); }
+        snprintf(una, sizeof(una), "%s%s%s %s%.0f" GRADO "%s%s%s", (k == M_MUNDO && !hay) ? "Mundo: " : "", x.nombre, hz,
+                 iconoCielo(x.cod, x.dia), x.temp, es, mm, ll);
+        if (hay < MAX_PARTES - 1) { parte(una); hay++; }
+      }
+      if (!hay) return false;
+      strlcat(partes[nPartes - 1].t, " *", sizeof(partes[nPartes - 1].t));   // fuente no oficial, al final
+      return true;
+    }
+    default: return false;
+  }
+}
+// 2.0: mensajes del día para la familia (contenidos.h). Van por turnos: en cada tanda salen
+// FAMILIA_POR_TANDA tipos distintos. Lo "del día" (dato, reto, efeméride, frases, versículo...) es el
+// mismo todo el día; los consejos cambian cada hora.
+enum { F_DATO, F_RETO, F_PACO, F_EFEMERIDE, F_SALUD, F_VERSICULO, F_VALOR, F_FRASE, F_TUMACO, F_ENERGIA, F_STEAM,
+       F_UNIVERSAL, F_LECTURA, F_RESIDUOS, F_ARTE, F_TIEMPO, F_MATAS, F_CULTIVAR, F_PACO2, N_FAMILIA };
+// 2.0.16: los nombres de la casa salen de Ajustes, no del código
+void ponerNombres(char* t, size_t n) {
+  cambiarMarca(t, n, "{Perro}", AJ.perro.c_str(), true); cambiarMarca(t, n, "{perro}", AJ.perro.c_str(), false);
+  cambiarMarca(t, n, "{nino}", AJ.nino.length() ? AJ.nino.c_str() : "el niño", false);
+  cambiarMarca(t, n, "{cocina}", AJ.cocina.c_str(), false);
+}
+// 2.0.13: la respuesta del reto sale aparte, varias pantallas después de la pregunta
+long retoPendiente = -1, retoRespondido = -1; int pantallasReto = 0;
+bool armarRespuestaReto() {
+  if (retoPendiente < 0 || pantallasReto < RETO_PANTALLAS_RESPUESTA) return false;
+  char pr[220], rs[64], tm[32]; retoDelDia(retoPendiente, pr, sizeof(pr), rs, sizeof(rs), tm, sizeof(tm));
+  char tx[160]; snprintf(tx, sizeof(tx), "Respuesta del reto %s: %s", tm, rs);
+  nPartes = 0; parte(tx); retoRespondido = retoPendiente; retoPendiente = -1; return true;
+}
+bool armarFamilia(int tipo) {
+  nPartes = 0; if (!AJ.familia) return false;
+  long d = diaLocal(); time_t a = time(nullptr); struct tm t; localtime_r(&a, &t);
+  long hora = d * 24 + (a > 1700000000 ? t.tm_hour : 0);
+  char tx[280];
+  switch (tipo) {
+    case F_DATO: snprintf(tx, sizeof(tx), "Dato curioso: %s", DATOS_CIENCIA[delDia(d, N_DATOS, 0)]); break;
+    case F_RETO: {                                             // 2.0.1: uno nuevo cada 3 horas
+      // 2.0.13: la respuesta ya no va junto al reto: sale sola RETO_PANTALLAS_RESPUESTA pantallas después
+      long ant, n = retoActual(d, a > 1700000000 ? t.tm_hour : 12, ant);
+      if (n == retoRespondido) return false;                   // ya salió su respuesta: espera el siguiente
+      char pr[220], rs[64]; retoDelDia(n, pr, sizeof(pr), rs, sizeof(rs));
+      if (AJ.nino.length()) snprintf(tx, sizeof(tx), "Reto para %s: %s", AJ.nino.c_str(), pr); else snprintf(tx, sizeof(tx), "Reto de matemáticas: %s", pr);
+      if (retoPendiente != n) { retoPendiente = n; pantallasReto = 0; }
+      break; }
+    case F_PACO: case F_PACO2:
+      if (a > 1700000000 && (t.tm_mday == 1 || t.tm_mday == 15) && tipo == F_PACO) snprintf(tx, sizeof(tx), "%s", PACO_SALUD);
+      else snprintf(tx, sizeof(tx), "%s", PACO[delDia(hora, N_DE(PACO), tipo == F_PACO2 ? 2 : 0)]);
+      break;
+    case F_EFEMERIDE: { if (a < 1700000000) return false;
+      if (efemRedDia == d && efemRed[0]) {                     // 2.0.1: la de Wikipedia de hoy
+        snprintf(tx, sizeof(tx), "Un día como hoy, en %d%s %s (Wikipedia) *", efemRedAnio, efemRedNace ? ", nació" : ":", efemRed); break; }
+      int dif; const Efemeride* e = efemerideCercana(t.tm_mon + 1, t.tm_mday, dif); if (!e) return false;
+      if (dif == 0) snprintf(tx, sizeof(tx), "Un día como hoy, en %d, %s.", e->anio, e->t);
+      else snprintf(tx, sizeof(tx), "Efeméride (%d de %s de %d): %s.", e->dia, MESES_LARGOS[e->mes - 1], e->anio, e->t);
+      break; }
+    case F_SALUD: snprintf(tx, sizeof(tx), "Salud en casa: %s", CONSEJOS_SALUD[delDia(hora, N_DE(CONSEJOS_SALUD), 0)]); break;
+    case F_VERSICULO: {
+      if (versoRedDia == d && versoRed[0]) {                   // 2.0.1: el bajado hoy de bible-api.com
+        snprintf(tx, sizeof(tx), "Versículo del día: «%s» (%s, Reina-Valera 1909)", versoRed, versoRedCita); break; }
+      const Versiculo& v = VERSICULOS[delDia(d, N_VERSICULOS, 0)];
+      snprintf(tx, sizeof(tx), "Versículo del día: «%s» (%s, Reina-Valera 1909)", v.t, v.cita); break; }
+    case F_VALOR: snprintf(tx, sizeof(tx), "%s", VALORES[delDia(d, N_DE(VALORES), 3)]); break;
+    case F_FRASE: snprintf(tx, sizeof(tx), "Frase del día: %s", FRASES_INSPIRAN[delDia(d, N_FRASES, 5)]); break;
+    case F_TUMACO: snprintf(tx, sizeof(tx), "Historia de Tumaco: %s", HISTORIA_TUMACO[delDia(d, N_HISTORIA, 0)]); break;
+    case F_ENERGIA: snprintf(tx, sizeof(tx), "En casa: %s", CONSEJOS_ENERGIA[delDia(hora, N_DE(CONSEJOS_ENERGIA), 1)]); break;
+    case F_STEAM: snprintf(tx, sizeof(tx), "%s", STEAM[delDia(d, N_DE(STEAM), 2)]); break;
+    case F_UNIVERSAL: snprintf(tx, sizeof(tx), "Para pensar: %s", FRASES_UNIVERSALES[delDia(d, N_UNIVERSALES, 7)]); break;
+    case F_LECTURA: snprintf(tx, sizeof(tx), "%s", LECTURA[delDia(d, N_DE(LECTURA), 1)]); break;
+    case F_RESIDUOS: snprintf(tx, sizeof(tx), "Reciclaje: %s", CONSEJOS_RESIDUOS[delDia(hora, N_DE(CONSEJOS_RESIDUOS), 2)]); break;
+    case F_ARTE: snprintf(tx, sizeof(tx), "%s", ARTE[delDia(d, N_DE(ARTE), 4)]); break;
+    case F_TIEMPO: snprintf(tx, sizeof(tx), "%s", TIEMPO_LIBRE[delDia(d, N_DE(TIEMPO_LIBRE), 3)]); break;
+    case F_MATAS: {                                            // según la lluvia del día en Tumaco
+      bool tarde = a > 1700000000 && t.tm_hour >= 14;
+      if (tarde && !isnan(lluviaHoyMm) && lluviaHoyMm < 1.0f) snprintf(tx, sizeof(tx), "Las matas: hoy casi no ha llovido; agradecen agua al final de la tarde *");
+      else if (!isnan(lluviaHoyMm) && lluviaHoyMm >= 5.0f) snprintf(tx, sizeof(tx), "Las matas: hoy llueve; ya tienen agua. Vale la pena revisar que no se encharquen *");
+      else snprintf(tx, sizeof(tx), "Las matas: %s", CONSEJOS_MATAS[delDia(hora, N_DE(CONSEJOS_MATAS), 0)]);
+      break; }
+    case F_CULTIVAR: snprintf(tx, sizeof(tx), "Plantas medicinales en casa: %s", CULTIVAR[delDia(d, N_DE(CULTIVAR), 1)]); break;
+    default: return false;
+  }
+  ponerNombres(tx, sizeof(tx));                    // 2.0.16: {perro}, {nino}, {cocina}
+  parte(tx); return true;
+}
+int turnoFamilia = 0;
+// 1.4: qué descarga respalda cada mensaje (para marcar lo viejo)
+int datoDeMensaje(int k) {
+  if (k >= M_TEMA0) return D_TEMA0 + (k - M_TEMA0);
+  if (k >= M_PARTIDO0) return -1;
+  auto grupo = [](uint8_t g) { for (int i = 0; i < N_COTIZ; i++) if (cotiz[i].grupo == g) return D_COT0 + i; return -1; };
+  auto region = [](uint8_t r) { for (int i = 0; i < N_DIV; i++) if (divs[i].region == r) return D_DIV0 + i; return -1; };
+  switch (k) {
+    case M_DOLAR: return D_DOLAR;  case M_EUROPA: return region(0); case M_LATAM: return region(1); case M_ASIA: return region(2);
+    case M_INDICES: return grupo(G_INDICE); case M_TEC: case M_TEC2: return grupo(G_TEC); case M_COLOMB: return grupo(G_COL);
+    case M_BRENT: return D_COT0 + COT_BRENT; case M_ENERGIA: return grupo(G_ENERGIA); case M_METALES: return grupo(G_METAL);
+    case M_AGRO: return grupo(G_AGRO); case M_GRANOS: return grupo(G_GRANO); case M_CACAO: return D_COT0 + COT_CACAO;
+    case M_CRIPTO: return D_CRIPTO; case M_ECON: return D_BANREP; case M_CREDITO: return D_TASAS;
+    case M_TUMACO: case M_HORAS: return D_CLIMA; case M_CLIMA: return D_LLUVIA; case M_CIUDADES: return D_CIUDADES; case M_MUNDO: return D_MUNDO;
+    case M_LUNA: return D_MAREA; case M_SISMO: return D_SISMO; case M_F1: return D_F1; case M_MAR: return D_MAR; case M_NASA: return D_NASA;
+    default: return -1;
+  }
+}
+// 2.0.2: en los primeros minutos después de conectar no sale nada de lo guardado: solo lo recién bajado.
+extern uint32_t tConectada;
+bool soloNuevos() { return tConectada && WiFi.status() == WL_CONNECTED && millis() - tConectada < MIN_SOLO_NUEVOS * 60000UL; }
+bool armarMensaje(int k) {
+  int d = datoDeMensaje(k);
+  if (d >= 0 && d < D_TOTAL && deCopia[d] && soloNuevos()) return false;   // 2.0.2
+  if (!armarMensajeBase(k)) return false;
+  if (d >= 0 && datoViejo(d) && nPartes < 8) { char t[48]; textoDatoViejo(d, t, sizeof(t)); parte(t, 1200); }   // 1.4
+  return true;
+}
+// El siguiente mensaje de la rueda (completa, luego la corta de lo principal).
+// Arma el mensaje y devuelve true; false si no hay ningún dato todavía.
+bool enPrincipal = false; int posRueda = 0, posPartido = 0, posDeporte = 0, revisadosNot = 0, mostradosNot = 0, cursorNot = 0;
+int posCacao = 0, enTanda = 0, intentosFam = 0;   // 2.0
+// 2.0: los temas del mercado del cacao ("Cacao: bolsa", "Cacao: clima en África"...)
+bool esTemaCacao(const char* n) { return !strncmp(n, "Cacao: ", 7); }
+// La hora sale cada 3 mensajes, y junto a ella la temperatura y la lluvia de Tumaco.
+#define MENSAJES_ENTRE_HORAS 3
+int mensajesSinHora = 0;
+int largoRueda() { return enPrincipal ? (int)sizeof(RUEDA_PRINCIPAL) : (int)sizeof(RUEDA_COMPLETA); }
+int8_t itemRueda(int i) { return enPrincipal ? RUEDA_PRINCIPAL[i] : RUEDA_COMPLETA[i]; }
+void avanzarRueda() { if (++posRueda >= largoRueda()) { posRueda = 0; enPrincipal = !enPrincipal; } }
+bool siguienteMensaje0();
+bool siguienteMensaje() {                            // 2.0.13: cuenta las pantallas para la respuesta del reto
+  if (retoPendiente >= 0 && AJ.familia) { pantallasReto++; if (armarRespuestaReto()) return true; }
+  return siguienteMensaje0();
+}
+bool siguienteMensaje0() {
+  BLOQUEAR_DATOS;                                    // 1.4: arma el mensaje sin que una descarga cambie un texto a mitad
+  int vueltas = 0;
+  while (vueltas < 3 * (int)(sizeof(RUEDA_COMPLETA) + sizeof(RUEDA_PRINCIPAL))) {
+    int8_t it = itemRueda(posRueda);
+    if (it == -1) {                                    // los partidos de hoy, uno por uno
+      while (posPartido < nEquipos) { int k = M_PARTIDO0 + posPartido++; if (armarMensaje(k)) return true; }
+      posPartido = 0; avanzarRueda(); vueltas++; continue;
+    }
+    if (it == -2) {                                    // 1.3: noticias de deportes, todas
+      while (posDeporte < nTemas) { int i = posDeporte++; if (esDeporte(temas[i].nombre) && armarMensaje(M_TEMA0 + i)) return true; }
+      posDeporte = 0; avanzarRueda(); vueltas++; continue;
+    }
+    if (it == -4) {                                    // 2.0: noticias del mercado del cacao, después de sus precios
+      while (posCacao < nTemas) { int i = posCacao++; if (esTemaCacao(temas[i].nombre) && armarMensaje(M_TEMA0 + i)) return true; }
+      posCacao = 0; avanzarRueda(); vueltas++; continue;
+    }
+    if (it == -5) {                                    // 2.0: mensajes para la familia, FAMILIA_POR_TANDA por tanda
+      while (enTanda < FAMILIA_POR_TANDA && intentosFam < N_FAMILIA) {
+        int f = turnoFamilia; turnoFamilia = (turnoFamilia + 1) % N_FAMILIA; intentosFam++;
+        if (armarFamilia(f)) { enTanda++; return true; }
+      }
+      enTanda = intentosFam = 0; avanzarRueda(); vueltas++; continue;
+    }
+    if (it == -3) {                                    // 1.3: las demás noticias, unas cuantas por vuelta y por turnos
+      while (nTemas > 0 && mostradosNot < NOTICIAS_POR_VUELTA && revisadosNot < nTemas) {
+        int i = cursorNot % nTemas; cursorNot = (i + 1) % nTemas; revisadosNot++;
+        if (!esDeporte(temas[i].nombre) && !esTemaCacao(temas[i].nombre) && armarMensaje(M_TEMA0 + i)) { mostradosNot++; return true; }
+      }
+      mostradosNot = revisadosNot = 0; avanzarRueda(); vueltas++; continue;
+    }
+    avanzarRueda(); vueltas++;
+    if (armarMensaje(it)) return true;
+  }
+  return false;
+}
+// 1.9.2: de noche, entre hora y hora, un titular completo de lo más relevante, por turnos
+bool temaDeNoche(const char* n) {
+  static const char* const R[] = {"Mundo", "Colombia", "Geopolítica", "Guerras", "Pandemias", "Medio ambiente", "Claude y Anthropic"};
+  if (esDeporte(n)) return true;
+  for (const char* r : R) if (!strcmp(n, r)) return true;
+  return false;
+}
+bool titularDeNoche() {
+  BLOQUEAR_DATOS;
+  static int cursor = 0;
+  for (int v = 0; v < nTemas; v++) {
+    int i = (cursor + v) % nTemas;
+    if (temaDeNoche(temas[i].nombre) && armarMensaje(M_TEMA0 + i)) { cursor = (i + 1) % nTemas; return true; }
+  }
+  return false;
+}
+#define PARPADEO_MS 5000      // 1.6: cuánto se queda parpadeando el precio del cacao en pesos
+uint32_t parpadeoDesde = 0;
+void mostrarParte() {
+  const Parte& p = partes[parteActual];
+  if (p.parpadea) { PANT.fijo(p.t); parpadeoDesde = millis() | 1; }   // quieto; el loop lo hace parpadear
+  else PANT.mostrar(p.t, p.entra, p.sale, p.pausa, AJ.velocidad);
+  if (parteActual == 0 && sonidoPendiente != SON_NADA) { if (!deNoche()) sonar(sonidoPendiente); sonidoPendiente = SON_NADA; }   // 1.3
+}
+
+enum Estado { E_HORA, E_TEXTO, E_AVISO };
+// 2.0.6: una pasada de un aviso. Los críticos de marea (puja, mar de leva, oleaje) traen un rótulo
+// corto ("¡PUJA!") que primero parpadea quieto ROTULO_SEG segundos; él pidió (23-dic) que esas alarmas
+// parpadeen aunque no tengan un fondo distinto. Luego el texto pasa completo, como siempre.
+uint32_t rotuloDesde = 0;
+// 2.0.8: él pidió (23-dic) que esas alarmas también suenen para advertir el peligro: el zumbador suena
+// en cada una de las tres pasadas (la primera ya suena al empezar el aviso). De noche siguen calladas,
+// como todo menos sismo y tsunami.
+extern int avisoVeces;
+void pasarAviso() {
+  if (avisoMostrado.rot[0]) {
+    PANT.fijo(avisoMostrado.rot); rotuloDesde = millis() | 1;
+    if (avisoVeces > 0 && (!deNoche() || avisoMostrado.urgente)) sonar(avisoMostrado.son);
+  }
+  else PANT.mostrar(avisoMostrado.t, EF_CORRER, EF_CORRER, 0, AJ.velocidad);
+}
+Estado estado = E_HORA; uint32_t tEstado = 0; int prox = 0, avisoVeces = 0, avisoActual = -1; bool bajado = false;
+char hora[12] = "", horaMostrada[12] = ""; int climaHora = 0;
+int fechaPaso = 0; uint32_t fechaParpadeo = 0; bool fechaCorre = false;
+bool enRondaNoche = false; uint32_t ultimaRondaNoche = 0;   // 1.9.2: los datos de noche, por intervalos   // 1.7: 0 falta la fecha, 1 parpadeó "¡Festivo!", 2 ya salió
+int villancicoTurno = 0; long villancicoHora = -1;
+// 1.7: ¿toca villancico? En los primeros 15 minutos de cada hora, una vez por hora, en la época
+bool villancicoToca() {
+  if (!AJ.villancicos || PIN_ZUMBADOR < 0) return false;
+  time_t a = time(nullptr); if (a < 1700000000) return false;
+  struct tm t; localtime_r(&a, &t);
+  if (!epocaVillancicos(t.tm_mon + 1, t.tm_mday) || t.tm_min >= 15) return false;
+  long h = (long)(a / 3600); if (h == villancicoHora) return false;
+  villancicoHora = h; return true;
+}   // 1.1: 0 hora, 1 temperatura, 2 lluvia y humedad
+// La hora cae desde arriba y se queda; si cambia el minuto mientras está, entra la nueva.
+void mostrarHora(uint32_t quedaMs) {
+  strcpy(horaMostrada, hora);
+  // 1.3.1: si no cabe (p. ej. "10:45 pm" en 32 columnas), pasa corriendo para que se vea entera
+  if (PANT.anchoTexto(hora) > PANT.columnas()) PANT.mostrar(hora, EF_CORRER, EF_CORRER, 0, AJ.velocidad);
+  else PANT.mostrar(hora, EF_CAER, EF_SUBIR, quedaMs > 300 ? quedaMs : 300, AJ.velocidad);
+}
+void entrarHora() { if (rotuloDesde) { rotuloDesde = 0; PANT.encender(true); }   // 2.0.6
+  formato12 = AJ.alternar ? !formato12 : AJ.hora12; estado = E_HORA; tEstado = millis(); bajado = false; climaHora = 0; fechaPaso = 0; mensajesSinHora = 0; textoHora(hora, sizeof(hora)); mostrarHora(SEG_HORA * 1000UL); }
+
+void paginaInicio() {
+  auto campo = [](const char* n, const char* et, const String& v, bool clave = false) {
+    String h = String("<label>") + et + "</label><input name='" + n + "' value='" + (clave ? "" : v) + "'";
+    if (clave) h += " type='password' placeholder='(sin cambio)'";
+    return h + ">";
+  };
+  String h = F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
+               "<title>Matriz</title><style>body{font-family:sans-serif;max-width:560px;margin:auto;padding:12px;background:#f6f7fb;color:#333}"
+               "label{display:block;margin-top:10px;font-size:.9em}input,textarea{width:100%;padding:8px;border:1px solid #ccd;border-radius:8px;box-sizing:border-box}"
+               "button{margin-top:14px;padding:10px 18px;border:0;border-radius:10px;background:#a9c7f5}</style></head><body>");
+  h += F("<h1>Matriz LED</h1><p>Versión " VERSION "</p><form method='post' action='/guardar'>");
+  if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
+  h += F("<h2>Wi-Fi (se prueban en orden)</h2>");
+  for (int i = 0; i < 4; i++) {
+    char n1[8], n2[8], e1[24]; snprintf(n1, 8, "s%d", i); snprintf(n2, 8, "c%d", i); snprintf(e1, 24, "Red %d", i + 1);
+    h += campo(n1, e1, AJ.ssid[i]); h += campo(n2, "Clave", "", true);
+  }
+  // 2.0.3: potencia del Wi-Fi
+  h += F("<label>Potencia del Wi-Fi (de fábrica 8,5 dBm: en la Super Mini suele conectar mejor que a toda potencia)</label><select name='wpot'>");
+  for (int i = 0; i < N_POTENCIAS; i++) {
+    h += "<option value='" + String(POTENCIAS[i].q) + "'" + (AJ.wifiPot == POTENCIAS[i].q ? " selected" : "") + ">" + POTENCIAS[i].txt + "</option>";
+  }
+  h += F("</select>");
+  h += F("<h2>Pantalla</h2>");
+  h += campo("brillo", "Brillo (0 a 15; con 2 o 3 basta el USB)", String(AJ.brillo));
+  h += campo("vel", "Velocidad del texto (ms por paso; menos = más rápido)", String(AJ.velocidad));
+  h += campo("bnoche", "Brillo de noche (0 a 15)", String(AJ.brilloNoche));
+  h += campo("aten", "Brillo bajo desde (hora, p. ej. 21:00 o 21:30)", horaMinTxt(AJ.atenDesde));
+  h += campo("sild", "Noche desde (p. ej. 22:00): solo la hora, sin sonido; pasan sismo y tsunami", horaMinTxt(AJ.silDesde));
+  h += campo("silh", "Hasta (p. ej. 5:00)", horaMinTxt(AJ.silHasta));
+  h += campo("nochem", "De noche, cada cuántos minutos pasan el clima, la luna y un titular (1 a 30; entre medias, la hora)", String(AJ.nocheMin));   // 1.9.2
+  h += String("<label><input type='checkbox' name='halt' style='width:auto'") + (AJ.alternar ? " checked" : "") +
+       "> La hora alterna: una vez en 12 horas (5:33 pm) y la siguiente en 24 (17:33)</label>";
+  h += String("<label><input type='checkbox' name='h12' style='width:auto'") + (AJ.hora12 ? " checked" : "") +
+       "> Si no alterna: hora en 12 horas (am/pm); sin marcar, 24 horas</label>";
+  h += String("<label><input type='checkbox' name='pres' style='width:auto'") + (AJ.presencia ? " checked" : "") +
+       "> Hay un sensor de presencia en el GPIO 3: la matriz se apaga cuando no hay nadie</label>";
+  h += campo("ahorro", "Minutos sin nadie para apagar", String(AJ.ahorroMin));
+  h += String("<label><input type='checkbox' name='villa' style='width:auto'") + (AJ.villancicos ? " checked" : "") +
+       "> Villancicos en la hora en punto, del 1 de diciembre al 6 de enero (nunca de noche)</label>";   // 1.7
+  h += F("<h2>Avisos</h2><label>Equipos para el gol (liga de ESPN|nombre, uno por línea)</label><textarea name='eq' rows='4'>");
+  h += AJ.equipos; h += F("</textarea>");
+  h += campo("bl", "Búsqueda de cortes de luz (vacía = apagada)", AJ.busqLuz);
+  h += campo("ba", "Búsqueda de cortes de agua (vacía = apagada)", AJ.busqAgua);
+  // 1.3: umbrales, economía y cacao (como el tablero)
+  h += F("<h2>Umbrales</h2>");
+  // 2.0: los ocho de su interés siempre se detienen; los demás, solo con un cambio brusco
+  h += campo("brusco", "Los demás indicadores salen solo si cambian más de este % en el día (dólar, euro, bitcoin, Brent, cacao de Colombia, tasa BanRep, inflación y café salen siempre)", String(AJ.umbral, 1));
+  h += String("<label><input type='checkbox' name='vtasas' style='width:auto'") + (AJ.verTasas ? " checked" : "") +
+       "> Mostrar también las tasas de crédito (usura, interés corriente, libranza, CDT)</label>";
+  h += String("<label><input type='checkbox' name='famil' style='width:auto'") + (AJ.familia ? " checked" : "") +
+       "> Mensajes para la familia (dato curioso, reto, consejos, el perro, versículo, recordatorio de la noche)</label>";
+  // 2.0.14: actualización por internet
+  h += F("<h3>Actualización por internet</h3>");
+  h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
+  h += String("<label><input type='checkbox' name='autoact' style='width:auto'") + (AJ.autoAct ? " checked" : "") +
+       "> Revisar sola si hay versión nueva (3 minutos después de conectarse y luego cada 6 horas)</label>";
+  h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + "</small></p>";
+  h += String("<label><input type='checkbox' name='zactivo' style='width:auto'") + (AJ.zumbActivo ? " checked" : "") +
+       "> Zumbador activo (pita solo, un solo tono). Sin marcar: pasivo o piezo, el de las melodías</label>";   // 2.0.15
+  // 2.0.16: nombres de la casa (quedan en la placa; el programa publicado en GitHub no los lleva)
+  h += F("<h3>Nombres de la casa</h3>");
+  h += campo("nsalu", "A quién saluda: ¡Buenas noches, ...! (de fábrica: familia)", AJ.saludo);
+  h += campo("nnino", "Nombre del niño de los retos (vacío: Reto de matemáticas)", AJ.nino);
+  h += campo("ncoci", "Quién cocina el arroz en los retos", AJ.cocina);
+  h += campo("nperr", "Nombre del perro (de fábrica: el perro)", AJ.perro);
+  h += F("<h3>Fichajes del América de Cali</h3>");
+  h += campo("liga1", "Arranque de la Liga I (MM-DD; 2027: 01-23)", AJ.liga1);
+  h += campo("liga2", "Arranque de la Liga II (MM-DD)", AJ.liga2);
+  h += campo("fichd", "Avisar desde cuántos días antes de cada arranque (0 = nunca)", String(AJ.fichDias));
+  h += campo("dmin", "Aviso si el dólar baja de (COP; 0 = sin aviso)", String(AJ.dolarMin, 0));
+  h += campo("dmax", "Aviso si el dólar sube de (COP; 0 = sin aviso)", String(AJ.dolarMax, 0));
+  h += campo("cacbase", "Cacao: referencia en COP/kg (bolsa de NY en pesos; 0 = tomar el de hoy)", String(AJ.cacaoBase, 0));
+  h += campo("cacpct", "Cacao: aviso si se aleja este % arriba o abajo (0 = sin aviso)", String(AJ.cacaoPct, 1));
+  h += F("<h2>Economía (a mano, como el tablero)</h2>");
+  h += campo("tbr", "Tasa del Banco de la República % (respaldo: la placa la baja sola)", String(AJ.tasaBR, 2));
+  h += campo("infl", "Inflación anual % (DANE)", String(AJ.inflacion, 2));
+  h += campo("infla", "Inflación del mes anterior % (para el triangulito)", String(AJ.inflacionAnt, 2));
+  h += campo("inflm", "Mes de la inflación (ene, feb...)", AJ.inflMes);
+  h += campo("desem", "Desempleo % (DANE)", String(AJ.desempleo, 1));
+  h += campo("desema", "Desempleo anterior % (para el triangulito)", String(AJ.desempleoAnt, 1));
+  h += campo("desemm", "Mes del desempleo", AJ.desempMes);
+  h += campo("usura", "Usura % (respaldo: la placa la calcula de la Superfinanciera)", String(AJ.usura, 2));
+  h += campo("usuram", "Mes de la usura", AJ.usuraMes);
+  h += campo("poplib", "Banco Popular libranza % (respaldo; 0 = no se muestra)", String(AJ.popLib, 2));
+  h += campo("popcdt", "Banco Popular CDT % (respaldo; 0 = no se muestra)", String(AJ.popCdt, 2));
+  h += campo("cacref", "Precio del cacao seco en Colombia, COP/kg (respaldo: la placa lo lee de Agronet)", String(AJ.cacaoRef, 0));
+  h += campo("cacrefm", "Mes de ese precio", AJ.cacaoRefMes);
+  h += campo("cacsum", "Sumar al precio de Agronet, COP por kilo", String(AJ.cacaoSuma, 0));   // 2.0.8
+  h += campo("cacseg", "Segundos que se queda parpadeando el cacao de Colombia (3 a 30)", String(AJ.cacaoColSeg));   // 1.9.2
+  h += F("<h2>Noticias</h2><label>Temas (nombre|búsqueda de Google Noticias, uno por línea; los deportes van primero)</label><textarea name='temas' rows='10'>");
+  h += AJ.temasTxt; h += F("</textarea>");
+  h += F("<button>Guardar y reiniciar</button></form>"
+         "<form method='post' action='/actualizar'><button>Buscar versión nueva ahora</button></form></body></html>");
+  servidor.send(200, "text/html; charset=utf-8", h);
+}
+void guardar() {
+  if (AJ.webClave.length() && servidor.arg("wc") != AJ.webClave) { servidor.send(403, "text/plain", "Clave equivocada"); return; }
+  Preferences p; p.begin("matriz", false);
+  for (int i = 0; i < 4; i++) {
+    char n1[8], n2[8], k1[8], k2[8]; snprintf(n1, 8, "s%d", i); snprintf(n2, 8, "c%d", i); snprintf(k1, 8, "ssid%d", i); snprintf(k2, 8, "clave%d", i);
+    String s = servidor.arg(n1); s.trim(); p.putString(k1, s);
+    if (servidor.arg(n2).length()) p.putString(k2, servidor.arg(n2));
+    if (!s.length()) p.putString(k2, "");
+  }
+  p.putInt("brillo", constrain(servidor.arg("brillo").toInt(), 0, 15));
+  p.putInt("vel", constrain(servidor.arg("vel").toInt(), 10, 200));
+  p.putInt("bnoche", constrain(servidor.arg("bnoche").toInt(), 0, 15));
+  p.putInt("wpot", potenciaValida(servidor.arg("wpot").toInt()));   // 2.0.3
+  p.putBool("pres", servidor.hasArg("pres")); p.putBool("h12", servidor.hasArg("h12")); p.putInt("ahorro", constrain(servidor.arg("ahorro").toInt(), 1, 120));
+  p.putInt("sildm", leerHoraMin(servidor.arg("sild"), AJ.silDesde)); p.putInt("silhm", leerHoraMin(servidor.arg("silh"), AJ.silHasta));
+  p.putInt("atenm", leerHoraMin(servidor.arg("aten"), AJ.atenDesde)); p.putBool("halt", servidor.hasArg("halt")); p.putBool("villa", servidor.hasArg("villa")); p.putInt("cacseg", constrain(servidor.arg("cacseg").toInt() > 0 ? servidor.arg("cacseg").toInt() : AJ.cacaoColSeg, 3, 30)); p.putInt("nochem", constrain(servidor.arg("nochem").toInt() > 0 ? servidor.arg("nochem").toInt() : AJ.nocheMin, 1, 30));
+  // 1.3: números con coma o punto
+  auto num = [](const char* k, float def) { String v = servidor.arg(k); v.trim(); v.replace(",", "."); return v.length() ? v.toFloat() : def; };
+  p.putFloat("dmin", num("dmin", AJ.dolarMin)); p.putFloat("dmax", num("dmax", AJ.dolarMax));
+  p.putFloat("cacbase", num("cacbase", AJ.cacaoBase)); p.putFloat("cacpct", num("cacpct", AJ.cacaoPct));
+  p.putFloat("tbr", num("tbr", AJ.tasaBR)); p.putFloat("infl", num("infl", AJ.inflacion)); p.putFloat("infla", num("infla", AJ.inflacionAnt));
+  p.putFloat("desem", num("desem", AJ.desempleo)); p.putFloat("desema", num("desema", AJ.desempleoAnt));
+  p.putFloat("usura", num("usura", AJ.usura)); p.putFloat("poplib", num("poplib", AJ.popLib)); p.putFloat("popcdt", num("popcdt", AJ.popCdt));
+  p.putFloat("cacref", num("cacref", AJ.cacaoRef)); p.putFloat("cacsum", num("cacsum", AJ.cacaoSuma));
+  p.putFloat("brusco", constrain(num("brusco", AJ.umbral), 0.5f, 50.0f)); p.putBool("vtasas", servidor.hasArg("vtasas")); p.putBool("famil", servidor.hasArg("famil"));   // 2.0
+  { String u = servidor.arg("urlact"); u.trim(); p.putString("urlact", u); p.putBool("autoact", servidor.hasArg("autoact")); }   // 2.0.14
+  { auto txt = [&](const char* k) { String v = servidor.arg(k); v.trim(); p.putString(k, v); };   // 2.0.16
+    txt("nsalu"); txt("nnino"); txt("ncoci"); txt("nperr"); txt("liga1"); txt("liga2");
+    p.putInt("fichd", constrain(servidor.arg("fichd").length() ? servidor.arg("fichd").toInt() : AJ.fichDias, 0, 180)); }
+  p.putBool("zactivo", servidor.hasArg("zactivo"));   // 2.0.15
+  p.putString("inflm", servidor.arg("inflm")); p.putString("desemm", servidor.arg("desemm"));
+  p.putString("usuram", servidor.arg("usuram")); p.putString("cacrefm", servidor.arg("cacrefm"));
+  if (servidor.hasArg("temas")) { String t = servidor.arg("temas"); p.putBytes("temasb", t.c_str(), t.length()); p.remove("temas"); p.putInt("temasv", 21); }   // 2.0: 20 = ya trae los temas del cacao; 2.0.8: 21 = Spotify y streaming aparte
+  p.putString("equipos", servidor.arg("eq")); p.putInt("eqv", 216); p.putString("bluz", servidor.arg("bl")); p.putString("bagua", servidor.arg("ba"));
+  p.end();
+  servidor.send(200, "text/html; charset=utf-8", "<meta charset='utf-8'><p>Guardado. La matriz se reinicia.</p>");
+  delay(800); ESP.restart();
+}
+
+// 1.4: bienvenida al encender. El saludo según la hora sale como primer mensaje cuando el reloj se
+// pone en hora (2.0.2: la bienvenida va después de conectar, así que casi siempre ya hay hora).
+// 2.0: saludo para toda la familia ("¡Hola!", "familia"; luego "¡Buenas noches, familia!"), sin nombre.
+void esperarPantalla() { while (!PANT.termino()) { delay(1); } }
+void bienvenida() {
+  char t[80];
+  aMatriz("¡Hola!", t, sizeof(t)); PANT.mostrar(t, EF_ABRIR, EF_CERRAR, 900, AJ.velocidad / 2 + 5); esperarPantalla();
+  sonar(SON_VICTORIA);                             // fanfarria corta de victoria (también prueba el zumbador)
+  snprintf(t, sizeof(t), "%s", AJ.saludo.c_str()); char m[80]; aMatriz(t, m, sizeof(m));   // 2.0: "familia" (va en la sala)
+  // 2.0.4: el saludo a la familia no cabe quieto: pasa corriendo
+  if (PANT.anchoTexto(m) <= PANT.columnas()) PANT.mostrar(m, EF_CAER, EF_SUBIR, 900, AJ.velocidad / 2 + 5);
+  else PANT.mostrar(m, EF_CORRER, EF_CORRER, 0, AJ.velocidad);
+  esperarPantalla();
+  // 1.9.5: la versión del programa al encender (él lo pidió). 2.0.8: más discreta, al final del mismo
+  // texto que corre, en vez de quedarse quieta 2 segundos
+  snprintf(m, sizeof(m), "Tablero informativo Tumaco   v%s", VERSION); aMatriz(m, t, sizeof(t));
+  PANT.mostrar(t, EF_CORRER, EF_CORRER, 0, AJ.velocidad); esperarPantalla();
+}
+// "¡Buenas tardes, familia!" según la hora; 2.0.8: en la temporada que se acerca,
+// con "¡Feliz Navidad!" o "¡Feliz Año Nuevo!" en el mismo saludo
+void textoSaludo(time_t a, char* t, size_t n) {
+  struct tm tt; localtime_r(&a, &tt);
+  const char* s = tt.tm_hour >= 5 && tt.tm_hour < 12 ? "Buenos días" : (tt.tm_hour >= 12 && tt.tm_hour < 19 ? "Buenas tardes" : "Buenas noches");
+  snprintf(t, n, "¡%s, %s!", s, AJ.saludo.c_str());         // 2.0: "¡Buenas noches, familia!"
+  const char* temp = saludoTemporada(tt.tm_mon + 1, tt.tm_mday);
+  if (temp) { strlcat(t, " ", n); strlcat(t, temp, n); }
+}
+// Saludo según la hora, una vez, cuando el reloj ya está en hora
+void saludoSiToca() {
+  static bool hecho = false; if (hecho) return;
+  time_t a = time(nullptr); if (a < 1700000000) return;
+  hecho = true; char t[120]; textoSaludo(a, t, sizeof(t));
+  nuevoAviso(t, true, SON_NADA);                   // pasa también de noche, sin sonido
+}
+// 2.0: recordatorio de la noche (RECORDATORIO_NOCHE_MIN antes de la hora de la noche, una vez) y
+// "¡Buenos días, familia!" cuando termina la noche. Tono indirecto, sin sonido.
+void avisosDelDia() {
+  time_t a = time(nullptr); if (a < 1700000000) return;
+  struct tm t; localtime_r(&a, &t); int m = t.tm_hour * 60 + t.tm_min; long d = diaLocal();
+  static long recordado = -1, saludado = -1; static bool eraNoche = false;
+  int desde = (AJ.silDesde - RECORDATORIO_NOCHE_MIN + 1440) % 1440;
+  if (AJ.familia && recordado != d && enSilencio(m, desde, AJ.silDesde)) { recordado = d; char rn[200]; snprintf(rn, sizeof(rn), "%s", RECORDATORIO_NOCHE); ponerNombres(rn, sizeof(rn)); nuevoAviso(rn, false, SON_NADA); }
+  bool noche = deNoche();
+  if (eraNoche && !noche && saludado != d) { saludado = d; char s[120]; snprintf(s, sizeof(s), "¡Buenos días, %s!", AJ.saludo.c_str());
+    const char* temp = saludoTemporada(t.tm_mon + 1, t.tm_mday); if (temp) { strlcat(s, " ", sizeof(s)); strlcat(s, temp, sizeof(s)); }   // 2.0.8
+    nuevoAviso(s, false, SON_NADA); }
+  eraNoche = noche;
+}
+// Red propia para los Ajustes (Matriz-Config); con aviso corriendo si se pide
+void abrirRedAjustes(bool conAviso) {
+  WiFi.mode(WIFI_AP_STA); WiFi.softAP(AP_NOMBRE, AP_CLAVE); apActivo = true;
+  prepararRadio();                                 // 2.0.3: al cambiar de modo se repone la potencia
+  char u[120], t[120]; snprintf(u, sizeof(u), "Sin Wi-Fi. Conéctese a %s (clave %s) y abra 192.168.4.1", AP_NOMBRE, AP_CLAVE);
+  aMatriz(u, t, sizeof(t));                        // 2.0.3: con la tilde de la matriz (antes salía sin convertir)
+  if (conAviso) { PANT.mostrar(t, EF_CORRER, EF_CORRER, 0, AJ.velocidad); while (!PANT.termino()) { servidor.handleClient(); delay(1); } }
+  else if (!redesConfiguradas()) nuevoAviso(t);
+  // 2.0.6: con redes guardadas la red de Ajustes se abre callada (él no quiere ver el proceso del Wi-Fi);
+  // queda anotado en el Monitor Serie y en el manual
+  Serial.printf("[Wi-Fi] red de Ajustes abierta: %s (clave %s), 192.168.4.1\n", AP_NOMBRE, AP_CLAVE);
+}
+// Lo que se hace una vez al quedar conectada (al encender o después, en el loop)
+void alConectar() {
+  redLista = true; tConectada = millis() | 1;
+  if (MDNS.begin("matriz")) MDNS.addService("http", "tcp", 80);
+  // 2.0.3: mensaje claro de conexión lograda, con la señal en palabras y en dBm
+  int r = WiFi.RSSI();
+  char t[160]; snprintf(t, sizeof(t), "¡Conexión lista! Red %s, señal %s (%d dBm), IP %s", WiFi.SSID().c_str(), calidadSenal(r), r, WiFi.localIP().toString().c_str());
+  nuevoAviso(t, false, SON_WIFI);                  // 2.0.6: el único mensaje de la red, ya conectada
+}
+
+void setup() {
+  Serial.begin(115200);
+  cargarAjustes();
+  revisarIntento();                                // 2.0.17: ¿falló una versión que se intentó instalar?
+  fsListo = LittleFS.begin(true);                  // 1.6: memoria de archivos para los titulares
+  cargarCopia();                                   // 1.4: lo último guardado, con la hora del dato
+  PANT.iniciar(); PANT.brillo(AJ.brillo);
+  randomSeed(esp_random());
+  if (PIN_ZUMBADOR >= 0) pinMode(PIN_ZUMBADOR, OUTPUT);
+  if (PIN_PRESENCIA >= 0) pinMode(PIN_PRESENCIA, INPUT_PULLDOWN);
+  WiFi.mode(WIFI_STA); WiFi.persistent(false); WiFi.setAutoReconnect(false);
+  prepararRadio();                                 // 2.0.3: radio despierto, todos los canales, mejor señal
+  configTzTime("<-05>5", "pool.ntp.org", "time.google.com");     // Colombia, UTC-5
+  servidor.on("/", HTTP_GET, paginaInicio);
+  servidor.on("/guardar", HTTP_POST, guardar);
+  servidor.on("/actualizar", HTTP_POST, paginaActualizar);   // 2.0.14
+  servidor.begin();
+  // 2.0.6: la bienvenida de una vez; el Wi-Fi se busca por detrás (gestorRed, en el loop)
+  bienvenida();
+  if (!redesConfiguradas()) abrirRedAjustes(true);  // sin redes guardadas: cómo entrar a los Ajustes
+  xTaskCreate(tareaDescargas, "descargas", 16384, nullptr, 1, nullptr);   // 1.4: descargas por detrás
+  entrarHora();
+}
+
+void loop() {
+  delay(1);                                        // 1.4: cede un momento a la tarea de descargas
+  servidor.handleClient();
+  confirmarVersion();                              // 2.0.14: la versión nueva queda, o vuelve la anterior
+  if (actualizandoA[0]) {                          // 2.0.14: mientras baja la versión nueva
+    static char visto[16] = ""; if (strcmp(visto, actualizandoA)) {
+      snprintf(visto, sizeof(visto), "%s", actualizandoA); char t[48]; snprintf(t, sizeof(t), "v%s", actualizandoA); PANT.fijo(t); }
+    return;
+  }
+  copiaSiToca();                                   // 1.4: copia de los datos cada 10 minutos
+  saludoSiToca();                                  // 1.4: saludo cuando ya hay hora (2.0: a la familia)
+  avisosDelDia();                                  // 2.0: recordatorio de la noche y buenos días
+  // 1.4: arrancó con la copia y al minuto no hay Wi-Fi: abre la red de Ajustes (sigue mostrando los datos)
+  if (!apActivo && !redLista && WiFi.status() != WL_CONNECTED && millis() > 60000UL) abrirRedAjustes(false);
+  gestorRed();                                     // 2.0.6: busca y prueba redes por detrás
+  if (WiFi.status() == WL_CONNECTED && !redLista) alConectar();   // "¡Conexión lista!" y a bajar datos
+  PANT.brillo(atenuada() ? AJ.brilloNoche : AJ.brillo);
+  // 1.3: Wi-Fi perdido: dos pitidos que bajan (no de noche)
+  static bool estabaConectada = false; bool conectada = WiFi.status() == WL_CONNECTED;
+  if (estabaConectada && !conectada && !deNoche()) sonar(SON_WIFI_NO);
+  estabaConectada = conectada;
+  // Sensor de presencia: sin nadie delante por unos minutos, se apaga; un aviso la prende
+  static uint32_t tPresencia = 0; static bool prendida = true;
+  bool hayAviso = estado == E_AVISO;
+  static bool vioAlguien = false;                  // 2.0: sin sensor conectado nunca llega HIGH: no se apaga
+  if (AJ.presencia && PIN_PRESENCIA >= 0) {
+    bool mov = digitalRead(PIN_PRESENCIA) == HIGH; if (mov) vioAlguien = true;
+    if (mov || hayAviso || !vioAlguien) tPresencia = millis();   // los avisos (sismo, tsunami...) la prenden
+    bool debe = millis() - tPresencia < (uint32_t)AJ.ahorroMin * 60000UL;
+    if (debe != prendida) { prendida = debe; PANT.encender(debe); }
+  } else if (!prendida) { prendida = true; PANT.encender(true); }
+
+  switch (estado) {
+    case E_HORA: {
+      if (fechaParpadeo) {                             // 1.7: "¡Festivo!" parpadea 3 s
+        uint32_t t = millis() - fechaParpadeo;
+        bool sigue = fechaCorre ? !PANT.termino() : t < 3000;   // si no cabe, pasa corriendo y parpadeando
+        if (sigue) { PANT.encender(t % 650 < 400); break; }
+        PANT.encender(true); fechaParpadeo = 0; fechaCorre = false;
+      }
+      textoHora(hora, sizeof(hora));
+      uint32_t pasado = millis() - tEstado;
+      if (strcmp(hora, horaMostrada) && pasado < SEG_HORA * 1000UL) mostrarHora(SEG_HORA * 1000UL - pasado);
+      // 1.4: las descargas van por detrás (tarea propia); la hora no espera
+      if (!PANT.termino()) break;
+      bool noche = deNoche();
+      // 1.7: en la hora en punto de diciembre (hasta Reyes), un villancico con la hora quieta
+      if (!noche && villancicoToca()) {
+        char hf[16]; horaFija(hf, sizeof(hf)); PANT.fijo(hf);
+        if (!zumbadorActivo) tocarVillancico(villancicoTurno++, PIN_ZUMBADOR);   // 2.0.15: el activo no hace melodías
+        else { zOn(0); delay(120); zOff(); }
+        break;
+      }
+      // 1.7: la fecha con el día de la semana ("Lunes 21 de diciembre"); si es festivo en Colombia,
+      // antes parpadea "¡Festivo!" y la fecha lleva su nombre
+      if (!noche && fechaPaso < 2) {
+        time_t a = time(nullptr);
+        if (a > 1700000000) {
+          struct tm t; localtime_r(&a, &t);
+          const char* fest = festivoColombia(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+          const char* espNom = nullptr; const char* esp = fechaEspecial(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, &espNom);   // 2.0.8
+          char c[160], m[200];
+          if (fechaPaso == 0 && (fest || esp)) {
+            // 2.0.8: en una fecha especial parpadea su rótulo ("¡Feliz Navidad!"); en otro festivo, "¡Festivo!"
+            const char* rot = esp ? esp : "¡Feliz festivo!";   // 2.0.12: como en el tablero
+            aMatriz(rot, m, sizeof(m)); fechaPaso = 1; fechaParpadeo = millis() | 1;
+            fechaCorre = PANT.anchoTexto(m) > PANT.columnas();          // si no cabe, pasa corriendo y parpadeando
+            if (fechaCorre) { snprintf(c, sizeof(c), "%s   %s", rot, rot); aMatriz(c, m, sizeof(m)); PANT.mostrar(m, EF_CORRER, EF_CORRER, 0, AJ.velocidad); }
+            else PANT.fijo(m);
+            break;
+          }
+          textoFecha(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, c, sizeof(c));
+          if (fest) { strlcat(c, ", festivo: ", sizeof(c)); strlcat(c, fest, sizeof(c)); }
+          if (espNom && (!fest || strcmp(espNom, fest))) { strlcat(c, fest ? " y " : ": ", sizeof(c)); strlcat(c, espNom, sizeof(c)); }
+          aMatriz(c, m, sizeof(m)); fechaPaso = 2; PANT.mostrar(m, EF_CORRER, EF_CORRER, 0, AJ.velocidad); break;
+        }
+        fechaPaso = 2;
+      }
+      // 1.1: después de la hora, el clima de Tumaco (de día): la temperatura queda quieta y luego
+      // pasan corriendo la probabilidad de lluvia y la humedad. Después sigue la rueda.
+      // 1.9.2: de noche, cada AJ.nocheMin minutos una ronda corta: temperatura, estado, humedad, luna y un titular
+      if (noche && !enRondaNoche && climaHora == 0 && (ultimaRondaNoche == 0 || millis() - ultimaRondaNoche >= (uint32_t)AJ.nocheMin * 60000UL)) {
+        enRondaNoche = true; ultimaRondaNoche = millis() | 1;
+      }
+      if ((!noche || enRondaNoche) && climaHora < 2 && !isnan(temp)) {
+        char c[128], m[128];
+        // 1.3: la temperatura lleva el ícono del tiempo
+        if (climaHora == 0) { snprintf(c, sizeof(c), "%s%.0f" GRADO "C", iconoCielo(codCielo, esDeDia(minutoDelDia())), temp); aMatriz(c, m, sizeof(m)); climaHora = 1; PANT.mostrar(m, EF_CAER, EF_SUBIR, 2500, AJ.velocidad); break; }
+        climaHora = 2; c[0] = 0;
+        { char e[40]; estadoMayus(codCielo, e, sizeof(e)); if (e[0]) { strlcat(c, e, sizeof(c)); strlcat(c, SEP, sizeof(c)); } }   // 1.9
+        if (noche) {                                   // 1.9.2: pocos detalles: estado, humedad y luna
+          if (!isnan(humedad)) { char h2[24]; snprintf(h2, sizeof(h2), "Humedad %.0f%%" SEP, humedad); strlcat(c, h2, sizeof(c)); }
+          time_t ah = time(nullptr);
+          if (ah > 1700000000) { strlcat(c, "Luna: ", sizeof(c)); const char* f = nombreFase(faseLuna(edadLuna((long long)ah)));
+            char fl[32]; snprintf(fl, sizeof(fl), "%s", f); if (fl[0] >= 'A' && fl[0] <= 'Z') fl[0] += 32; strlcat(c, fl, sizeof(c)); }
+          strlcat(c, " *", sizeof(c)); aMatriz(c, m, sizeof(m)); PANT.mostrar(m, EF_CORRER, EF_CORRER, 0, AJ.velocidad); break;
+        }
+        else {
+        if (!isnan(lluviaProxHora) && lluviaProxHora >= 60) snprintf(c, sizeof(c), "Ojo: lluvia en la próxima hora (%.0f%%)" SEP, lluviaProxHora);   // 1.2
+        if (!isnan(lluviaProb)) { char l2[24]; snprintf(l2, sizeof(l2), "Lluvia hoy %.0f%%", lluviaProb); strlcat(c, l2, sizeof(c)); }
+        if (!isnan(humedad)) { char h2[24]; snprintf(h2, sizeof(h2), "%sHumedad %.0f%%", c[0] ? SEP : "", humedad); strlcat(c, h2, sizeof(c)); }
+        }
+        if (c[0]) { strlcat(c, " *", sizeof(c)); aMatriz(c, m, sizeof(m)); PANT.mostrar(m, EF_CORRER, EF_CORRER, 0, AJ.velocidad); break; }
+      }
+      avisoActual = -1;                                // los avisos pasan primero, tres veces
+      {                                                // 1.4: se copia y sale de la lista (las descargas agregan por detrás)
+        std::lock_guard<std::mutex> candado(muAvisos);
+        avisoActual = elegirAviso(noche);              // 2.0: tsunami primero, luego sismo
+        if (avisoActual >= 0) { avisoMostrado = avisos[avisoActual]; quitarAviso(avisoActual); }
+      }
+      if (avisoActual >= 0) {
+        estado = E_AVISO; avisoVeces = 0; pasarAviso();
+        if (!noche || avisoMostrado.urgente) sonar(avisoMostrado.son);   // antes de que pase el texto
+        break;
+      }
+      // 1.9.2: de noche: hora, clima de Tumaco y un titular relevante (sin sonido); luego otra vez la hora
+      if (noche) {
+        bool ronda = enRondaNoche; enRondaNoche = false;
+        if (ronda && titularDeNoche()) { estado = E_TEXTO; parteActual = 0; mostrarParte(); } else entrarHora();
+        break;
+      }
+      if (!siguienteMensaje()) { entrarHora(); break; }   // todavía sin datos: sigue la hora
+      estado = E_TEXTO; parteActual = 0; mostrarParte();
+    } break;
+    case E_TEXTO:
+      if (parpadeoDesde) {                             // 1.6: parpadea (0,4 s prendido y 0,25 s apagado) y sigue
+        uint32_t t = millis() - parpadeoDesde;
+        if (t < partes[parteActual].parpadeoMs) { PANT.encender(t % 650 < 400); break; }   // 1.8: según el indicador
+        PANT.encender(true); parpadeoDesde = 0;
+        // 2.0: sale con un efecto, como lo demás. Antes se quedaba en la matriz y el texto siguiente lo
+        // empujaba: se veían pegados ("...0,6%AZUCAR", "13.904CACAO NY").
+        PANT.mostrar(partes[parteActual].t, EF_FIJO, SALIDAS[random(sizeof(SALIDAS) / sizeof(SALIDAS[0]))], 0, AJ.velocidad);
+        break;
+      }
+      if (PANT.termino()) {
+        if (++parteActual < nPartes) { mostrarParte(); break; }
+        // 1.4: ya no se para a bajar datos: la tarea de descargas trabaja mientras se muestra
+        if (++mensajesSinHora >= MENSAJES_ENTRE_HORAS || deNoche()) { entrarHora(); break; }
+        if (!siguienteMensaje()) { entrarHora(); break; }
+        parteActual = 0; mostrarParte();
+      }
+      break;
+    case E_AVISO:
+      if (rotuloDesde) {                               // 2.0.6: el rótulo parpadea y luego pasa el aviso
+        uint32_t t = millis() - rotuloDesde;
+        if (t < ROTULO_SEG * 1000UL) { PANT.encender(t % 650 < 400); break; }
+        PANT.encender(true); rotuloDesde = 0;
+        PANT.mostrar(avisoMostrado.t, EF_CORRER, EF_CORRER, 0, AJ.velocidad); break;
+      }
+      if (PANT.termino()) {
+        if (++avisoVeces < 3) pasarAviso();
+        else entrarHora();
+      }
+      break;
+  }
+}

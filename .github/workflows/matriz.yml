@@ -1,0 +1,45 @@
+# Compila la matriz de LED MAX7219 (ESP32-C3) y deja el binario en matriz/binarios,
+# de donde la placa se actualiza sola. Corre cuando cambia el código de la matriz.
+name: Matriz - compilar y publicar
+on:
+  push:
+    branches: [main]
+    paths: ['matriz/**', '!matriz/binarios/**', '.github/workflows/matriz.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: matriz, cancel-in-progress: false }
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Placa y librerías
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "MD_Parola@3.7.7" "MD_MAX72XX@3.5.1" "ArduinoJson@7.4.2"
+      - name: Compilar
+        run: |
+          set -e
+          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs,FlashSize=4M"
+          mkdir -p salida
+          arduino-cli compile --fqbn "$FQBN" --output-dir build/MatrizESP32 matriz/MatrizESP32
+          cp build/MatrizESP32/MatrizESP32.ino.bin salida/matriz_MAX7219_8x32.bin
+          V=$(grep '#define VERSION ' matriz/MatrizESP32/MatrizESP32.ino | cut -d'"' -f2)
+          echo "$V" > salida/version.txt
+          f=salida/matriz_MAX7219_8x32.bin
+          echo "MAX7219_8x32 $(stat -c %s $f) $(md5sum $f | cut -d' ' -f1)" > salida/manifiesto.txt
+          cat salida/version.txt salida/manifiesto.txt
+      - name: Publicar en matriz/binarios
+        run: |
+          cp salida/* matriz/binarios/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add matriz/binarios
+          git diff --cached --quiet || git commit -m "Matriz: binario de la versión $(cat salida/version.txt) [skip ci]"
+          git pull --rebase origin main
+          git push
