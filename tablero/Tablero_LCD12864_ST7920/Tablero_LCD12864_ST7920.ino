@@ -1811,10 +1811,26 @@ void dibujarInfo() {
     linea(y, "Espere...", COL.tenue, f);
     snprintf(l, sizeof(l), "Tablero " VERSION); linea(y, l, COL.tenue, f);
   } else {
-    snprintf(l, sizeof(l), "Red: %s", nombreRedPropia()); linea(y, l, COL.texto, f);
+    // 2.0.9: el nombre de la red propia siempre entero (si no cabe con «Red:», va solo; si
+    // tampoco, en dos líneas, partido en un guion si se puede)
+    fuente(F_TXT); String n = nombreRedPropia(), r1 = String("Red: ") + n, r2; int lim = W - 4;
+    if (ancho(r1.c_str()) > lim) {
+      r1 = n;
+      if (ancho(n.c_str()) > lim) {
+        int corte = 1;
+        for (int i = n.length() - 1; i > 0; i--) {
+          if (((uint8_t)n[i] & 0xC0) == 0x80) continue;                 // no partir una letra con tilde
+          if (ancho(n.substring(0, i).c_str()) <= lim) { corte = i;
+            for (int j = i; j > i / 2; j--) if (n[j - 1] == '-' || n[j - 1] == '_') { corte = j; break; }
+            break; }
+        }
+        r1 = n.substring(0, corte); r2 = n.substring(corte);
+      }
+    }
+    linea(y, r1.c_str(), COL.texto, f); if (r2.length()) linea(y, r2.c_str(), COL.texto, f);
     snprintf(l, sizeof(l), "Clave: %s", AP_CLAVE); linea(y, l, COL.texto, f);
     linea(y, "Abra 192.168.4.1", COL.verde, f);
-    linea(y, hayRed() ? "Revise su Wi-Fi" : "y escriba su Wi-Fi", COL.ambar, f);
+    if (!r2.length()) linea(y, hayRed() ? "Revise su Wi-Fi" : "y escriba su Wi-Fi", COL.ambar, f);
   }
 }
 
@@ -2589,6 +2605,13 @@ void loop() {
   if (!redLista && WiFi.status() == WL_CONNECTED) alConectar();
   vigilarRed();                                    // 1.4: valida Internet y rota entre las tres redes
   if (!modoAP && !redLista && millis() - tArranque > 45000UL) abrirRedPropia();
+  // 2.0.9 (pedido suyo: «no puedo ajustar si no puedo entrar»): si ya había conectado y pierde
+  // la red por más de 3 minutos, abre también su red propia (sigue buscando las suyas a la vez),
+  // para poder entrar a Ajustes por 192.168.4.1. Se cierra sola cuando vuelve a conectar.
+  { static uint32_t sinRedDesde = 0;
+    if (WiFi.status() == WL_CONNECTED) sinRedDesde = 0; else if (!sinRedDesde) sinRedDesde = millis() | 1;
+    if (!modoAP && redLista && sinRedDesde && millis() - sinRedDesde > 180000UL) {
+      Serial.println("[Wi-Fi] 3 min sin red: abro la red propia para entrar a Ajustes"); abrirRedPropia(); } }
   static uint32_t tWifi = 0;
   if (millis() - tWifi > 30000) {
     tWifi = millis();

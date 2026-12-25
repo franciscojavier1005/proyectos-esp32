@@ -460,13 +460,13 @@ void cargarAjustes() {
 // (un nombre con _ no es válido en la red y algunos celulares lo rechazan). Lo escrito no se toca.
 #if defined(PANTALLA_ST7920_128x64)
   #define NOMBRE_PLACA_DEF "tablero-lcd12864"
-  #define NOMBRE_AP_DEF    "Tablero-Config-LCD12864"
+  #define NOMBRE_AP_DEF    "Tablero-LCD"            // corto: cabe entero en la pantalla
 #elif defined(PANTALLA_SH1106_128x64)
   #define NOMBRE_PLACA_DEF "tablero-oled13"
-  #define NOMBRE_AP_DEF    "Tablero-Config-OLED13"
+  #define NOMBRE_AP_DEF    "Tablero-OLED13"
 #elif defined(PANTALLA_SSD1306_128x64)
   #define NOMBRE_PLACA_DEF "tablero-oled096"
-  #define NOMBRE_AP_DEF    "Tablero-Config-OLED096"
+  #define NOMBRE_AP_DEF    "Tablero-OLED096"
 #else
   #define NOMBRE_PLACA_DEF NOMBRE_RED_PLACA
   #define NOMBRE_AP_DEF    AP_NOMBRE
