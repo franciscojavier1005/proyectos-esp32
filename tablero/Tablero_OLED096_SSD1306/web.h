@@ -640,7 +640,7 @@ static void finActualizar() {
   if (otaNegado) { servidor.requestAuthentication(BASIC_AUTH, "Tablero"); otaNegado = false; return; }
   bool ok = !Update.hasError() && !motivoOta.length();
   String h = FPSTR(CSS);
-  h += ok ? F("<h1>Listo</h1><p>Programa nuevo cargado. Reiniciando…</p>")
+  h += ok ? String(F("<h1>Listo</h1><p>Programa nuevo cargado. Reiniciando…</p>"))
           : String(F("<h1>Falló</h1><p>No se cargó. El programa anterior sigue funcionando.</p>")) +
             "<p>Motivo: " + esc(motivoOta.length() ? motivoOta : String(Update.errorString())) + "</p>";   // 2.0.14: dice por qué
   servidor.send(200, "text/html", h);
