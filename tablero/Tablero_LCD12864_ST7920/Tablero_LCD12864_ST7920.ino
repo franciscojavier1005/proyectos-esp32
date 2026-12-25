@@ -910,7 +910,7 @@ void dibujarArranque() {
 #if ES_COLOR
   int hN = H * 28 / 100, bloque = altoLinea + hN + 16 + altoLinea * 2 + 6;
   int y = top + (H - top - bloque) / 2 + altoLinea - 2;
-  fuente(F_TXT); textoCentro(y, "Versión del sketch", COL.tenue);
+  fuente(F_TXT); textoCentro(y, "Versión", COL.tenue);
   {                                                // el número en 7 segmentos (grande en cualquier pantalla)
     int w = hN * 52 / 100, g = hN / 9 > 2 ? hN / 9 : 2, esp = g * 2, total = 0;
     for (const char* c = VERSION; *c; c++) total += (*c >= '0' && *c <= '9') ? w + esp : g * 2 + esp;
@@ -924,7 +924,7 @@ void dibujarArranque() {
   y += altoLinea + 8; fuente(F_TXT); textoCentro(y, VERSION_FECHA, COL.texto);
   y += altoLinea + 6; textoCentro(y, "Iniciando...", COL.tenue);
 #else
-  fuente(F_CHICA); textoCentro(top + 10, "Versión del sketch", COL.texto);
+  fuente(F_CHICA); textoCentro(top + 10, "Versión", COL.texto);
   // 2.0.1 (pedido suyo): el número un poco más chico, para que no se monte en las líneas de arriba y abajo
   fuente(F_ENORME); textoCentro(top + 36, VERSION, COL.texto);
   fuente(F_CHICA); textoCentro(H - 1, VERSION_FECHA, COL.texto);
