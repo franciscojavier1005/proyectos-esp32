@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.13 PARA: OLED de 1,3" (controlador SH1106)
+//  VERSIÓN 2.0.14 PARA: OLED de 1,3" (controlador SH1106)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.13"
+#define VERSION        "2.0.14"
 #define VERSION_FECHA  "25-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------

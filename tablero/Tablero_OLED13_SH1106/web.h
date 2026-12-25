@@ -635,12 +635,14 @@ static void paginaActualizar() {
          "<input type='file' name='bin' accept='.bin'><button>Subir y reiniciar</button></form><p><a href='/'>Volver</a></p>");
   servidor.send(200, "text/html", h);
 }
+static String motivoOta;                           // 2.0.14: por qué falló la subida por la página
 static void finActualizar() {
   if (otaNegado) { servidor.requestAuthentication(BASIC_AUTH, "Tablero"); otaNegado = false; return; }
-  bool ok = !Update.hasError();
+  bool ok = !Update.hasError() && !motivoOta.length();
   String h = FPSTR(CSS);
   h += ok ? F("<h1>Listo</h1><p>Programa nuevo cargado. Reiniciando…</p>")
-          : F("<h1>Falló</h1><p>No se cargó. El programa anterior sigue funcionando.</p>");
+          : String(F("<h1>Falló</h1><p>No se cargó. El programa anterior sigue funcionando.</p>")) +
+            "<p>Motivo: " + esc(motivoOta.length() ? motivoOta : String(Update.errorString())) + "</p>";   // 2.0.14: dice por qué
   servidor.send(200, "text/html", h);
   otaPorcentaje = -1;
   if (ok) { reiniciarPronto = true; reiniciarEn = millis() + 1500; }
@@ -651,17 +653,22 @@ static void subiendo() {
     otaNegado = !servidor.authenticate(WEB_USUARIO_DEF, AJ.webClave.c_str());   // sin clave no se escribe nada
     if (otaNegado) return;
     Serial.printf("[OTA web] %s\n", u.filename.c_str());
-    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+    motivoOta = "";
+    if (!u.filename.endsWith(".bin")) motivoOta = "el archivo no es un .bin";
+    else if (!esp_ota_get_next_update_partition(NULL)) motivoOta = "esta placa se cargó sin espacio para actualizar por Wi-Fi: cárguela una vez por cable con «Minimal SPIFFS (1.9MB APP with OTA)»";
+    else if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { motivoOta = String("no se pudo empezar: ") + Update.errorString(); Update.printError(Serial); }
     otaPorcentaje = 0;
   } else if (otaNegado) {
     return;
   } else if (u.status == UPLOAD_FILE_WRITE) {
-    if (Update.write(u.buf, u.currentSize) != u.currentSize) Update.printError(Serial);
+    if (motivoOta.length()) return;
+    if (Update.write(u.buf, u.currentSize) != u.currentSize) { if (!motivoOta.length()) motivoOta = String("falló al escribir: ") + Update.errorString(); Update.printError(Serial); }
     otaPorcentaje = (int)(u.totalSize / 10240) % 100;     // avance aproximado (tamaño final desconocido)
   } else if (u.status == UPLOAD_FILE_END) {
-    if (Update.end(true)) Serial.printf("[OTA web] %u bytes\n", u.totalSize); else Update.printError(Serial);
+    if (motivoOta.length()) { Update.abort(); return; }
+    if (Update.end(true)) Serial.printf("[OTA web] %u bytes\n", u.totalSize); else { motivoOta = String("el archivo llegó incompleto o dañado: ") + Update.errorString(); Update.printError(Serial); }
   } else if (u.status == UPLOAD_FILE_ABORTED) {
-    Update.abort();
+    motivoOta = "la subida se cortó (¿se perdió la conexión con la red de la placa?)"; Update.abort();
   }
 }
 
