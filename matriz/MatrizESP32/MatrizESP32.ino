@@ -123,6 +123,10 @@
 //  2.0.10 (23-dic-2026): hora local en las ciudades del mundo y, en cada moneda, la hora de la ciudad más
 //  importante de su huso (euro: Fráncfort; libra: Londres; yen: Tokio...). Calculada en la placa (logica.h).
 //  2.0.11 (23-dic-2026): noticia de NASA Ciencia en español (canal oficial ciencia.nasa.gov), de los últimos 7 días.
+//  2.0.19 (25-dic-2026): la memoria de ajustes (NVS, 20 KB) ya no guarda datos grandes que la podían llenar
+//  (en el tablero eso hizo que los nombres y las redes no quedaran guardados): la copia de datos (3 KB que se
+//  reescribían cada 10 minutos), la lista de temas (hasta 8 KB) y los titulares ya avisados pasan a la memoria de
+//  archivos (LittleFS). Al arrancar se borra lo viejo de la NVS. Si un guardado de Ajustes falla, la página lo dice.
 //  2.0.18 (24-dic-2026): los avisos (sismo, tsunami, dólar, goles, F1, última hora, fichajes...) cortan al momento
 //  lo que esté pasando, sin esperar a que termine el texto ni a la hora. Uno menos importante no corta a otro
 //  (tsunami > sismo > urgentes > los demás); el cortado vuelve a la cola. De noche, igual que antes, solo urgentes.
@@ -178,7 +182,7 @@ bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.18"
+#define VERSION "2.0.19"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -244,6 +248,16 @@ bool redesDeConfig(const char* const s[4], const char* const c[4]) {
   p.end();
   return cambio;
 }
+// 2.0.19: la lista de temas en la memoria de archivos (antes un bloque de hasta 8 KB en la NVS)
+extern bool fsListo;
+String vistoLeer(const char* k); void vistoGuardar(const char* k, const String& v);
+bool guardarTemasArchivo(const String& t) {
+  if (!fsListo) return false;
+  File f = LittleFS.open("/temas.tmp", "w"); if (!f) return false;
+  size_t n = f.write((const uint8_t*)t.c_str(), t.length()); f.close();
+  if (n != t.length()) { LittleFS.remove("/temas.tmp"); return false; }
+  LittleFS.remove("/temas.txt"); return LittleFS.rename("/temas.tmp", "/temas.txt");
+}
 void cargarAjustes() {
   Preferences p; p.begin("matriz", true);
   const char* s[4] = {WIFI_SSID1, WIFI_SSID2, WIFI_SSID3, WIFI_SSID4};
@@ -278,8 +292,14 @@ void cargarAjustes() {
   AJ.nocheMin  = constrain(p.getInt("nochem", 2), 1, 30);
   AJ.cacaoColSeg = constrain(p.getInt("cacseg", 10), 3, 30); // 1.9.3: 10 s (él lo pidió), más que los 5 s de Nueva York    // 1.9.2: cada cuántos minutos los datos de noche
   AJ.alternar  = p.getBool("halt", ALTERNAR_DEF);          // 1.3: la hora alterna 12 y 24 horas
-  { size_t L = p.getBytesLength("temasb");             // 1.6: como bloque (un texto de la NVS no pasa de 4000 bytes)
-    if (L > 0 && L < 8000) { char* b = (char*)malloc(L + 1); if (b) { p.getBytes("temasb", b, L); b[L] = 0; AJ.temasTxt = b; free(b); } }
+  bool temasViejos = false;                          // 2.0.19: ¿quedó la lista en la NVS? se pasa a archivo
+  if (fsListo && LittleFS.exists("/temas.txt")) {    // 2.0.19: la lista de temas, en la memoria de archivos
+    File f = LittleFS.open("/temas.txt", "r"); std::string t; uint8_t b[256]; size_t n;
+    if (f) { while ((n = f.read(b, sizeof(b))) > 0) t.append((const char*)b, n); f.close(); }
+    AJ.temasTxt = t.length() ? String(t.c_str()) : String(TEMAS_DEF);
+    temasViejos = p.getBytesLength("temasb") > 0 || p.getString("temas", "").length() > 0;
+  } else { size_t L = p.getBytesLength("temasb");             // 1.6: como bloque (un texto de la NVS no pasa de 4000 bytes)
+    if (L > 0 && L < 8000) { char* b = (char*)malloc(L + 1); if (b) { p.getBytes("temasb", b, L); b[L] = 0; AJ.temasTxt = b; free(b); } temasViejos = true; }
     else AJ.temasTxt = p.getString("temas", TEMAS_DEF); }
   // 1.6: la página de Ajustes guarda los temas cada vez; los guardados antes de esta versión son los
   // de fábrica viejos, así que se cambian una vez por los nuevos (Intel, Raspberry Pi, Apple, Microchip, ESP32)
@@ -316,6 +336,13 @@ void cargarAjustes() {
   if (!AJ.saludo.length()) AJ.saludo = SALUDO_DEF; if (!AJ.cocina.length()) AJ.cocina = COCINA_DEF; if (!AJ.perro.length()) AJ.perro = PERRO_DEF;
   AJ.zumbActivo = p.getBool("zactivo", ZUMBADOR_ACTIVO_DEF); zumbadorActivo = AJ.zumbActivo;   // 2.0.15
   p.end();
+  // 2.0.19: lo grande sale de la NVS: la lista de temas pasa a /temas.txt y se borran las listas de avisados viejas
+  if (temasViejos && fsListo && (LittleFS.exists("/temas.txt") || guardarTemasArchivo(AJ.temasTxt))) {
+    Preferences q; q.begin("matriz", false); q.remove("temasb"); q.remove("temas"); q.end();
+  }
+  if (fsListo) { Preferences q; q.begin("mvisto", false);
+    for (const char* k : {"bganar", "bultr", "bamer"}) if (q.isKey(k)) { String v = q.getString(k, ""); q.remove(k); if (v.length()) vistoGuardar(k, v); }
+    q.end(); }
   // 1.3: temas de noticias, "nombre|búsqueda" por línea
   nTemas = 0; { int a = 0; String t = AJ.temasTxt;
     while (a < (int)t.length() && nTemas < MAX_TEMAS) {
@@ -1015,8 +1042,28 @@ void nuevoAviso(const char* t, bool urgente = false, Sonido son = SON_NADA, cons
   Serial.printf("[Aviso] %s\n", t);
 }
 Preferences visto;      // lo ya avisado (para no repetir al reiniciar)
-String vistoLeer(const char* k) { visto.begin("mvisto", true); String s = visto.getString(k, ""); visto.end(); return s; }
-void vistoGuardar(const char* k, const String& v) { visto.begin("mvisto", false); visto.putString(k, v); visto.end(); }
+// 2.0.19: las listas de titulares ya avisados (claves que terminan en "r", hasta 1,5 KB cada una) van en
+// archivos de LittleFS; en la NVS quedan solo las huellas cortas.
+extern bool fsListo;
+static bool esLista(const char* k) { size_t n = strlen(k); return n && k[n - 1] == 'r'; }
+String vistoLeer(const char* k) {
+  if (esLista(k) && fsListo) {
+    char ruta[24]; snprintf(ruta, sizeof(ruta), "/v_%s.txt", k);
+    if (!LittleFS.exists(ruta)) return String();
+    File f = LittleFS.open(ruta, "r"); if (!f) return String();
+    std::string t; uint8_t b[128]; size_t n; while ((n = f.read(b, sizeof(b))) > 0) t.append((const char*)b, n); f.close();
+    return String(t.c_str());
+  }
+  visto.begin("mvisto", true); String s = visto.getString(k, ""); visto.end(); return s;
+}
+void vistoGuardar(const char* k, const String& v) {
+  if (esLista(k) && fsListo) {
+    char ruta[24], tmp[24]; snprintf(ruta, sizeof(ruta), "/v_%s.txt", k); snprintf(tmp, sizeof(tmp), "/v_%s.tmp", k);
+    File f = LittleFS.open(tmp, "w"); if (!f) return; f.write((const uint8_t*)v.c_str(), v.length()); f.close();
+    LittleFS.remove(ruta); LittleFS.rename(tmp, ruta); return;
+  }
+  visto.begin("mvisto", false); visto.putString(k, v); visto.end();
+}
 
 // 1.3: avisos de lluvia, tormenta y puja, como el tablero (una vez por evento)
 void revisarClimaAviso() {
@@ -1449,11 +1496,21 @@ uint32_t firmaCopia() {
 }
 uint32_t firmaTemas() { uint32_t h = 2166136261u; for (int i = 0; i < nTemas; i++) for (const char* c = temas[i].nombre; *c; c++) { h ^= (uint8_t)*c; h *= 16777619u; } return h ^ nTemas; }
 long long copiaGuardada = 0;     // hora de la copia que se cargó al encender (0 = ninguna)
+// 2.0.19: la copia va en /copia.bin (LittleFS). Si todavía está en la NVS (versiones anteriores), se lee
+// de allí una vez y se borra de la NVS para dejarle espacio a los ajustes.
+static bool leerCopiaArchivo(void* c, size_t n) {
+  if (!fsListo || !LittleFS.exists("/copia.bin")) return false;
+  File f = LittleFS.open("/copia.bin", "r"); if (!f) return false;
+  bool ok = f.read((uint8_t*)c, n) == n; f.close(); return ok;
+}
 void cargarCopia() {
-  Preferences p; if (!p.begin("copia", true)) return;
   static CopiaMatriz c;
-  bool ok = p.getBytesLength("datos") == sizeof(c) && p.getBytes("datos", &c, sizeof(c)) == sizeof(c)
-            && c.version == COPIA_VERSION && c.firma == firmaCopia();
+  bool ok = leerCopiaArchivo(&c, sizeof(c));
+  { Preferences p; if (p.begin("copia", false)) {                 // lo viejo de la NVS
+      if (!ok && p.getBytesLength("datos") == sizeof(c)) ok = p.getBytes("datos", &c, sizeof(c)) == sizeof(c);
+      if (p.getBytesLength("datos") || p.getBytesLength("titul")) { p.clear(); Serial.println("[Copia] se borró la copia vieja de la NVS"); }
+      p.end(); } }
+  ok = ok && c.version == COPIA_VERSION && c.firma == firmaCopia();
   if (ok) {
     for (int t = 0; t < D_COT0 + MAX_COTIZ + MAX_DIV && t < D_TOTAL; t++) { okEpoch[t] = c.okEpoch[t]; deCopia[t] = c.okEpoch[t] > 0; }
     trm = c.trm; trmVar = c.trmVar; dolarMerc = c.dolarMerc; dolarAnt = c.dolarAnt; dolarVar = c.dolarVar; dolarT = c.dolarT;
@@ -1482,7 +1539,6 @@ void cargarCopia() {
     copiaGuardada = mas;
     Serial.println("[Copia] datos anteriores cargados");
   }
-  p.end();
   cargarTitulares();                                 // 1.6: los titulares, de la memoria de archivos
 }
 
@@ -1512,12 +1568,11 @@ void guardarCopia(bool conTitulares) {
   c.lluviaHoyMm = lluviaHoyMm;
   for (int i = 0; i < N_MAR && i < 7; i++) { const PuntoMar& m = puntosMar[i]; c.mar[i] = {m.ola, m.fondo, m.periodo, m.olaMax, m.fondoMax}; }
   }
-  Preferences p; if (!p.begin("copia", false)) return;
-  p.putBytes("datos", &c, sizeof(c));
-  if (conTitulares) {
-    p.remove("titul"); p.remove("tfirma"); p.remove("tepoch");   // 1.6: los titulares ya no van en la NVS
-  }
-  p.end();
+  if (!fsListo) return;                              // 2.0.19: en la memoria de archivos, no en la NVS
+  { File f = LittleFS.open("/copia.tmp", "w"); if (!f) return;
+    size_t n = f.write((const uint8_t*)&c, sizeof(c)); f.close();
+    if (n != sizeof(c)) { LittleFS.remove("/copia.tmp"); return; }
+    LittleFS.remove("/copia.bin"); LittleFS.rename("/copia.tmp", "/copia.bin"); }
   if (conTitulares) guardarTitulares();
   Serial.printf("[Copia] guardada (%u bytes%s)\n", (unsigned)sizeof(c), conTitulares ? " + titulares" : "");
 }
@@ -2433,7 +2488,8 @@ void paginaInicio() {
   h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
   h += String("<label><input type='checkbox' name='autoact' style='width:auto'") + (AJ.autoAct ? " checked" : "") +
        "> Revisar sola si hay versión nueva (3 minutos después de conectarse y luego cada 6 horas)</label>";
-  h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + "</small></p>";
+  { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
+    h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ".</small></p>"; }
   h += String("<label><input type='checkbox' name='zactivo' style='width:auto'") + (AJ.zumbActivo ? " checked" : "") +
        "> Zumbador activo (pita solo, un solo tono). Sin marcar: pasivo o piezo, el de las melodías</label>";   // 2.0.15
   // 2.0.16: nombres de la casa (quedan en la placa; el programa publicado en GitHub no los lleva)
@@ -2504,9 +2560,21 @@ void guardar() {
   p.putBool("zactivo", servidor.hasArg("zactivo"));   // 2.0.15
   p.putString("inflm", servidor.arg("inflm")); p.putString("desemm", servidor.arg("desemm"));
   p.putString("usuram", servidor.arg("usuram")); p.putString("cacrefm", servidor.arg("cacrefm"));
-  if (servidor.hasArg("temas")) { String t = servidor.arg("temas"); p.putBytes("temasb", t.c_str(), t.length()); p.remove("temas"); p.putInt("temasv", 21); }   // 2.0: 20 = ya trae los temas del cacao; 2.0.8: 21 = Spotify y streaming aparte
+  bool temasOk = true;                             // 2.0.19: la lista de temas va a /temas.txt, no a la NVS
+  if (servidor.hasArg("temas")) { String t = servidor.arg("temas"); temasOk = guardarTemasArchivo(t); if (temasOk) { p.remove("temasb"); p.remove("temas"); } p.putInt("temasv", 21); }   // 2.0: 20 = ya trae los temas del cacao; 2.0.8: 21 = Spotify y streaming aparte
   p.putString("equipos", servidor.arg("eq")); p.putInt("eqv", 216); p.putString("bluz", servidor.arg("bl")); p.putString("bagua", servidor.arg("ba"));
   p.end();
+  // 2.0.19: se comprueba que lo importante quedó guardado (redes y nombres); si la memoria falló, se avisa y no reinicia
+  bool ok = temasOk;
+  { Preferences q; q.begin("matriz", true);
+    for (int i = 0; i < 4; i++) { char n1[8], k1[8]; snprintf(n1, 8, "s%d", i); snprintf(k1, 8, "ssid%d", i); String v = servidor.arg(n1); v.trim(); if (q.getString(k1, "\x01") != v) ok = false; }
+    for (const char* k : {"nsalu", "nnino", "ncoci", "nperr"}) { String v = servidor.arg(k); v.trim(); if (q.getString(k, "\x01") != v) ok = false; }
+    q.end(); }
+  if (!ok) {
+    servidor.send(500, "text/html; charset=utf-8", "<meta charset='utf-8'><p><b>No se pudo guardar todo.</b> La memoria de ajustes de la placa no aceptó los cambios. "
+                  "Vuelva atrás y guarde otra vez; si sigue igual, apague y prenda la matriz y repita.</p><p><a href='/'>Volver a Ajustes</a></p>");
+    Serial.println("[Ajustes] el guardado falló"); return;
+  }
   servidor.send(200, "text/html; charset=utf-8", "<meta charset='utf-8'><p>Guardado. La matriz se reinicia.</p>");
   delay(800); ESP.restart();
 }
@@ -2583,9 +2651,9 @@ void alConectar() {
 
 void setup() {
   Serial.begin(115200);
+  fsListo = LittleFS.begin(true);                  // 1.6: memoria de archivos (2.0.19: antes de los ajustes: los temas están ahí)
   cargarAjustes();
   revisarIntento();                                // 2.0.17: ¿falló una versión que se intentó instalar?
-  fsListo = LittleFS.begin(true);                  // 1.6: memoria de archivos para los titulares
   cargarCopia();                                   // 1.4: lo último guardado, con la hora del dato
   PANT.iniciar(); PANT.brillo(AJ.brillo);
   randomSeed(esp_random());
