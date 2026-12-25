@@ -42,6 +42,51 @@ static const char FORM_BORRAR_MEMORIA[] PROGMEM =
   "Después abre su red propia: entre otra vez a 192.168.4.1/ajustes y escriba la red de su celular. El programa no se borra.</p>"
   "<label><input type='checkbox' name='seguro' value='1'> Sí, borrar todos los ajustes de esta placa</label><br>"
   "<button>Borrar la memoria y reiniciar</button></form>";
+// 2.0.12 (pedido suyo: no volver a escribir lo mismo en cada placa): un archivo de texto
+// «ajustes_placas.txt» con líneas nombre=valor, el mismo para los tableros y la matriz. Se sube
+// desde Ajustes (botón «Cargar ajustes desde archivo») o lo manda el programa de la Mac. Las
+// líneas vacías, las que empiezan con # y los valores vacíos no cambian nada.
+struct ClaveArchivo { const char* nombre; const char* clave; };
+static const ClaveArchivo CLAVES_ARCHIVO[] = {
+  {"red1", "ssid"}, {"clave1", "wclave"}, {"red2", "ssid2"}, {"clave2", "wclave2"},
+  {"red3", "ssid3"}, {"clave3", "wclave3"}, {"red4", "ssid4"}, {"clave4", "wclave4"},
+  {"apellido", "casfam"}, {"hijo", "casnin"}, {"mama", "casadu"}, {"mascota", "casmas"}, {"recordatorio", "recnoc"},
+  {"nombre_placa", "hostred"}, {"red_propia", "apnom"}};
+// Devuelve cuántos datos guardó; anota los que no (fallosClaves) y los nombres que no conoce.
+int cargarAjustesTexto(const String& txt, String& desconocidos) {
+  int n = 0; int i = 0;
+  while (i < (int)txt.length()) {
+    int f = txt.indexOf('\n', i); if (f < 0) f = txt.length();
+    String l = txt.substring(i, f); i = f + 1;
+    l.replace("\r", ""); l.trim();
+    if (!l.length() || l[0] == '#') continue;
+    int e = l.indexOf('='); if (e <= 0) continue;
+    String k = l.substring(0, e), v = l.substring(e + 1); k.trim(); k.toLowerCase(); v.trim();
+    if (!v.length()) continue;                        // vacío: no cambia
+    bool conocida = false;
+    for (const ClaveArchivo& c : CLAVES_ARCHIVO) if (k == c.nombre) {
+      conocida = true; int antes = fallosGuardado; guardarTexto(c.clave, v); if (fallosGuardado == antes) n++;
+    }
+    if (!conocida && !k.startsWith("matriz_")) { if (desconocidos.length()) desconocidos += ", "; desconocidos += k; }
+  }
+  return n;
+}
+// 2.0.12: cuántos datos hay en cada sección de la memoria de ajustes (para ver qué la llena)
+String usoPorSeccion() {
+  struct S { char ns[16]; int n; } s[8]; int ns = 0;
+  nvs_iterator_t it = nullptr;
+  esp_err_t r = nvs_entry_find("nvs", nullptr, NVS_TYPE_ANY, &it);
+  while (r == ESP_OK && it) {
+    nvs_entry_info_t inf; nvs_entry_info(it, &inf);
+    int k = 0; while (k < ns && strcmp(s[k].ns, inf.namespace_name)) k++;
+    if (k == ns && ns < 8) { snprintf(s[ns].ns, sizeof s[ns].ns, "%s", inf.namespace_name); s[ns].n = 0; ns++; }
+    if (k < ns) s[k].n++;
+    r = nvs_entry_next(&it);
+  }
+  if (it) nvs_release_iterator(it);
+  String t; for (int k = 0; k < ns; k++) { if (t.length()) t += ", "; t += String(s[k].ns) + ": " + s[k].n; }
+  return t.length() ? "Datos por sección: " + t : String();
+}
 // 2.0.8: uso de la memoria de ajustes (NVS), para verlo en Ajustes
 String usoMemoriaAjustes() {
   nvs_stats_t st; if (nvs_get_stats(NULL, &st) != ESP_OK || !st.total_entries) return "Memoria de ajustes: sin dato";
@@ -323,6 +368,10 @@ static void paginaAjustes() {
   String h = FPSTR(CSS);
   h += F("<h1>Ajustes</h1>");
   h += "<p><small>" + usoMemoriaAjustes() + " · <a href='#memoria'>borrar la memoria</a></small></p>";   // 2.0.8
+  { String u = usoPorSeccion(); if (u.length()) h += "<p><small>" + esc(u) + "</small></p>"; }   // 2.0.12
+  h += F("<h2>Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la placa se reinicia.</p>"
+         "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt,text/plain' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>"
+         "<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
   h += F("<form method='post' action='/guardar'>");
   h += F("<h2>Wi-Fi</h2>");
   h += campo("ssid", "Nombre de la red (SSID)", AJ.wifiSsid, "text", estadoRedGuardada(0).c_str());
@@ -640,6 +689,29 @@ void webIniciar() {
   // 1.4: imagen de la pantalla para el espejo (6 bytes de cabecera, la imagen y 1 byte de "apagada")
   servidor.on("/graficas.js", HTTP_GET, [] {     // 2.0.5: las gráficas de la página (curvas suaves)
     servidor.sendHeader("Cache-Control", "max-age=86400"); servidor.send_P(200, "application/javascript", GRAFICAS_JS); });
+  servidor.on("/cargar-ajustes", HTTP_POST, [] {   // 2.0.12: el archivo ajustes_placas.txt
+    if (!pedirClave()) return;
+    String txt = servidor.arg("archivo"), desc;
+    fallosGuardado = 0; fallosClaves = "";
+    int n = cargarAjustesTexto(txt, desc); int liberadas = 0;
+    if (fallosGuardado) { liberadas = liberarHistoriales(); fallosGuardado = 0; fallosClaves = ""; desc = ""; n = cargarAjustesTexto(txt, desc); }
+    bool json = servidor.hasArg("json");
+    String redes; for (int i = 0; i < 4; i++) { String nm; bool c = false; if (redGuardadaEnPlaca(i, &nm, &c)) { if (redes.length()) redes += json ? "," : ""; redes += json ? ("\"" + textoJson(nm) + "\"") : ("<li>" + esc(nm) + (c ? " (con clave)" : " (sin clave)") + "</li>"); } }
+    bool reiniciar = servidor.hasArg("reiniciar") && !fallosGuardado && n > 0;
+    if (json) {
+      servidor.send(200, "application/json", "{\"version\":\"" VERSION "\",\"guardados\":" + String(n) + ",\"fallos\":" + String(fallosGuardado) +
+        ",\"no_guardados\":\"" + textoJson(fallosClaves) + "\",\"desconocidos\":\"" + textoJson(desc) + "\",\"redes\":[" + redes + "],\"reinicia\":" + (reiniciar ? "true" : "false") + "}");
+    } else {
+      String h = FPSTR(CSS);
+      if (fallosGuardado) h += "<h1>No se guardó todo</h1><p>No se guardaron: " + esc(fallosClaves) + ". " + usoMemoriaAjustes() + ".</p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
+      else if (!n) h += F("<h1>No había nada que guardar</h1><p>El archivo no trae datos (¿quedaron vacíos?). <a href='/ajustes'>Volver</a></p>");
+      else h += "<h1>Ajustes cargados</h1><p>Se guardaron " + String(n) + " datos" + (liberadas ? " (se borraron historiales para hacer espacio)" : "") + ". La placa se reinicia en 2 segundos.</p>";
+      if (redes.length()) h += "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + redes + "</ul>";
+      if (desc.length()) h += "<p><small>Nombres que esta placa no usa: " + esc(desc) + ".</small></p>";
+      servidor.send(200, "text/html", h);
+    }
+    if (reiniciar) { reiniciarPronto = true; reiniciarEn = millis() + 2000; }
+  });
   servidor.on("/borrar-memoria", HTTP_POST, [] {   // 2.0.11
     if (!pedirClave()) return;
     if (!servidor.hasArg("seguro")) { servidor.send(200, "text/html", String(FPSTR(CSS)) + "<h1>No se borró nada</h1><p>Falta marcar la casilla. <a href='/ajustes'>Volver</a></p>"); return; }
