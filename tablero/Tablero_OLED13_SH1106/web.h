@@ -428,6 +428,7 @@ static void paginaAjustes() {
 
 static void guardar() {
   if (!pedirClave()) return;
+  fallosGuardado = 0;                               // 2.0.7: se cuentan las escrituras que fallen
   auto a = [](const char* n) { return servidor.hasArg(n) ? servidor.arg(n) : String(); };
   String ssid = a("ssid"); ssid.trim();
   guardarTexto("ssid", ssid);
@@ -506,6 +507,13 @@ static void guardar() {
   String eq = a("f1eq"); eq.trim(); guardarTexto("f1eq", eq);
   guardarEntero("luz", a("luz").toInt()); guardarEntero("brillo", a("brillo").toInt()); guardarEntero("lluvia", a("lluvia").toInt());
   String h = FPSTR(CSS);
+  if (fallosGuardado) {                             // 2.0.7: no reinicia como si todo hubiera quedado
+    h += "<h1>No se guardó todo</h1><p>La memoria de ajustes de la placa no aceptó " + String(fallosGuardado) +
+         " dato(s). El tablero NO se reinicia. Vuelva a <a href='/ajustes'>Ajustes</a> e intente otra vez; "
+         "si sigue pasando, cargue el programa una vez por cable con «Erase All Flash Before Sketch Upload: Enabled» "
+         "y escriba de nuevo las redes y los nombres.</p>";
+    servidor.send(200, "text/html", h); return;
+  }
   h += F("<h1>Guardado</h1><p>El tablero se reinicia en 2 segundos. Si cambió la red Wi-Fi, búsquelo con la nueva IP que muestra la pantalla.</p>");
   if (a("webclave").length() && a("webclave").length() < 8) h += F("<p>La clave nueva tenía menos de 8 caracteres y NO se cambió.</p>");
   servidor.send(200, "text/html", h);

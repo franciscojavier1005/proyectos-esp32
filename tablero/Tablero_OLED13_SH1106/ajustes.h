@@ -262,7 +262,9 @@ static inline uint32_t huellaRedesConfig() {
 }
 static inline bool hayRedEnConfig() { return WIFI_SSID_DEF[0] || WIFI_SSID2_DEF[0] || WIFI_SSID3_DEF[0] || WIFI_SSID4_DEF[0]; }
 bool redesDeConfig = false;                         // true si en este arranque se tomaron las redes de config.h
+void liberarCopiaVieja();                           // cache.h (2.0.7)
 void migrarAjustes() {
+  liberarCopiaVieja();                              // 2.0.7: primero libera la memoria de ajustes
   Preferences p; p.begin("tablero", false);
   int v = p.getInt("ajver", 0);
   if (v < 14) {
@@ -436,13 +438,20 @@ void cargarAjustes() {
   interpretarAjustes();
 }
 
-void guardarTexto(const char* clave, const String& v) { Preferences p; p.begin("tablero", false); p.putString(clave, v); p.end(); }
-void guardarEntero(const char* clave, int v) { Preferences p; p.begin("tablero", false); p.putInt(clave, v); p.end(); }
-void guardarReal(const char* clave, float v) { Preferences p; p.begin("tablero", false); p.putFloat(clave, v); p.end(); }
+// 2.0.7: cada escritura se verifica; si la memoria no la acepta, la página de Ajustes lo dice
+// en lugar de reiniciar como si todo hubiera quedado guardado.
+int fallosGuardado = 0;
+void guardarTexto(const char* clave, const String& v) {
+  Preferences p; p.begin("tablero", false);
+  if (p.putString(clave, v) != v.length() || (v.length() && p.getString(clave, "") != v)) { fallosGuardado++; Serial.printf("[Ajustes] NO se guardó %s\n", clave); }
+  p.end();
+}
+void guardarEntero(const char* clave, int v) { Preferences p; p.begin("tablero", false); if (!p.putInt(clave, v)) fallosGuardado++; p.end(); }
+void guardarReal(const char* clave, float v) { Preferences p; p.begin("tablero", false); if (!p.putFloat(clave, v)) fallosGuardado++; p.end(); }
 // 1.4 (20-dic): modo prueba. Mientras dura (24 h desde que se activa, aunque la placa se
 // reinicie) no hay silencio de noche ni horario de mercados: todo suena, alumbra y se pide.
 // Se apaga solo al cumplirse el plazo.
-void guardarUInt(const char* clave, uint32_t v) { Preferences p; p.begin("tablero", false); p.putUInt(clave, v); p.end(); }
+void guardarUInt(const char* clave, uint32_t v) { Preferences p; p.begin("tablero", false); if (!p.putUInt(clave, v)) fallosGuardado++; p.end(); }
 bool modoPrueba() {
   if (AJ.pruebaHasta == 0) return false;
   time_t a = time(nullptr);
@@ -451,4 +460,4 @@ bool modoPrueba() {
   if ((uint32_t)a >= AJ.pruebaHasta) { AJ.pruebaHasta = 0; guardarUInt("prhasta", 0); Serial.println("[Prueba] terminó el modo prueba de 24 h"); return false; }
   return true;
 }
-void guardarBool(const char* clave, bool v) { Preferences p; p.begin("tablero", false); p.putBool(clave, v); p.end(); }
+void guardarBool(const char* clave, bool v) { Preferences p; p.begin("tablero", false); if (!p.putBool(clave, v)) fallosGuardado++; p.end(); }

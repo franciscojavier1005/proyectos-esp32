@@ -5,8 +5,15 @@
 //  y se renuevan las cifras por detrás. Se guarda cada 30 minutos, y los
 //  titulares cada 2 horas, para no gastar la memoria flash.
 // =====================================================================
+//  2.0.7 (25-dic, falla que él vio): la copia ya NO va en la memoria de ajustes (NVS).
+//  Solo los titulares ocupaban 8,5 KB de los ~16 KB útiles de esa memoria y, en las
+//  placas donde se llenó, lo que se escribía en Ajustes (nombres, redes) no quedaba
+//  guardado. Ahora la copia va en archivos en la partición de archivos (LittleFS,
+//  128 KB, la que deja el esquema «Minimal SPIFFS»), y la NVS queda para los ajustes.
+// =====================================================================
 #pragma once
 #include <Preferences.h>
+#include <LittleFS.h>
 #include "datos.h"
 
 #define CACHE_VERSION 16   // 1.9: 20 ciudades y estado del mar
@@ -32,11 +39,34 @@ static uint32_t firmaAjustes() {
   return h;
 }
 
-void cargarCopia() {
+struct CopiaTitulares { uint32_t firma; CopiaTitular t[MAX_TEMAS]; };
+static bool archivosListos() {                     // monta LittleFS una vez (la primera vez lo formatea)
+  static int8_t e = -1;
+  if (e < 0) { e = LittleFS.begin(true) ? 1 : 0; if (!e) Serial.println("[Copia] sin partición de archivos: no se guarda copia"); }
+  return e == 1;
+}
+static bool leerArchivo(const char* ruta, void* d, size_t n) {
+  if (!archivosListos() || !LittleFS.exists(ruta)) return false;
+  File f = LittleFS.open(ruta, "r"); if (!f) return false;
+  bool ok = f.size() == n && f.read((uint8_t*)d, n) == n; f.close(); return ok;
+}
+static bool escribirArchivo(const char* ruta, const void* d, size_t n) {
+  if (!archivosListos()) return false;
+  File f = LittleFS.open(ruta, "w"); if (!f) return false;
+  bool ok = f.write((const uint8_t*)d, n) == n; f.close(); return ok;
+}
+// La copia vieja en la NVS (de la 1.4 a la 2.0.6) se borra al arrancar: libera el espacio de los ajustes.
+void liberarCopiaVieja() {
   Preferences p; if (!p.begin("cache", true)) return;
+  bool hay = p.isKey("datos") || p.isKey("titul") || p.isKey("tfirma"); p.end();
+  if (!hay || !p.begin("cache", false)) return;
+  p.remove("datos"); p.remove("titul"); p.remove("tfirma"); p.end();
+  Serial.println("[Copia] se borró la copia vieja de la memoria de ajustes");
+}
+
+void cargarCopia() {
   static CopiaDatos c;                     // estática: no gasta pila
-  if (p.getBytesLength("datos") == sizeof(c) && p.getBytes("datos", &c, sizeof(c)) == sizeof(c)
-      && c.version == CACHE_VERSION && c.firma == firmaAjustes()) {
+  if (leerArchivo("/copia.bin", &c, sizeof(c)) && c.version == CACHE_VERSION && c.firma == firmaAjustes()) {
     clima = c.clima; fClima = c.fClima; fClima.ok = false;
     for (int i = 0; i < MAX_CIUDADES; i++) ciudadDato[i] = c.ciudades[i];
     fCiudades = c.fCiudades; fCiudades.ok = false;
@@ -50,15 +80,13 @@ void cargarCopia() {
     memcpy(mareas, c.mareas, sizeof(mareas)); nMareas = c.nMareas; fMarea = c.fMarea; fMarea.ok = false;
     Serial.println("[Copia] datos anteriores cargados");
   }
-  static CopiaTitular t[MAX_TEMAS];
-  if (p.getBytesLength("titul") == sizeof(t) && p.getBytes("titul", t, sizeof(t)) == sizeof(t)
-      && p.getUInt("tfirma", 0) == (uint32_t)AJ.nTemas) {
+  static CopiaTitulares ct; CopiaTitular* t = ct.t;
+  if (leerArchivo("/titulares.bin", &ct, sizeof(ct)) && ct.firma == (uint32_t)AJ.nTemas) {
     for (int i = 0; i < AJ.nTemas; i++) if (t[i].texto[0]) {
       memcpy(titulares[i][0].texto, t[i].texto, sizeof(t[i].texto)); memcpy(titulares[i][0].fuente, t[i].fuente, sizeof(t[i].fuente));
       nTitulares[i] = 1;
     }
   }
-  p.end();
 }
 
 void guardarCopia(bool conTitulares) {
@@ -75,16 +103,14 @@ void guardarCopia(bool conTitulares) {
   for (int i = 0; i < N_MATERIAS; i++) c.materia[i] = materia[i];
   for (int i = 0; i < MAX_ACCIONES; i++) c.accion[i] = accion[i];
   memcpy(c.mareas, mareas, sizeof(mareas)); c.nMareas = nMareas; c.fMarea = fMarea;
-  Preferences p; if (!p.begin("cache", false)) return;
-  p.putBytes("datos", &c, sizeof(c));
+  if (!escribirArchivo("/copia.bin", &c, sizeof(c))) return;
   if (conTitulares) {
-    static CopiaTitular t[MAX_TEMAS]; memset(t, 0, sizeof(t));
+    static CopiaTitulares ct; memset((void*)&ct, 0, sizeof(ct)); CopiaTitular* t = ct.t; ct.firma = (uint32_t)AJ.nTemas;
     for (int i = 0; i < AJ.nTemas; i++) if (nTitulares[i] > 0) {
       memcpy(t[i].texto, titulares[i][0].texto, sizeof(t[i].texto)); memcpy(t[i].fuente, titulares[i][0].fuente, sizeof(t[i].fuente));
     }
-    p.putBytes("titul", t, sizeof(t)); p.putUInt("tfirma", (uint32_t)AJ.nTemas);
+    escribirArchivo("/titulares.bin", &ct, sizeof(ct));
   }
-  p.end();
   Serial.printf("[Copia] guardada (%u bytes%s)\n", (unsigned)sizeof(c), conTitulares ? " + titulares" : "");
 }
 
