@@ -1,0 +1,9 @@
+# Redes propias de las placas: nombre|clave|página de Ajustes
+# El programa las prueba en este orden. Puede agregar líneas (por ejemplo, si le cambió el
+# nombre a la red propia de una placa en Ajustes). Las líneas que empiezan con # no cuentan.
+# Aquí NO va la red ni la clave de su celular: esas las escribe usted en la página de cada placa.
+Tablero-LCD|tablero123|/ajustes
+Tablero-OLED13|tablero123|/ajustes
+Tablero-OLED096|tablero123|/ajustes
+Tablero-Config|tablero123|/ajustes
+Matriz-Config|matriz123|/
