@@ -7,10 +7,17 @@
 #include <WebServer.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
+#include <nvs.h>                 // 2.0.8: cuánto queda en la memoria de ajustes
 #include "web_graficas.h"   // 2.0.5: GRAFICAS_JS (se genera de web_src/graficas.js)   // 2.0.5: vuelta atrás si la versión nueva no arranca
 #include "config.h"
 #include "ajustes.h"
 #include "avisos.h"
+// 2.0.8: uso de la memoria de ajustes (NVS), para verlo en Ajustes
+String usoMemoriaAjustes() {
+  nvs_stats_t st; if (nvs_get_stats(NULL, &st) != ESP_OK || !st.total_entries) return "Memoria de ajustes: sin dato";
+  int pct = (int)(st.used_entries * 100 / st.total_entries);
+  return "Memoria de ajustes: " + String(pct) + "% usada (" + String((unsigned)st.free_entries) + " de " + String((unsigned)st.total_entries) + " espacios libres)";
+}
 
 WebServer servidor(80);
 volatile bool reiniciarPronto = false; uint32_t reiniciarEn = 0;
@@ -284,7 +291,9 @@ static String opcion(int v, int actual, const char* texto) {
 static void paginaAjustes() {
   if (!pedirClave()) return;
   String h = FPSTR(CSS);
-  h += F("<h1>Ajustes</h1><form method='post' action='/guardar'>");
+  h += F("<h1>Ajustes</h1>");
+  h += "<p><small>" + usoMemoriaAjustes() + "</small></p>";   // 2.0.8
+  h += F("<form method='post' action='/guardar'>");
   h += F("<h2>Wi-Fi</h2>");
   h += campo("ssid", "Nombre de la red (SSID)", AJ.wifiSsid);
   h += campo("wclave", "Clave del Wi-Fi", "", "password", "Déjela vacía para no cambiarla.");
@@ -428,7 +437,7 @@ static void paginaAjustes() {
 
 static void guardar() {
   if (!pedirClave()) return;
-  fallosGuardado = 0;                               // 2.0.7: se cuentan las escrituras que fallen
+  fallosGuardado = 0; fallosClaves = "";            // 2.0.7: se cuentan las escrituras que fallen
   auto a = [](const char* n) { return servidor.hasArg(n) ? servidor.arg(n) : String(); };
   String ssid = a("ssid"); ssid.trim();
   guardarTexto("ssid", ssid);
@@ -509,7 +518,7 @@ static void guardar() {
   String h = FPSTR(CSS);
   if (fallosGuardado) {                             // 2.0.7: no reinicia como si todo hubiera quedado
     h += "<h1>No se guardó todo</h1><p>La memoria de ajustes de la placa no aceptó " + String(fallosGuardado) +
-         " dato(s). El tablero NO se reinicia. Vuelva a <a href='/ajustes'>Ajustes</a> e intente otra vez; "
+         " dato(s): " + fallosClaves + ". " + usoMemoriaAjustes() + ". El tablero NO se reinicia. Vuelva a <a href='/ajustes'>Ajustes</a> e intente otra vez; "
          "si sigue pasando, cargue el programa una vez por cable borrando toda la memoria (en el Arduino IDE, la opción «Erase All Flash» en Enabled) "
          "y escriba de nuevo las redes y los nombres.</p>";
     servidor.send(200, "text/html", h); return;

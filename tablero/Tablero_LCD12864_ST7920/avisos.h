@@ -406,8 +406,8 @@ void revisarDolarBajo() {
   if (isnan(v) || v >= AJ.dolarBajo) return;
   long long a = ahoraLocal(); if (!a) return;
   String clave = String((long)(a / 86400));
-  if (vistoLeer("dolbajo") == clave) return;
-  vistoGuardar("dolbajo", clave);
+  if (vistoLeer("dolbajovis") == clave) return;      // 2.0.8: antes "dolbajo", que es la clave del umbral
+  vistoGuardar("dolbajovis", clave);
   char t2[64], s1[16], s2[16]; fmtNum(v, 2, s1, sizeof(s1)); fmtNum(AJ.dolarBajo, 2, s2, sizeof(s2));
   snprintf(t2, sizeof(t2), "%s COP (menos de %s)", s1, s2);
   lanzarAlerta(AL_DOLAR, "Dólar por debajo", t2, "Buen momento para comprar dólares", 90, -1);
@@ -419,8 +419,8 @@ void revisarDolarAlto() {
   if (isnan(v) || v <= AJ.dolarAlto) return;
   long long a = ahoraLocal(); if (!a) return;
   String clave = String((long)(a / 86400));
-  if (vistoLeer("dolalto") == clave) return;
-  vistoGuardar("dolalto", clave);
+  if (vistoLeer("dolaltovis") == clave) return;      // 2.0.8: antes "dolalto"
+  vistoGuardar("dolaltovis", clave);
   char t2[64], s1[16], s2[16]; fmtNum(v, 2, s1, sizeof(s1)); fmtNum(AJ.dolarAlto, 2, s2, sizeof(s2));
   snprintf(t2, sizeof(t2), "%s COP (más de %s)", s1, s2);
   lanzarAlerta(AL_DOLAR, "Dólar por encima", t2, "Ojo con compras y deudas en dólares", 90, 1);

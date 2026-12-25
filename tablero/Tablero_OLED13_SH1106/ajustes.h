@@ -214,7 +214,7 @@ void interpretarAjustes() {
 // lo que cambió en esta revisión (segundos por pantalla, ciudades con Pereira,
 // temas de noticias, equipos, noticias encendidas, silencio desde las 9 p. m. y las dos luces a la vez). La red Wi-Fi, las claves y
 // lo demás que usted guardó se conservan.
-#define AJUSTES_VERSION 22   // las redes de config.h van aparte, por huella (1.9.6)
+#define AJUSTES_VERSION 23   // las redes de config.h van aparte, por huella (1.9.6)
 String cambiarTemaMotoGP(const String& t) {
   const char* viejo = "MotoGP|MotoGP \"David Alonso\" OR Aprilia";
   int a = t.indexOf(viejo);
@@ -322,6 +322,14 @@ void migrarAjustes() {
     int n = 0; for (int i = 0; i < (int)e.length(); i++) if (e[i] == '\n') n++; if (e.length() && !e.endsWith("\n")) n++;
     for (int k = 0; k < 3 && n < MAX_EQUIPOS; k++) if (e.indexOf(nuevas[k]) < 0) { if (e.length() && !e.endsWith("\n")) e += "\n"; e += nuevas[k]; n++; }
     p.putString("equipos", e);
+  }
+  // 23 (25-dic-2026, 2.0.8): el aviso del dólar guardaba su marca del día en "dolbajo" y
+  // "dolalto", las mismas claves de los umbrales de Ajustes (números). Después de un aviso, la
+  // clave quedaba como texto y el umbral ya no se podía guardar. Las marcas pasan a otras claves;
+  // si la clave quedó como texto, se borra (el umbral vuelve al de fábrica hasta que lo escriba).
+  if (v < 23) {
+    for (const char* k : {"dolbajo", "dolalto"})
+      if (p.isKey(k) && p.getInt(k, -12345) == -12345 && p.getString(k, "").length()) { p.remove(k); Serial.printf("[Ajustes] %s estaba como texto: se borra\n", k); }
   }
   if (v < 22) { p.putBool("autogh", true); String g = p.getString("urlgh", ""); if (!g.length() || g.indexOf("SU_USUARIO") >= 0) p.remove("urlgh"); }
   if (v < AJUSTES_VERSION) p.putInt("ajver", AJUSTES_VERSION);
@@ -440,18 +448,28 @@ void cargarAjustes() {
 
 // 2.0.7: cada escritura se verifica; si la memoria no la acepta, la página de Ajustes lo dice
 // en lugar de reiniciar como si todo hubiera quedado guardado.
-int fallosGuardado = 0;
-void guardarTexto(const char* clave, const String& v) {
-  Preferences p; p.begin("tablero", false);
-  if (p.putString(clave, v) != v.length() || (v.length() && p.getString(clave, "") != v)) { fallosGuardado++; Serial.printf("[Ajustes] NO se guardó %s\n", clave); }
-  p.end();
+// 2.0.8: si una escritura falla (por ejemplo, la clave quedó guardada con otro tipo de dato por
+// una versión anterior), se borra esa clave y se escribe de nuevo una vez. Se anotan las que fallen.
+int fallosGuardado = 0; String fallosClaves;
+static void anotarFallo(const char* clave) {
+  fallosGuardado++; if (fallosClaves.length()) fallosClaves += ", "; fallosClaves += clave;
+  Serial.printf("[Ajustes] NO se guardó %s\n", clave);
 }
-void guardarEntero(const char* clave, int v) { Preferences p; p.begin("tablero", false); if (!p.putInt(clave, v)) fallosGuardado++; p.end(); }
-void guardarReal(const char* clave, float v) { Preferences p; p.begin("tablero", false); if (!p.putFloat(clave, v)) fallosGuardado++; p.end(); }
+template <typename F> static bool escribirConReintento(const char* clave, F escribir) {
+  Preferences p; p.begin("tablero", false);
+  bool ok = escribir(p);
+  if (!ok) { p.remove(clave); ok = escribir(p); if (ok) Serial.printf("[Ajustes] %s se borró y se escribió de nuevo\n", clave); }
+  p.end(); if (!ok) anotarFallo(clave); return ok;
+}
+void guardarTexto(const char* clave, const String& v) {
+  escribirConReintento(clave, [&](Preferences& p) { return p.putString(clave, v) == v.length() && (!v.length() || p.getString(clave, "") == v); });
+}
+void guardarEntero(const char* clave, int v) { escribirConReintento(clave, [&](Preferences& p) { return p.putInt(clave, v) > 0; }); }
+void guardarReal(const char* clave, float v) { escribirConReintento(clave, [&](Preferences& p) { return p.putFloat(clave, v) > 0; }); }
 // 1.4 (20-dic): modo prueba. Mientras dura (24 h desde que se activa, aunque la placa se
 // reinicie) no hay silencio de noche ni horario de mercados: todo suena, alumbra y se pide.
 // Se apaga solo al cumplirse el plazo.
-void guardarUInt(const char* clave, uint32_t v) { Preferences p; p.begin("tablero", false); if (!p.putUInt(clave, v)) fallosGuardado++; p.end(); }
+void guardarUInt(const char* clave, uint32_t v) { escribirConReintento(clave, [&](Preferences& p) { return p.putUInt(clave, v) > 0; }); }
 bool modoPrueba() {
   if (AJ.pruebaHasta == 0) return false;
   time_t a = time(nullptr);
@@ -460,4 +478,4 @@ bool modoPrueba() {
   if ((uint32_t)a >= AJ.pruebaHasta) { AJ.pruebaHasta = 0; guardarUInt("prhasta", 0); Serial.println("[Prueba] terminó el modo prueba de 24 h"); return false; }
   return true;
 }
-void guardarBool(const char* clave, bool v) { Preferences p; p.begin("tablero", false); if (!p.putBool(clave, v)) fallosGuardado++; p.end(); }
+void guardarBool(const char* clave, bool v) { escribirConReintento(clave, [&](Preferences& p) { return p.putBool(clave, v) > 0; }); }
