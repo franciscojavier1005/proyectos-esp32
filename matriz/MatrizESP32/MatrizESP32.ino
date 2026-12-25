@@ -180,13 +180,15 @@
 #include "config.h"
 #include "logica.h"
 #include "pantalla.h"
+int luzTipo = LUZ_TIPO_DEF, luzSeg = LUZ_SEG_DEF, luzBrillo = LUZ_BRILLO_DEF;   // 2.0.21 (luz.h las usa)
 bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 #include "sonidos.h"
+#include "luz.h"           // 2.0.21: LED RGB de 4 patas
 #include "fecha.h"         // 1.7: fecha y festivos de Colombia
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.20"
+#define VERSION "2.0.21"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -348,6 +350,8 @@ void cargarAjustes() {
   AJ.saludo = p.getString("nsalu", SALUDO_DEF); AJ.nino = p.getString("nnino", NINO_DEF); AJ.cocina = p.getString("ncoci", COCINA_DEF); AJ.perro = p.getString("nperr", PERRO_DEF);   // 2.0.16
   if (!AJ.saludo.length()) AJ.saludo = SALUDO_DEF; if (!AJ.cocina.length()) AJ.cocina = COCINA_DEF; if (!AJ.perro.length()) AJ.perro = PERRO_DEF;
   AJ.zumbActivo = p.getBool("zactivo", ZUMBADOR_ACTIVO_DEF); zumbadorActivo = AJ.zumbActivo;   // 2.0.15
+  luzTipo = constrain(p.getInt("luztipo", LUZ_TIPO_DEF), 0, 2); luzSeg = constrain(p.getInt("luzseg", LUZ_SEG_DEF), 3, 120);   // 2.0.21
+  luzBrillo = constrain(p.getInt("luzbri", LUZ_BRILLO_DEF), 1, 100);
   p.end();
   // 2.0.19: lo grande sale de la NVS: la lista de temas pasa a /temas.txt y se borran las listas de avisados viejas
   if (temasViejos && fsListo && (LittleFS.exists("/temas.txt") || guardarTemasArchivo(AJ.temasTxt))) {
@@ -1739,6 +1743,98 @@ void paginaRedes() {
   t += "]}";
   servidor.send(200, "application/json; charset=utf-8", t);
 }
+// 2.0.21 (pedido suyo: no volver a escribir lo mismo en cada placa): el archivo «ajustes_placas.txt», el
+// mismo de los tableros, con líneas nombre=valor. Se sube desde Ajustes (botón) o lo manda el programa de
+// la Mac (POST /cargar-ajustes, campo «archivo»; con «json=1» responde en JSON; con «reiniciar=1» se
+// reinicia si todo quedó). Las líneas vacías, las que empiezan con # y los valores vacíos no cambian nada.
+// red1..red4 y clave1..clave4: las redes. hijo, mascota y mama: los nombres de los retos ({nino}, {perro},
+// {cocina}); apellido: el saludo («familia Cortés...»). Los que empiezan con matriz_ son solo para la matriz
+// (matriz_saludo, matriz_cocina, matriz_hijo, matriz_mascota) y mandan sobre los generales. Los nombres
+// del tablero que la matriz no usa (recordatorio, nombre_placa, red_propia) se pasan por alto.
+struct ClaveArchivoM { const char* nombre; const char* clave; };
+static const ClaveArchivoM CLAVES_ARCHIVO_M[] = {
+  {"red1", "ssid0"}, {"clave1", "clave0"}, {"red2", "ssid1"}, {"clave2", "clave1"},
+  {"red3", "ssid2"}, {"clave3", "clave2"}, {"red4", "ssid3"}, {"clave4", "clave3"},
+  {"apellido", "nsalu"}, {"hijo", "nnino"}, {"mama", "ncoci"}, {"mascota", "nperr"},
+  {"matriz_saludo", "nsalu"}, {"matriz_hijo", "nnino"}, {"matriz_cocina", "ncoci"}, {"matriz_mascota", "nperr"}};
+// Devuelve cuántos datos quedaron guardados (leídos de vuelta); anota los que no y los nombres que no conoce.
+int cargarAjustesTexto(const String& txt, String& noGuardados, String& desconocidos, int& fallos) {
+  // Primero se leen todas las líneas; los matriz_ van al final para que manden sobre los generales
+  String k2[24], v2[24]; int n2 = 0;
+  for (int ronda = 0; ronda < 2; ronda++) {
+    int i = 0;
+    while (i < (int)txt.length()) {
+      int f = txt.indexOf('\n', i); if (f < 0) f = txt.length();
+      String l = txt.substring(i, f); i = f + 1;
+      l.replace("\r", ""); l.trim();
+      if (!l.length() || l.charAt(0) == '#') continue;
+      int e = l.indexOf('='); if (e <= 0) continue;
+      String k = l.substring(0, e), v = l.substring(e + 1); k.trim(); k.toLowerCase(); v.trim();
+      if (k.startsWith("\xEF\xBB\xBF")) k = k.substring(3);   // marca BOM de algunos editores
+      bool propia = k.startsWith("matriz_");
+      if (propia != (ronda == 1)) continue;
+      bool conocida = false;
+      for (const ClaveArchivoM& c : CLAVES_ARCHIVO_M) if (k == c.nombre) conocida = true;
+      if (!conocida) {
+        if (ronda == 0 && (k == "recordatorio" || k == "nombre_placa" || k == "red_propia")) continue;   // del tablero
+        if (desconocidos.length()) desconocidos += ", "; desconocidos += k; continue;
+      }
+      if (!v.length()) continue;                    // vacío: no cambia
+      if (k == "apellido" && !v.startsWith("familia")) v = "familia " + v;
+      if (n2 < 24) { k2[n2] = k; v2[n2] = v; n2++; }
+    }
+  }
+  int n = 0; fallos = 0;
+  Preferences p; p.begin("matriz", false);
+  for (int j = 0; j < n2; j++) {
+    const char* clave = nullptr;
+    for (const ClaveArchivoM& c : CLAVES_ARCHIVO_M) if (k2[j] == c.nombre) clave = c.clave;
+    bool bien = false;
+    for (int intento = 0; intento < 2 && !bien; intento++) { p.putString(clave, v2[j]); bien = p.getString(clave, "\x01") == v2[j]; }
+    if (bien) n++; else { fallos++; if (noGuardados.length()) noGuardados += ", "; noGuardados += k2[j]; }
+  }
+  // Las redes del archivo mandan: las de config.h ya no se vuelven a copiar encima
+  if (n2 && !fallos) {
+    const char* s[4] = {WIFI_SSID1, WIFI_SSID2, WIFI_SSID3, WIFI_SSID4};
+    const char* c[4] = {WIFI_CLAVE1, WIFI_CLAVE2, WIFI_CLAVE3, WIFI_CLAVE4};
+    p.putUInt("redcfg2", huellaRedes(s, c));
+  }
+  p.end();
+  return n;
+}
+void paginaCargarAjustes() {
+  if (AJ.webClave.length() && servidor.arg("wc") != AJ.webClave) { servidor.send(403, "text/plain", "Clave equivocada"); return; }
+  auto jtxt = [](const String& v) { String o = "\""; for (unsigned i = 0; i < v.length(); i++) { char ch = v.charAt(i);
+      if (ch == '"' || ch == '\\') { o += '\\'; o += ch; } else if ((uint8_t)ch < 0x20) { char e[8]; snprintf(e, sizeof(e), "\\u%04x", (uint8_t)ch); o += e; } else o += ch; }
+    return o + "\""; };
+  auto htxt = [](const String& v) { String o = v; o.replace("&", "&amp;"); o.replace("<", "&lt;"); o.replace(">", "&gt;"); return o; };
+  String noG, desc; int fallos = 0;
+  int n = cargarAjustesTexto(servidor.arg("archivo"), noG, desc, fallos);
+  bool json = servidor.hasArg("json");
+  String redes;
+  { Preferences q; q.begin("matriz", true);
+    for (int i = 0; i < 4; i++) { char k1[8], k2[8]; snprintf(k1, 8, "ssid%d", i); snprintf(k2, 8, "clave%d", i);
+      String nm = q.getString(k1, ""); if (!nm.length()) continue; bool c = q.getString(k2, "").length() > 0;
+      if (json) { if (redes.length()) redes += ","; redes += jtxt(nm); }
+      else redes += "<li>" + htxt(nm) + (c ? " (con clave)" : " (sin clave)") + "</li>"; }
+    q.end(); }
+  bool reiniciar = servidor.hasArg("reiniciar") && !fallos && n > 0;
+  if (json) {
+    servidor.send(200, "application/json; charset=utf-8", String("{\"version\":\"") + VERSION + "\",\"placa\":\"matriz\",\"guardados\":" + n + ",\"fallos\":" + fallos +
+      ",\"no_guardados\":" + jtxt(noG) + ",\"desconocidos\":" + jtxt(desc) + ",\"redes\":[" + redes + "],\"reinicia\":" + (reiniciar ? "true" : "false") + "}");
+  } else {
+    String h = "<meta charset='utf-8'><meta name='viewport' content='width=device-width'><body style='font-family:sans-serif;max-width:560px;margin:auto;padding:12px'>";
+    if (fallos) h += "<h1>No se guardó todo</h1><p>No se guardaron: " + htxt(noG) + ". Apague y prenda la matriz y cárguelo otra vez.</p>";
+    else if (!n) h += "<h1>No había nada que guardar</h1><p>El archivo no trae datos (¿quedaron vacíos?).</p>";
+    else h += "<h1>Ajustes cargados</h1><p>Se guardaron " + String(n) + " datos." + (reiniciar ? " La matriz se reinicia en 2 segundos." : "") + "</p>";
+    if (redes.length()) h += "<p>Redes guardadas en la matriz (leídas de la memoria):</p><ul>" + redes + "</ul>";
+    if (desc.length()) h += "<p><small>Nombres que la matriz no usa: " + htxt(desc) + ".</small></p>";
+    h += "<p><a href='/'>Volver a Ajustes</a></p>";
+    servidor.send(200, "text/html; charset=utf-8", h);
+  }
+  Serial.printf("[Ajustes] archivo: %d guardados, %d fallos\n", n, fallos);
+  if (reiniciar) { delay(2000); ESP.restart(); }
+}
 void paginaActualizar() {
   pedirActualiza = true;
   servidor.send(200, "text/html; charset=utf-8", "<meta charset='utf-8'><meta http-equiv='refresh' content='20;url=/'>"
@@ -2474,7 +2570,13 @@ void paginaInicio() {
                "<title>Matriz</title><style>body{font-family:sans-serif;max-width:560px;margin:auto;padding:12px;background:#f6f7fb;color:#333}"
                "label{display:block;margin-top:10px;font-size:.9em}input,textarea{width:100%;padding:8px;border:1px solid #ccd;border-radius:8px;box-sizing:border-box}"
                "button{margin-top:14px;padding:10px 18px;border:0;border-radius:10px;background:#a9c7f5}</style></head><body>");
-  h += F("<h1>Matriz LED</h1><p>Versión " VERSION "</p><form method='post' action='/guardar'>");
+  h += F("<h1>Matriz LED</h1><p>Versión " VERSION "</p>");
+  // 2.0.21: el mismo archivo de los tableros (ajustes_placas.txt): redes y nombres de una vez
+  h += F("<h2>Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la matriz se reinicia.</p>"
+         "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt,text/plain' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>");
+  if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
+  h += F("<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
+  h += F("<form method='post' action='/guardar'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += F("<h2>Wi-Fi (se prueban en orden)</h2>");
   for (int i = 0; i < 4; i++) {
@@ -2525,6 +2627,13 @@ void paginaInicio() {
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ".</small></p>"; }
   h += String("<label><input type='checkbox' name='zactivo' style='width:auto'") + (AJ.zumbActivo ? " checked" : "") +
        "> Zumbador activo (pita solo, un solo tono). Sin marcar: pasivo o piezo, el de las melodías</label>";   // 2.0.15
+  { // 2.0.21: LED RGB de 4 patas (rojo GPIO 0, verde GPIO 20, azul GPIO 21)
+    const char* tipos[3] = { "Sin LED", "Cátodo común (pata larga a GND)", "Ánodo común (pata larga a 3V3)" };
+    h += F("<label>LED RGB de 4 patas: un color por aviso (rojo GPIO 0, verde GPIO 20, azul GPIO 21)</label><select name='luztipo'>");
+    for (int i = 0; i < 3; i++) h += String("<option value='") + i + "'" + (luzTipo == i ? " selected" : "") + ">" + tipos[i] + "</option>";
+    h += F("</select>");
+    h += campo("luzseg", "Segundos que parpadea cada aviso (3 a 120; sismo y tsunami, el doble)", String(luzSeg));
+    h += campo("luzbri", "Brillo del LED (1 a 100 %)", String(luzBrillo)); }
   // 2.0.16: nombres de la casa (quedan en la placa; el programa publicado en GitHub no los lleva)
   h += F("<h3>Nombres de la casa</h3>");
   h += campo("nsalu", "A quién saluda: ¡Buenas noches, ...! (de fábrica: familia)", AJ.saludo);
@@ -2591,6 +2700,9 @@ void guardar() {
     txt("nsalu"); txt("nnino"); txt("ncoci"); txt("nperr"); txt("liga1"); txt("liga2");
     p.putInt("fichd", constrain(servidor.arg("fichd").length() ? servidor.arg("fichd").toInt() : AJ.fichDias, 0, 180)); }
   p.putBool("zactivo", servidor.hasArg("zactivo"));   // 2.0.15
+  if (servidor.hasArg("luztipo")) { p.putInt("luztipo", constrain(servidor.arg("luztipo").toInt(), 0, 2));   // 2.0.21
+    p.putInt("luzseg", constrain(servidor.arg("luzseg").length() ? servidor.arg("luzseg").toInt() : luzSeg, 3, 120));
+    p.putInt("luzbri", constrain(servidor.arg("luzbri").length() ? servidor.arg("luzbri").toInt() : luzBrillo, 1, 100)); }
   p.putString("inflm", servidor.arg("inflm")); p.putString("desemm", servidor.arg("desemm"));
   p.putString("usuram", servidor.arg("usuram")); p.putString("cacrefm", servidor.arg("cacrefm"));
   bool temasOk = true;                             // 2.0.19: la lista de temas va a /temas.txt, no a la NVS
@@ -2619,7 +2731,8 @@ void esperarPantalla() { while (!PANT.termino()) { delay(1); } }
 void bienvenida() {
   char t[80];
   aMatriz("¡Hola!", t, sizeof(t)); PANT.mostrar(t, EF_ABRIR, EF_CERRAR, 900, AJ.velocidad / 2 + 5); esperarPantalla();
-  sonar(SON_VICTORIA);                             // fanfarria corta de victoria (también prueba el zumbador)
+  luzPrueba();                                     // 2.0.21: rojo, verde y azul: prueba del LED RGB
+  sonar(SON_INICIO);                               // 2.0.21: bienvenida melódica y suave (antes, la fanfarria de victoria)
   snprintf(t, sizeof(t), "%s", AJ.saludo.c_str()); char m[80]; aMatriz(t, m, sizeof(m));   // 2.0: "familia" (va en la sala)
   // 2.0.4: el saludo a la familia no cabe quieto: pasa corriendo
   if (PANT.anchoTexto(m) <= PANT.columnas()) PANT.mostrar(m, EF_CAER, EF_SUBIR, 900, AJ.velocidad / 2 + 5);
@@ -2692,6 +2805,7 @@ void setup() {
   randomSeed(esp_random());
   if (PIN_ZUMBADOR >= 0) pinMode(PIN_ZUMBADOR, OUTPUT);
   if (PIN_PRESENCIA >= 0) pinMode(PIN_PRESENCIA, INPUT_PULLDOWN);
+  luzIniciar();                                    // 2.0.21: LED RGB apagado al arrancar
   WiFi.mode(WIFI_STA); WiFi.persistent(false); WiFi.setAutoReconnect(false);
   prepararRadio();                                 // 2.0.3: radio despierto, todos los canales, mejor señal
   configTzTime("<-05>5", "pool.ntp.org", "time.google.com");     // Colombia, UTC-5
@@ -2699,6 +2813,7 @@ void setup() {
   servidor.on("/guardar", HTTP_POST, guardar);
   servidor.on("/actualizar", HTTP_POST, paginaActualizar);   // 2.0.14
   servidor.on("/redes.json", HTTP_GET, paginaRedes);         // 2.0.20
+  servidor.on("/cargar-ajustes", HTTP_POST, paginaCargarAjustes);   // 2.0.21: ajustes_placas.txt
   servidor.begin();
   // 2.0.6: la bienvenida de una vez; el Wi-Fi se busca por detrás (gestorRed, en el loop)
   bienvenida();
@@ -2710,6 +2825,7 @@ void setup() {
 void loop() {
   delay(1);                                        // 1.4: cede un momento a la tarea de descargas
   servidor.handleClient();
+  luzActualizar();                                 // 2.0.21: parpadeo del LED RGB del último aviso
   confirmarVersion();                              // 2.0.14: la versión nueva queda, o vuelve la anterior
   if (actualizandoA[0]) {                          // 2.0.14: mientras baja la versión nueva
     static char visto[16] = ""; if (strcmp(visto, actualizandoA)) {

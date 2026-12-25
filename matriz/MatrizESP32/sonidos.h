@@ -7,6 +7,8 @@
 //  sonidos propios. Triunfo colombiano: tadá + fanfarria de victoria propia (1.3).
 // =====================================================================
 #pragma once
+#define E6  1319
+#define F6  1397
 #define G6  1568
 #define A6  1760
 #define B6  1976
@@ -27,7 +29,8 @@
 enum Sonido : uint8_t { SON_NADA, SON_GOL_AMERICA, SON_GOL_BAYERN, SON_GOL_OTRO, SON_SISMO, SON_TSUNAMI, SON_LUZ, SON_AGUA, SON_WIFI,
                         SON_ULTIMA, SON_COLOMBIA, SON_DOLAR_SUBE, SON_DOLAR_BAJA, SON_CACAO,              // 1.3
                         SON_WIFI_NO, SON_SISMO_LEJANO, SON_LLUVIA, SON_TORMENTA, SON_PUJA, SON_F1, SON_MOTO,
-                        SON_CLAUDE, SON_HIMNO, SON_ELISA, SON_ARRANQUE, SON_VICTORIA };
+                        SON_CLAUDE, SON_HIMNO, SON_ELISA, SON_ARRANQUE, SON_VICTORIA, SON_INICIO };   // 2.0.21: SON_INICIO
+void luzDeSonido(Sonido s);   // 2.0.21: luz.h (LED RGB de 4 patas)
 
 // 2.0.15: zumbador pasivo (piezo: tonos por PWM con tone) o activo (pita solo al darle 3,3 V; sin tonos,
 // así que las melodías salen como pitidos con su ritmo). Se elige en config.h (ZUMBADOR_ACTIVO) o en Ajustes.
@@ -40,6 +43,16 @@ static void notasPiezo(const Nota* m, int n) {
     uint32_t d = m[i].ms;
     if (m[i].f) zOn(m[i].f); else zOff();
     delay(d * 9 / 10); zOff(); delay(d - d * 9 / 10);
+  }
+  zOff();
+}
+// 2.0.21: igual, pero con apenas 25 ms entre nota y nota, para que la melodía fluya (legato)
+static void notasLigadas(const Nota* m, int n) {
+  if (PIN_ZUMBADOR < 0) return;
+  for (int i = 0; i < n; i++) {
+    uint32_t d = m[i].ms, s = d > 60 ? 25 : 0;
+    if (m[i].f) zOn(m[i].f); else zOff();
+    delay(d - s); zOff(); delay(s);
   }
   zOff();
 }
@@ -88,8 +101,9 @@ static const Nota S_NOTICIA[] = { {B7,160},{SIL,60},{B7,160},{SIL,60},{G7,160},{
 static const Nota S_ENERGIA[] = { {E7,350},{C7,700} };
 // Aguas de Tumaco (bombeo): timbre de dos tonos más agudo, din-don dos veces
 static const Nota S_AGUA[] = { {B7,250},{G7,400},{SIL,150},{B7,250},{G7,500} };
-// Wi-Fi conectado: un pitido corto
-static const Nota S_WIFI_SI[] = { {C8,150} };
+// Wi-Fi conectado. 2.0.21 (pedido suyo, 25-dic): antes era un pitido agudo y seco (do de 4,2 kHz);
+// ahora tres notas suaves que suben, en el registro bajo del piezo (1,6 a 2,6 kHz), como un timbre de espera
+static const Nota S_WIFI_SI[] = { {G6,220},{C7,220},{E7,520} };
 // Wi-Fi perdido: dos pitidos graves
 static const Nota S_WIFI_NO[] = { {G7,200},{SIL,80},{D7,400} };   // cae, pero agudo para que el piezo lo dé
 // Gol del Bayern: un "tadá" grave de dos golpes (sol-do), dos veces. Distinto del gol del
@@ -124,6 +138,16 @@ static const Nota S_VICTORIA[] = {
   {C7,70},{E7,70},{G7,70},{C8,180},{SIL,60},
   {D7,70},{F7,70},{A7,70},{B7,180},{SIL,60},
   {G7,100},{G7,100},{G7,100},{C8,40},{B7,40},{C8,40},{B7,40},{C8,40},{B7,40},{C8,450} };
+
+// 2.0.21 (25-dic, pedido suyo): bienvenida al encender, melódica y suave, como la música de espera de una
+// llamada. Antes sonaba la fanfarria de victoria (rápida y aguda). Melodía propia en 3/4, como un vals lento,
+// en el registro bajo del piezo (1,3 a 2,8 kHz), que suena más redondo y menos chillón que el agudo.
+// Notas ligadas (el silencio entre una y otra es corto). Unos 5,7 segundos. El volumen no cambia.
+static const Nota S_INICIO[] = {
+  {E7,270},{D7,135},{C7,135},{D7,270},{G6,540},          // la frase baja y descansa en sol
+  {C7,270},{E7,270},{G7,405},{F7,135},{E7,540},{D7,270},  // sube con calma y vuelve
+  {C7,270},{B6,135},{A6,135},{G6,270},{C7,270},           // baja como una pregunta
+  {E7,270},{D7,270},{C7,810} };                           // y cierra en casa (do)
 
 // Sonidos que no son una lista de notas (copiados de la prueba del zumbador)
 static void sLluvia() {            // gotas cortas a destiempo, 6 segundos
@@ -160,6 +184,7 @@ static void sMoto() {              // moto de MotoGP que acelera con tres cambio
 
 // Qué suena con cada evento de la matriz
 void sonar(Sonido s) {
+  luzDeSonido(s);                                  // 2.0.21: el LED RGB toma el color del aviso
   if (PIN_ZUMBADOR < 0) return;
   switch (s) {
     case SON_GOL_AMERICA: notasPiezo(S_GOL, N_NOTAS(S_GOL)); break;                       // fanfarria
@@ -186,7 +211,8 @@ void sonar(Sonido s) {
     case SON_CLAUDE:      notasPiezo(S_CLAUDE, N_NOTAS(S_CLAUDE)); break;
     case SON_ELISA:       notasPiezo(S_ELISA, N_NOTAS(S_ELISA)); break;                    // melodía extra (sin evento propio)
     case SON_ARRANQUE:    notasPiezo(S_ARRANQUE, N_NOTAS(S_ARRANQUE)); break;
-    case SON_VICTORIA:    notasPiezo(S_VICTORIA, N_NOTAS(S_VICTORIA)); break;      // 1.4: bienvenida al encender
+    case SON_VICTORIA:    notasPiezo(S_VICTORIA, N_NOTAS(S_VICTORIA)); break;      // fanfarria (antes, también la bienvenida)
+    case SON_INICIO:      notasLigadas(S_INICIO, N_NOTAS(S_INICIO)); break;         // 2.0.21: bienvenida suave
     default: break;
   }
 }

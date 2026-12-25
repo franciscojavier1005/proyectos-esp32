@@ -21,6 +21,15 @@
 // 3,3 V y suena siempre en el mismo tono, así que las melodías salen como pitidos con su ritmo.
 // Se puede cambiar también en Ajustes sin volver a compilar.
 #define ZUMBADOR_ACTIVO_DEF 0
+// 2.0.21: LED RGB común de 4 patas (no NeoPixel), como el del tablero: se prende con el color de cada
+// aviso. Mismos pines del tablero. Cada color lleva su resistencia en serie (rojo 150 ohm; verde y azul
+// 47 ohm). Se puede cambiar en Ajustes sin volver a compilar. -1 en PIN_LUZ_ROJO = sin LED.
+#define PIN_LUZ_ROJO   0
+#define PIN_LUZ_VERDE  20
+#define PIN_LUZ_AZUL   21
+#define LUZ_TIPO_DEF   1      // 0 = sin LED | 1 = cátodo común (pata larga a GND) | 2 = ánodo común (pata larga a 3V3)
+#define LUZ_SEG_DEF    15     // segundos que parpadea cada aviso (sismo y tsunami, el doble)
+#define LUZ_BRILLO_DEF 60     // brillo del LED, en %
 
 // ---------------- módulo ----------------
 // Los módulos de 4 en 1 baratos suelen ser FC16. Si las letras salen al revés,
