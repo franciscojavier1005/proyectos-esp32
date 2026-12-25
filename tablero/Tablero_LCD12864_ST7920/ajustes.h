@@ -343,17 +343,28 @@ void migrarAjustes() {
   // se toman esas (las 4 redes con sus claves) sin borrar la flash ni tocar los demás ajustes.
   // Si las redes de config.h no cambiaron, se respeta lo que se guardó en la página de ajustes.
   // Si config.h no trae ninguna red, nunca se borran las de la página.
+  // 2.0.10 (25-dic, falla que él vio): las redes de config.h se escriben en la placa y se leen de
+  // vuelta. La huella solo se guarda si todas quedaron; si no, se reintenta en el próximo
+  // arranque. Antes la huella se guardaba aunque la escritura fallara (memoria llena): la red
+  // vivía solo dentro del programa y se perdía con la primera versión de GitHub. Además, si
+  // config.h trae una red y la placa no tiene esa clave guardada, se guarda aunque la huella
+  // no haya cambiado. Una red que él borró en Ajustes (clave guardada vacía) no se repone.
   uint32_t h = huellaRedesConfig();
-  if (p.getUInt("whuella", 0) != h) {
-    if (hayRedEnConfig()) {
-      p.putString("ssid", WIFI_SSID_DEF);   p.putString("wclave", WIFI_CLAVE_DEF);
-      p.putString("ssid2", WIFI_SSID2_DEF); p.putString("wclave2", WIFI_CLAVE2_DEF);
-      p.putString("ssid3", WIFI_SSID3_DEF); p.putString("wclave3", WIFI_CLAVE3_DEF);
-      p.putString("ssid4", WIFI_SSID4_DEF); p.putString("wclave4", WIFI_CLAVE4_DEF);
+  bool cambio = p.getUInt("whuella", 0) != h;
+  if (hayRedEnConfig()) {
+    const char* KS[4] = {"ssid", "ssid2", "ssid3", "ssid4"}; const char* KC[4] = {"wclave", "wclave2", "wclave3", "wclave4"};
+    const char* VS[4] = {WIFI_SSID_DEF, WIFI_SSID2_DEF, WIFI_SSID3_DEF, WIFI_SSID4_DEF};
+    const char* VC[4] = {WIFI_CLAVE_DEF, WIFI_CLAVE2_DEF, WIFI_CLAVE3_DEF, WIFI_CLAVE4_DEF};
+    bool todo = true;
+    for (int i = 0; i < 4; i++) {
+      if (!cambio && (p.isKey(KS[i]) || !VS[i][0])) continue;
+      p.putString(KS[i], VS[i]); p.putString(KC[i], VC[i]);
+      bool ok = p.getString(KS[i], "-") == VS[i] && p.getString(KC[i], "-") == VC[i];
+      if (!ok) { todo = false; Serial.printf("[Wi-Fi] NO se pudo guardar la red %d de config.h en la placa\n", i + 1); }
       redesDeConfig = true;
     }
-    p.putUInt("whuella", h);
-  }
+    if (todo && cambio) p.putUInt("whuella", h);
+  } else if (cambio) p.putUInt("whuella", h);
   p.end();
 }
 void cargarAjustes() {
@@ -499,6 +510,15 @@ const char* hostRed() {                            // nombre de la placa en la r
 const char* nombreRedPropia() {                    // la red que abre cuando no hay Wi-Fi
   static String a; String n = AJ.nombreAP; n.trim(); if (n.length() > 31) n = n.substring(0, 31);
   a = n.length() ? n : String(NOMBRE_AP_DEF); return a.c_str();
+}
+// 2.0.10: ¿la red i (0 a 3) está guardada en la memoria de la placa? (si no, solo está dentro del
+// programa cargado por cable y una versión de GitHub la borra)
+bool redGuardadaEnPlaca(int i, String* nombre = nullptr, bool* conClave = nullptr) {
+  const char* KS[4] = {"ssid", "ssid2", "ssid3", "ssid4"}; const char* KC[4] = {"wclave", "wclave2", "wclave3", "wclave4"};
+  Preferences p; if (!p.begin("tablero", true)) return false;
+  bool hay = p.isKey(KS[i]); String n = hay ? p.getString(KS[i], "") : String();
+  if (nombre) *nombre = n; if (conClave) *conClave = p.isKey(KC[i]) && p.getString(KC[i], "").length() > 0;
+  p.end(); return hay && n.length();
 }
 // 2.0.8: si una escritura falla (por ejemplo, la clave quedó guardada con otro tipo de dato por
 // una versión anterior), se borra esa clave y se escribe de nuevo una vez. Se anotan las que fallen.

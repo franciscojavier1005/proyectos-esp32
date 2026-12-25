@@ -12,6 +12,28 @@
 #include "config.h"
 #include "ajustes.h"
 #include "avisos.h"
+const String& ssidRed(int i);
+static String textoJson(const String& t) {         // comillas y barras escapadas para JSON
+  String r; for (unsigned i = 0; i < t.length(); i++) { char c = t[i]; if (c == '"' || c == '\\') r += '\\'; if ((uint8_t)c >= 32) r += c; } return r;
+}
+// 2.0.10: lo que dice debajo de cada red en Ajustes
+String estadoRedGuardada(int i) {
+  String n; bool c = false; bool g = redGuardadaEnPlaca(i, &n, &c);
+  const String& actual = ssidRed(i);
+  if (g && n == actual) return c ? "✓ Guardada en la placa, con su clave. No se pierde al actualizar." : "✓ Guardada en la placa (sin clave).";
+  if (actual.length()) return "⚠ Esta red solo está en el programa cargado por cable: dé Guardar para que quede en la placa.";
+  return "";
+}
+// 2.0.10: las redes guardadas (sin claves), para el programa de la Mac que configura las placas
+String redesJson() {
+  String j = "{\"version\":\"" VERSION "\",\"placa\":\"" + String(hostRed()) + "\",\"redes\":[";
+  for (int i = 0; i < 4; i++) {
+    String n; bool c = false; bool g = redGuardadaEnPlaca(i, &n, &c);
+    if (i) j += ",";
+    j += "{\"nombre\":\"" + textoJson(n) + "\",\"guardada\":" + (g ? "true" : "false") + ",\"con_clave\":" + (c ? "true" : "false") + "}";
+  }
+  return j + "]}";
+}
 // 2.0.8: uso de la memoria de ajustes (NVS), para verlo en Ajustes
 String usoMemoriaAjustes() {
   nvs_stats_t st; if (nvs_get_stats(NULL, &st) != ESP_OK || !st.total_entries) return "Memoria de ajustes: sin dato";
@@ -295,13 +317,13 @@ static void paginaAjustes() {
   h += "<p><small>" + usoMemoriaAjustes() + "</small></p>";   // 2.0.8
   h += F("<form method='post' action='/guardar'>");
   h += F("<h2>Wi-Fi</h2>");
-  h += campo("ssid", "Nombre de la red (SSID)", AJ.wifiSsid);
+  h += campo("ssid", "Nombre de la red (SSID)", AJ.wifiSsid, "text", estadoRedGuardada(0).c_str());
   h += campo("wclave", "Clave del Wi-Fi", "", "password", "Déjela vacía para no cambiarla.");
-  h += campo("ssid2", "Red de respaldo 2 (si la primera no conecta)", AJ.wifiSsid2);
+  h += campo("ssid2", "Red de respaldo 2 (si la primera no conecta)", AJ.wifiSsid2, "text", estadoRedGuardada(1).c_str());
   h += campo("wclave2", "Clave de la red 2", "", "password", "Déjela vacía para no cambiarla.");
-  h += campo("ssid3", "Red de respaldo 3", AJ.wifiSsid3);
+  h += campo("ssid3", "Red de respaldo 3", AJ.wifiSsid3, "text", estadoRedGuardada(2).c_str());
   h += campo("wclave3", "Clave de la red 3", "", "password", "Déjela vacía para no cambiarla.");
-  h += campo("ssid4", "Red de respaldo 4", AJ.wifiSsid4);
+  h += campo("ssid4", "Red de respaldo 4", AJ.wifiSsid4, "text", estadoRedGuardada(3).c_str());
   h += campo("wclave4", "Clave de la red 4", "", "password", "Déjela vacía para no cambiarla.");
   { String a1 = String("Vacío: ") + NOMBRE_PLACA_DEF + ". Se abre como http://" + hostRed() + ".local/ (_ y espacios pasan a guion).";   // 2.0.9
     String a2 = String("Vacío: ") + NOMBRE_AP_DEF + ". Clave: " AP_CLAVE;
@@ -530,6 +552,8 @@ static void guardar() {
     servidor.send(200, "text/html", h); return;
   }
   h += F("<h1>Guardado</h1><p>El tablero se reinicia en 2 segundos. Si cambió la red Wi-Fi, búsquelo con la nueva IP que muestra la pantalla.</p>");
+  { String l; for (int i = 0; i < 4; i++) { String n; bool c = false; if (redGuardadaEnPlaca(i, &n, &c)) l += "<li>" + esc(n) + (c ? " (con clave)" : " (sin clave)") + "</li>"; }   // 2.0.10: leídas de la memoria
+    h += l.length() ? "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + l + "</ul>" : String("<p><b>Ojo:</b> la placa no tiene ninguna red guardada.</p>"); }
   if (a("webclave").length() && a("webclave").length() < 8) h += F("<p>La clave nueva tenía menos de 8 caracteres y NO se cambió.</p>");
   servidor.send(200, "text/html", h);
   reiniciarPronto = true; reiniciarEn = millis() + 2000;
@@ -598,6 +622,7 @@ void webIniciar() {
   // 1.4: imagen de la pantalla para el espejo (6 bytes de cabecera, la imagen y 1 byte de "apagada")
   servidor.on("/graficas.js", HTTP_GET, [] {     // 2.0.5: las gráficas de la página (curvas suaves)
     servidor.sendHeader("Cache-Control", "max-age=86400"); servidor.send_P(200, "application/javascript", GRAFICAS_JS); });
+  servidor.on("/redes.json", HTTP_GET, [] { if (!pedirClave()) return; servidor.sendHeader("Cache-Control", "no-store"); servidor.send(200, "application/json", redesJson()); });   // 2.0.10
   servidor.on("/datos.json", HTTP_GET, [] { if (!pedirClave()) return; servidor.sendHeader("Cache-Control", "no-store"); servidor.send(200, "application/json", datosJson()); });
   servidor.on("/espejo.bin", HTTP_GET, [] {
     if (!pedirClave()) return;
