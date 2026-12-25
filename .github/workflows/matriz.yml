@@ -44,7 +44,7 @@ jobs:
           git commit -m "Matriz: binario de la versión $(cat salida/version.txt) [skip ci]"
           # el tablero puede publicar al mismo tiempo: se trae lo nuevo y se reintenta
           for i in 1 2 3 4 5; do
-            git pull --rebase origin main && git push && exit 0
+            git pull --rebase -X theirs origin main && git push && exit 0
             sleep $((i * 10))
           done
           exit 1
