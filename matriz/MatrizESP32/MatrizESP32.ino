@@ -123,6 +123,10 @@
 //  2.0.10 (23-dic-2026): hora local en las ciudades del mundo y, en cada moneda, la hora de la ciudad más
 //  importante de su huso (euro: Fráncfort; libra: Londres; yen: Tokio...). Calculada en la placa (logica.h).
 //  2.0.11 (23-dic-2026): noticia de NASA Ciencia en español (canal oficial ciencia.nasa.gov), de los últimos 7 días.
+//  2.0.20 (25-dic-2026): las redes escritas en config.h (carga por cable) se copian a la memoria de Ajustes y se
+//  leen de vuelta; solo se dan por copiadas si quedaron bien (antes se marcaban aunque la memoria llena las
+//  rechazara, y al actualizar por internet la matriz quedaba sin redes). Nueva dirección /redes.json, igual que el
+//  tablero: dice qué redes quedaron guardadas (sin claves), para el programa de la Mac.
 //  2.0.19 (25-dic-2026): la memoria de ajustes (NVS, 20 KB) ya no guarda datos grandes que la podían llenar
 //  (en el tablero eso hizo que los nombres y las redes no quedaran guardados): la copia de datos (3 KB que se
 //  reescribían cada 10 minutos), la lista de temas (hasta 8 KB) y los titulares ya avisados pasan a la memoria de
@@ -182,7 +186,7 @@ bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.19"
+#define VERSION "2.0.20"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -236,15 +240,24 @@ bool redesDeConfig(const char* const s[4], const char* const c[4]) {
   bool hay = false; for (int i = 0; i < 4; i++) if (s[i][0]) hay = true;
   uint32_t h = huellaRedes(s, c);
   Preferences p; p.begin("matriz", false);
-  bool cambio = hay && p.getUInt("redcfg", 0) != h;
+  // 2.0.20: "redcfg2" se anota solo si las redes quedaron de verdad en la memoria (se leen de vuelta). La marca
+  // vieja "redcfg" se ponía aunque la escritura fallara, así que no se tiene en cuenta.
+  bool cambio = hay && p.getUInt("redcfg2", 0) != h;
   if (cambio) {
-    for (int i = 0; i < 4; i++) {
-      char k[8]; snprintf(k, sizeof(k), "ssid%d", i); p.putString(k, s[i]); AJ.ssid[i] = s[i];
-      snprintf(k, sizeof(k), "clave%d", i); p.putString(k, c[i]); AJ.clave[i] = c[i];
+    bool bien = false;
+    for (int intento = 0; intento < 2 && !bien; intento++) {
+      bien = true;
+      for (int i = 0; i < 4; i++) {
+        char k[8]; snprintf(k, sizeof(k), "ssid%d", i); p.putString(k, s[i]); AJ.ssid[i] = s[i];
+        if (p.getString(k, "\x01") != s[i]) bien = false;
+        snprintf(k, sizeof(k), "clave%d", i); p.putString(k, c[i]); AJ.clave[i] = c[i];
+        if (p.getString(k, "\x01") != c[i]) bien = false;
+      }
     }
-    Serial.println("[Wi-Fi] redes nuevas en config.h: reemplazan las guardadas");
+    if (bien) { p.putUInt("redcfg2", h); Serial.println("[Wi-Fi] redes de config.h copiadas a la memoria de Ajustes"); }
+    else Serial.println("[Wi-Fi] no se pudieron guardar las redes de config.h: se intenta otra vez al próximo arranque");
   }
-  p.putUInt("redcfg", h);
+  p.remove("redcfg");
   p.end();
   return cambio;
 }
@@ -1706,6 +1719,26 @@ void confirmarVersion() {
     esp_ota_mark_app_invalid_rollback_and_reboot();
   }
 }
+// 2.0.20: /redes.json, como el tablero: qué redes tiene la matriz y si quedaron guardadas en la memoria
+// (nunca manda las claves; solo si tiene una). Lo lee el programa de la Mac después de Guardar.
+void paginaRedes() {
+  auto jtxt = [](const String& v) { String o = "\""; for (unsigned i = 0; i < v.length(); i++) { char ch = v.charAt(i);
+      if (ch == '"' || ch == '\\') { o += '\\'; o += ch; } else if ((uint8_t)ch < 0x20) { char e[8]; snprintf(e, sizeof(e), "\\u%04x", (uint8_t)ch); o += e; } else o += ch; }
+    return o + "\""; };
+  String t = String("{\"version\":\"") + VERSION + "\",\"placa\":\"matriz\",\"redes\":[";
+  Preferences q; q.begin("matriz", true); bool primera = true;
+  for (int i = 0; i < 4; i++) {
+    char k1[8], k2[8]; snprintf(k1, 8, "ssid%d", i); snprintf(k2, 8, "clave%d", i);
+    String nv = q.getString(k1, "\x01"); bool enNvs = nv != "\x01";
+    String nombre = enNvs ? nv : AJ.ssid[i]; if (!nombre.length()) continue;
+    bool guardada = enNvs && nv == AJ.ssid[i], conClave = (enNvs ? q.getString(k2, "") : AJ.clave[i]).length() > 0;
+    if (!primera) t += ","; primera = false;
+    t += String("{\"nombre\":") + jtxt(nombre) + ",\"guardada\":" + (guardada ? "true" : "false") + ",\"con_clave\":" + (conClave ? "true" : "false") + "}";
+  }
+  q.end();
+  t += "]}";
+  servidor.send(200, "application/json; charset=utf-8", t);
+}
 void paginaActualizar() {
   pedirActualiza = true;
   servidor.send(200, "text/html; charset=utf-8", "<meta charset='utf-8'><meta http-equiv='refresh' content='20;url=/'>"
@@ -2665,6 +2698,7 @@ void setup() {
   servidor.on("/", HTTP_GET, paginaInicio);
   servidor.on("/guardar", HTTP_POST, guardar);
   servidor.on("/actualizar", HTTP_POST, paginaActualizar);   // 2.0.14
+  servidor.on("/redes.json", HTTP_GET, paginaRedes);         // 2.0.20
   servidor.begin();
   // 2.0.6: la bienvenida de una vez; el Wi-Fi se busca por detrás (gestorRed, en el loop)
   bienvenida();
