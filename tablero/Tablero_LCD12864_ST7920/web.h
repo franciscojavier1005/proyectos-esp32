@@ -34,6 +34,14 @@ String redesJson() {
   }
   return j + "]}";
 }
+// 2.0.11: borrar TODA la memoria de ajustes (también lo que haya dejado el Wi-Fi u otra versión) y
+// empezar de cero, sin cable. Se pide marcar una casilla para que no se haga por error.
+static const char FORM_BORRAR_MEMORIA[] PROGMEM =
+  "<h2>Borrar la memoria de ajustes</h2><form method='post' action='/borrar-memoria'>"
+  "<p>Borra todos los ajustes guardados en esta placa (redes, nombres, topes, listas) y la reinicia con los de fábrica. "
+  "Después abre su red propia: entre otra vez a 192.168.4.1/ajustes y escriba la red de su celular. El programa no se borra.</p>"
+  "<label><input type='checkbox' name='seguro' value='1'> Sí, borrar todos los ajustes de esta placa</label><br>"
+  "<button>Borrar la memoria y reiniciar</button></form>";
 // 2.0.8: uso de la memoria de ajustes (NVS), para verlo en Ajustes
 String usoMemoriaAjustes() {
   nvs_stats_t st; if (nvs_get_stats(NULL, &st) != ESP_OK || !st.total_entries) return "Memoria de ajustes: sin dato";
@@ -314,7 +322,7 @@ static void paginaAjustes() {
   if (!pedirClave()) return;
   String h = FPSTR(CSS);
   h += F("<h1>Ajustes</h1>");
-  h += "<p><small>" + usoMemoriaAjustes() + "</small></p>";   // 2.0.8
+  h += "<p><small>" + usoMemoriaAjustes() + " · <a href='#memoria'>borrar la memoria</a></small></p>";   // 2.0.8
   h += F("<form method='post' action='/guardar'>");
   h += F("<h2>Wi-Fi</h2>");
   h += campo("ssid", "Nombre de la red (SSID)", AJ.wifiSsid, "text", estadoRedGuardada(0).c_str());
@@ -453,6 +461,7 @@ static void paginaAjustes() {
   h += campo("f1eq", "Escudería (como la nombra Jolpica: ferrari, mclaren, red_bull, mercedes...)", AJ.f1Equipo);
   h += F("<p><small>MotoGP (David Alonso con Pro Honda LCR desde 2027, y Aprilia) sale en Noticias, con titulares de la última semana; no hay alerta porque no hay una fuente gratis y confiable de resultados.</small></p>");
   h += F("<button>Guardar y reiniciar</button></form>");
+  h += "<div id='memoria'>" + String(FPSTR(FORM_BORRAR_MEMORIA)) + "</div>";   // 2.0.11
   h += F("<h2>Volver a lo de config.h</h2><p><small>Borra solo los lugares, monedas y acciones guardados aquí; "
          "el tablero vuelve a usar los de config.h (ciudad principal, marea, ciudades, monedas, acciones). "
          "El Wi-Fi y las claves no se tocan.</small></p>"
@@ -461,9 +470,8 @@ static void paginaAjustes() {
   servidor.send(200, "text/html", h);
 }
 
-static void guardar() {
-  if (!pedirClave()) return;
-  fallosGuardado = 0; fallosClaves = "";            // 2.0.7: se cuentan las escrituras que fallen
+// 2.0.11: escribe lo que llegó del formulario de Ajustes (las redes primero)
+static void escribirFormulario() {
   auto a = [](const char* n) { return servidor.hasArg(n) ? servidor.arg(n) : String(); };
   String ssid = a("ssid"); ssid.trim();
   guardarTexto("ssid", ssid);
@@ -543,12 +551,22 @@ static void guardar() {
   t = a("equipos"); t.replace("\r", ""); guardarTexto("equipos", t);
   String eq = a("f1eq"); eq.trim(); guardarTexto("f1eq", eq);
   guardarEntero("luz", a("luz").toInt()); guardarEntero("brillo", a("brillo").toInt()); guardarEntero("lluvia", a("lluvia").toInt());
+}
+static void guardar() {
+  if (!pedirClave()) return;
+  fallosGuardado = 0; fallosClaves = "";            // 2.0.7: se cuentan las escrituras que fallen
+  escribirFormulario();
+  int liberadas = 0;
+  if (fallosGuardado) {                             // 2.0.11: memoria llena: borra historiales y marcas (no ajustes) y reintenta
+    liberadas = liberarHistoriales();
+    fallosGuardado = 0; fallosClaves = ""; escribirFormulario();
+  }
+  auto a = [](const char* n) { return servidor.hasArg(n) ? servidor.arg(n) : String(); };
   String h = FPSTR(CSS);
   if (fallosGuardado) {                             // 2.0.7: no reinicia como si todo hubiera quedado
     h += "<h1>No se guardó todo</h1><p>La memoria de ajustes de la placa no aceptó " + String(fallosGuardado) +
-         " dato(s): " + fallosClaves + ". " + usoMemoriaAjustes() + ". El tablero NO se reinicia. Vuelva a <a href='/ajustes'>Ajustes</a> e intente otra vez; "
-         "si sigue pasando, cargue el programa una vez por cable borrando toda la memoria (en el Arduino IDE, la opción «Erase All Flash» en Enabled) "
-         "y escriba de nuevo las redes y los nombres.</p>";
+         " dato(s): " + fallosClaves + ". " + usoMemoriaAjustes() + ". Ya se borraron los historiales (" + String(liberadas) + ") y se intentó otra vez. "
+         "El tablero NO se reinicia.</p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
     servidor.send(200, "text/html", h); return;
   }
   h += F("<h1>Guardado</h1><p>El tablero se reinicia en 2 segundos. Si cambió la red Wi-Fi, búsquelo con la nueva IP que muestra la pantalla.</p>");
@@ -622,6 +640,13 @@ void webIniciar() {
   // 1.4: imagen de la pantalla para el espejo (6 bytes de cabecera, la imagen y 1 byte de "apagada")
   servidor.on("/graficas.js", HTTP_GET, [] {     // 2.0.5: las gráficas de la página (curvas suaves)
     servidor.sendHeader("Cache-Control", "max-age=86400"); servidor.send_P(200, "application/javascript", GRAFICAS_JS); });
+  servidor.on("/borrar-memoria", HTTP_POST, [] {   // 2.0.11
+    if (!pedirClave()) return;
+    if (!servidor.hasArg("seguro")) { servidor.send(200, "text/html", String(FPSTR(CSS)) + "<h1>No se borró nada</h1><p>Falta marcar la casilla. <a href='/ajustes'>Volver</a></p>"); return; }
+    servidor.send(200, "text/html", String(FPSTR(CSS)) + "<h1>Memoria borrada</h1><p>El tablero se reinicia con los ajustes de fábrica. En unos 2 minutos abre su red propia: "
+                  "conéctese a ella, abra 192.168.4.1/ajustes y escriba la red de su celular (usuario y clave de la página: los de fábrica).</p>");
+    borrarMemoriaAjustes(); reiniciarPronto = true; reiniciarEn = millis() + 2000;
+  });
   servidor.on("/redes.json", HTTP_GET, [] { if (!pedirClave()) return; servidor.sendHeader("Cache-Control", "no-store"); servidor.send(200, "application/json", redesJson()); });   // 2.0.10
   servidor.on("/datos.json", HTTP_GET, [] { if (!pedirClave()) return; servidor.sendHeader("Cache-Control", "no-store"); servidor.send(200, "application/json", datosJson()); });
   servidor.on("/espejo.bin", HTTP_GET, [] {

@@ -4,6 +4,7 @@
 // =====================================================================
 #pragma once
 #include <Preferences.h>
+#include <nvs_flash.h>        // 2.0.11: borrar la memoria de ajustes desde la página
 #include "config.h"
 
 #define MAX_CIUDADES 20   // 1.9: 5 de Colombia y 15 del mundo = 5 pantallas llenas en la OLED
@@ -519,6 +520,21 @@ bool redGuardadaEnPlaca(int i, String* nombre = nullptr, bool* conClave = nullpt
   bool hay = p.isKey(KS[i]); String n = hay ? p.getString(KS[i], "") : String();
   if (nombre) *nombre = n; if (conClave) *conClave = p.isKey(KC[i]) && p.getString(KC[i], "").length() > 0;
   p.end(); return hay && n.length();
+}
+// 2.0.11: marcas e historiales que no son ajustes del usuario (se vuelven a crear solos). Si la
+// memoria no acepta lo que se guarda en Ajustes, se borran y se intenta otra vez.
+int liberarHistoriales() {
+  static const char* const K[] = {"vistos", "bhis0", "bhis1", "bhis2", "bhis3", "bhis7", "bvis0", "bvis1", "bvis2", "bvis3",
+    "bdia0", "bdia1", "bdia2", "bdia3", "fichv", "fichu", "dolbajovis", "dolaltovis", "tsuvisto", "pujavisto", "refdia"};
+  int n = 0; Preferences p; p.begin("tablero", false);
+  for (const char* k : K) if (p.isKey(k)) { p.remove(k); n++; }
+  p.end(); liberarCopiaVieja();
+  Serial.printf("[Ajustes] memoria llena: se borraron %d historiales\n", n); return n;
+}
+// 2.0.11: borra toda la partición de ajustes (NVS), incluido lo que dejen el Wi-Fi u otras versiones
+void borrarMemoriaAjustes() {
+  Serial.println("[Ajustes] se borra toda la memoria de ajustes (pedido desde la página)");
+  nvs_flash_erase(); nvs_flash_init();
 }
 // 2.0.8: si una escritura falla (por ejemplo, la clave quedó guardada con otro tipo de dato por
 // una versión anterior), se borra esa clave y se escribe de nuevo una vez. Se anotan las que fallen.
