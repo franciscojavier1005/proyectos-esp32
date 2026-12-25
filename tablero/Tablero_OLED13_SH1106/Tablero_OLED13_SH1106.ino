@@ -1811,7 +1811,7 @@ void dibujarInfo() {
     linea(y, "Espere...", COL.tenue, f);
     snprintf(l, sizeof(l), "Tablero " VERSION); linea(y, l, COL.tenue, f);
   } else {
-    snprintf(l, sizeof(l), "Red: %s", AP_NOMBRE); linea(y, l, COL.texto, f);
+    snprintf(l, sizeof(l), "Red: %s", nombreRedPropia()); linea(y, l, COL.texto, f);
     snprintf(l, sizeof(l), "Clave: %s", AP_CLAVE); linea(y, l, COL.texto, f);
     linea(y, "Abra 192.168.4.1", COL.verde, f);
     linea(y, hayRed() ? "Revise su Wi-Fi" : "y escriba su Wi-Fi", COL.ambar, f);
@@ -2086,7 +2086,7 @@ bool alguienEnConfig() { return modoAP && WiFi.softAPgetStationNum() > 0; }
 void siguienteRed() { if (alguienEnConfig()) { tRed = millis(); return; } for (int k = 1; k <= N_REDES; k++) { int i = (redActual + k) % N_REDES; if (ssidRed(i).length()) { probarRed(i); return; } } tRed = millis(); }
 void abrirRedPropia() {
   WiFi.mode(hayRed() ? WIFI_AP_STA : WIFI_AP);
-  WiFi.softAP(AP_NOMBRE, AP_CLAVE);
+  WiFi.softAP(nombreRedPropia(), AP_CLAVE);
   if (hayRed() && redLista) probarRed(redActual);   // 1.9.7: antes de conectar por 1.ª vez la búsqueda sigue su curso
   modoAP = true;
 }
@@ -2095,7 +2095,7 @@ void conectarWifi() {
   WiFi.setAutoReconnect(false);    // si se cae, el tablero decide si reintenta o pasa a la otra red
   WiFi.mode(WIFI_STA);
   ajustarRadio();                                  // 1.9.5
-  WiFi.setHostname(NOMBRE_RED_PLACA);
+  WiFi.setHostname(hostRed());
   if (hayRed()) { redActual = N_REDES - 1; siguienteRed(); }      // la primera red que tenga nombre
   else abrirRedPropia();
 }
@@ -2185,7 +2185,7 @@ void arrEsperar(const char* por) {
 // Arranca la búsqueda (se llama una vez, en setup)
 void iniciarRedes() {
   WiFi.persistent(false); WiFi.setAutoReconnect(false);
-  WiFi.mode(WIFI_STA); ajustarRadio(); WiFi.setHostname(NOMBRE_RED_PLACA);
+  WiFi.mode(WIFI_STA); ajustarRadio(); WiFi.setHostname(hostRed());
   esperaWifi = true;                               // 2.0.4: tono de espera suave mientras busca y conecta
   arrBuscar();
 }
@@ -2217,7 +2217,7 @@ void gestorArranque() {
 
 // --------------------------- OTA por el IDE --------------------------
 void otaIniciar() {
-  ArduinoOTA.setHostname(NOMBRE_RED_PLACA);
+  ArduinoOTA.setHostname(hostRed());
   ArduinoOTA.setPassword(AJ.webClave.c_str());
   ArduinoOTA.onStart([] { zumbador(false); luzApagar(); });
   ArduinoOTA.onProgress([](unsigned int hecho, unsigned int total) {
@@ -2307,7 +2307,7 @@ void vigilarRed() {
 // Lo que necesita la red, apenas conecta por primera vez
 void alConectar() {
   redLista = true;
-  if (MDNS.begin(NOMBRE_RED_PLACA)) MDNS.addService("http", "tcp", 80);
+  if (MDNS.begin(hostRed())) MDNS.addService("http", "tcp", 80);
   otaIniciar();
   arr = ARR_LISTO; esperaWifi = false;
   // 1.9.7: lo confirma («¡Conexión exitosa!», unos 3 s), saluda y la vuelta sigue con datos nuevos

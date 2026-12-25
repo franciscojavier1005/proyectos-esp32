@@ -18,6 +18,7 @@ struct Equipo { char liga[24]; char nombre[32]; };
 
 struct Ajustes {
   String wifiSsid, wifiClave, webClave;
+  String nombrePlaca, nombreAP;    // 2.0.9: nombre de la placa en la red y de su red propia (Ajustes)
   String wifiSsid2, wifiClave2, wifiSsid3, wifiClave3, wifiSsid4, wifiClave4;   // 1.4: redes de respaldo
   Lugar principal;                 // Tumaco
   Lugar ciudades[MAX_CIUDADES];    // ciudades del pronóstico (hasta 4)
@@ -316,6 +317,10 @@ void migrarAjustes() {
     if (!p.isKey("casadu")) p.putString("casadu", PRIV_ADULTO); if (!p.isKey("casmas")) p.putString("casmas", PRIV_MASCOTA);
     if (!p.isKey("recnoc")) p.putString("recnoc", PRIV_RECORDATORIO);
   }
+  // 2.0.9: si esta placa se cargó por cable con otro nombre en config.h, ese nombre queda
+  // guardado en la placa, así no vuelve a «tablero» cuando llega una versión de GitHub.
+  if (!p.isKey("hostred") && strcmp(NOMBRE_RED_PLACA, "tablero")) p.putString("hostred", NOMBRE_RED_PLACA);
+  if (!p.isKey("apnom") && strcmp(AP_NOMBRE, "Tablero-Config")) p.putString("apnom", AP_NOMBRE);
   // 2.0.5 (pedido suyo): goles del América también en Copa BetPlay, Libertadores y Sudamericana
   if (v < 22 && p.isKey("equipos")) {
     String e = p.getString("equipos", ""); const char* nuevas[3] = {"col.copa|América de Cali", "conmebol.libertadores|América de Cali", "conmebol.sudamericana|América de Cali"};
@@ -360,6 +365,7 @@ void cargarAjustes() {
   AJ.wifiSsid3 = p.getString("ssid3", WIFI_SSID3_DEF); AJ.wifiClave3 = p.getString("wclave3", WIFI_CLAVE3_DEF);
   AJ.wifiSsid4 = p.getString("ssid4", WIFI_SSID4_DEF); AJ.wifiClave4 = p.getString("wclave4", WIFI_CLAVE4_DEF);
   AJ.webClave  = p.getString("webclave", WEB_CLAVE_DEF);
+  AJ.nombrePlaca = p.getString("hostred", ""); AJ.nombreAP = p.getString("apnom", "");   // 2.0.9
   AJ.txtPrincipal = p.getString("principal", CIUDAD_PRINCIPAL_DEF);
   AJ.txtCiudades  = p.getString("ciudades", CIUDADES_DEF);
   AJ.txtMarea     = p.getString("marea", MAREA_DEF);
@@ -448,6 +454,52 @@ void cargarAjustes() {
 
 // 2.0.7: cada escritura se verifica; si la memoria no la acepta, la página de Ajustes lo dice
 // en lugar de reiniciar como si todo hubiera quedado guardado.
+// 2.0.9 (25-dic): cada pantalla tiene su nombre de fábrica en la red, para que tres tableros en
+// el mismo celular no se llamen igual («tablero»). El nombre que él escriba en Ajustes manda; al
+// usarlo como nombre de red se cambian _ espacios y puntos por guion y se quitan tildes y signos
+// (un nombre con _ no es válido en la red y algunos celulares lo rechazan). Lo escrito no se toca.
+#if defined(PANTALLA_ST7920_128x64)
+  #define NOMBRE_PLACA_DEF "tablero-lcd12864"
+  #define NOMBRE_AP_DEF    "Tablero-Config-LCD12864"
+#elif defined(PANTALLA_SH1106_128x64)
+  #define NOMBRE_PLACA_DEF "tablero-oled13"
+  #define NOMBRE_AP_DEF    "Tablero-Config-OLED13"
+#elif defined(PANTALLA_SSD1306_128x64)
+  #define NOMBRE_PLACA_DEF "tablero-oled096"
+  #define NOMBRE_AP_DEF    "Tablero-Config-OLED096"
+#else
+  #define NOMBRE_PLACA_DEF NOMBRE_RED_PLACA
+  #define NOMBRE_AP_DEF    AP_NOMBRE
+#endif
+String nombreValidoRed(const String& s) {          // letras a-z, números y guiones; hasta 31
+  String r; bool guion = false;
+  for (unsigned i = 0; i < s.length() && r.length() < 31; i++) {
+    unsigned char c = s[i];
+    if (c >= 0xC0) {                                // letra con tilde (UTF-8): la base sin tilde
+      unsigned char d = i + 1 < s.length() ? (unsigned char)s[i + 1] : 0; i++;
+      char b = 0;
+      if (c == 0xC3) { if (d >= 0xA0 && d <= 0xA5) b = 'a'; else if (d >= 0xA8 && d <= 0xAB) b = 'e'; else if (d >= 0xAC && d <= 0xAF) b = 'i';
+                       else if (d >= 0xB2 && d <= 0xB6) b = 'o'; else if (d >= 0xB9 && d <= 0xBC) b = 'u'; else if (d == 0xB1) b = 'n';
+                       else if (d >= 0x80 && d <= 0x85) b = 'a'; else if (d >= 0x88 && d <= 0x8B) b = 'e'; else if (d >= 0x8C && d <= 0x8F) b = 'i';
+                       else if (d >= 0x92 && d <= 0x96) b = 'o'; else if (d >= 0x99 && d <= 0x9C) b = 'u'; else if (d == 0x91) b = 'n'; }
+      if (b) { r += b; guion = false; }
+      continue;
+    }
+    if (c >= 'A' && c <= 'Z') c += 32;
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { r += (char)c; guion = false; }
+    else if ((c == '-' || c == '_' || c == ' ' || c == '.') && r.length() && !guion) { r += '-'; guion = true; }
+  }
+  while (r.endsWith("-")) r = r.substring(0, r.length() - 1);
+  return r;
+}
+const char* hostRed() {                            // nombre de la placa en la red (y en .local)
+  static String h; String n = nombreValidoRed(AJ.nombrePlaca);
+  h = n.length() ? n : String(NOMBRE_PLACA_DEF); return h.c_str();
+}
+const char* nombreRedPropia() {                    // la red que abre cuando no hay Wi-Fi
+  static String a; String n = AJ.nombreAP; n.trim(); if (n.length() > 31) n = n.substring(0, 31);
+  a = n.length() ? n : String(NOMBRE_AP_DEF); return a.c_str();
+}
 // 2.0.8: si una escritura falla (por ejemplo, la clave quedó guardada con otro tipo de dato por
 // una versión anterior), se borra esa clave y se escribe de nuevo una vez. Se anotan las que fallen.
 int fallosGuardado = 0; String fallosClaves;

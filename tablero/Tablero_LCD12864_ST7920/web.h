@@ -240,7 +240,7 @@ static void paginaInicio() {
   String h = FPSTR(CSS);
   h += F("<div class='cab'><h1>Tablero ESP32-C3</h1><p><span class='chip'>Versión " VERSION "</span>");
   h += WiFi.isConnected() ? ("<span class='chip'>Wi-Fi " + esc(WiFi.SSID()) + "</span><span class='chip'>" + WiFi.localIP().toString() + "</span><span class='chip'>señal " + String(WiFi.RSSI()) + " dBm</span>")
-                          : (String(F("<span class='chip'>Sin Wi-Fi: red propia ")) + AP_NOMBRE + "</span>");
+                          : (String(F("<span class='chip'>Sin Wi-Fi: red propia ")) + esc(nombreRedPropia()) + "</span>");
   h += F("</p><p><a href='/ajustes'>Ajustes</a> · <a href='/actualizar'>Actualizar programa (.bin)</a></p>");
   h += F("<p><small>GitHub: ");
   h += esc(estadoGithub);
@@ -303,6 +303,10 @@ static void paginaAjustes() {
   h += campo("wclave3", "Clave de la red 3", "", "password", "Déjela vacía para no cambiarla.");
   h += campo("ssid4", "Red de respaldo 4", AJ.wifiSsid4);
   h += campo("wclave4", "Clave de la red 4", "", "password", "Déjela vacía para no cambiarla.");
+  { String a1 = String("Vacío: ") + NOMBRE_PLACA_DEF + ". Se abre como http://" + hostRed() + ".local/ (_ y espacios pasan a guion).";   // 2.0.9
+    String a2 = String("Vacío: ") + NOMBRE_AP_DEF + ". Clave: " AP_CLAVE;
+    h += campo("hostred", "Nombre de esta placa en la red", AJ.nombrePlaca, "text", a1.c_str());
+    h += campo("apnom", "Nombre de su red propia (cuando no hay Wi-Fi)", AJ.nombreAP, "text", a2.c_str()); }
   h += campo("webclave", "Nueva clave de esta página y de la actualización", "", "password", "Mínimo 8 caracteres. Vacía = no cambia. Usuario: " WEB_USUARIO_DEF);
   h += F("<h2>Lugares</h2>");
   h += campo("principal", "Ciudad principal (nombre;latitud;longitud)", AJ.txtPrincipal);
@@ -446,6 +450,8 @@ static void guardar() {
     String s3 = a("ssid3"); s3.trim(); guardarTexto("ssid3", s3); if (a("wclave3").length()) guardarTexto("wclave3", a("wclave3"));
     String s4 = a("ssid4"); s4.trim(); guardarTexto("ssid4", s4); if (a("wclave4").length()) guardarTexto("wclave4", a("wclave4")); }
   if (a("webclave").length() >= 8) guardarTexto("webclave", a("webclave"));
+  if (servidor.hasArg("hostred")) { String v = a("hostred"); v.trim(); guardarTexto("hostred", v); }   // 2.0.9
+  if (servidor.hasArg("apnom")) { String v = a("apnom"); v.trim(); guardarTexto("apnom", v); }
   String t = a("ciudades"); t.replace("\r", "");
   guardarTexto("principal", a("principal")); guardarTexto("ciudades", t); guardarTexto("marea", a("marea"));
   guardarTexto("monedas", a("monedas")); guardarTexto("acciones", a("acciones"));
