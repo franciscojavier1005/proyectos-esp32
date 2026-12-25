@@ -2352,6 +2352,8 @@ void setup() {
   Serial.begin(115200);
   otaArranque();                                   // 2.0.5: si la versión nueva no arranca bien, vuelve a la anterior
   cargarAjustes();
+  if (restaurarRespaldo()) cargarAjustes();        // 2.0.16: memoria sin redes: se recuperan de la copia de respaldo
+  respaldarAjustes();                              // 2.0.16: y la copia queda al día
   // 2.0.5: los nombres de la casa salen de Ajustes (en el código solo hay nombres de ejemplo)
   CASA.familia = AJ.casaFamilia.c_str();
   CASA.nino = AJ.casaNino.length() ? AJ.casaNino.c_str() : PRIV_NINO;

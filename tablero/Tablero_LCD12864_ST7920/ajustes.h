@@ -314,11 +314,16 @@ void migrarAjustes() {
   // 2.0.5 (24-dic, pedido suyo): actualización sola desde GitHub, encendida y con la carpeta del repositorio
   // 2.0.5: si esta placa se cargó por cable con datos_privados.h, sus nombres quedan guardados en
   // la placa; así las versiones que llegan de GitHub (sin nombres) los siguen mostrando.
-  if (PRIV_HAY) {
-    if (!p.isKey("casfam")) p.putString("casfam", PRIV_FAMILIA); if (!p.isKey("casnin")) p.putString("casnin", PRIV_NINO);
-    if (!p.isKey("casadu")) p.putString("casadu", PRIV_ADULTO); if (!p.isKey("casmas")) p.putString("casmas", PRIV_MASCOTA);
-    if (!p.isKey("recnoc")) p.putString("recnoc", PRIV_RECORDATORIO);
-  }
+  // 2.0.16 (falla que él vio): si los nombres se escribieron directo en config.h (sin
+  // datos_privados.h), antes NO se copiaban a la placa: vivían solo dentro del programa y se
+  // perdían con la primera versión de GitHub. Ahora se copian siempre que sean distintos de los
+  // genéricos de fábrica, y se leen de vuelta.
+  { struct { const char* k; const char* v; const char* gen; } N[] = {{"casfam", PRIV_FAMILIA, ""}, {"casnin", PRIV_NINO, "el niño"},
+      {"casadu", PRIV_ADULTO, "mamá"}, {"casmas", PRIV_MASCOTA, "la mascota"}, {"recnoc", PRIV_RECORDATORIO, ""}};
+    for (auto& x : N) {
+      bool propio = PRIV_HAY || (x.v[0] && strcmp(x.v, x.gen));
+      if (propio && !p.isKey(x.k)) { p.putString(x.k, x.v); if (p.getString(x.k, "-") != x.v) Serial.printf("[Ajustes] NO se pudo guardar %s\n", x.k); }
+    } }
   // 2.0.9: si esta placa se cargó por cable con otro nombre en config.h, ese nombre queda
   // guardado en la placa, así no vuelve a «tablero» cuando llega una versión de GitHub.
   if (!p.isKey("hostred") && strcmp(NOMBRE_RED_PLACA, "tablero")) p.putString("hostred", NOMBRE_RED_PLACA);

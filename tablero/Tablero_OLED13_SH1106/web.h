@@ -42,6 +42,7 @@ static const char FORM_BORRAR_MEMORIA[] PROGMEM =
   "Después abre su red propia: entre otra vez a 192.168.4.1/ajustes y escriba la red de su celular. El programa no se borra.</p>"
   "<label><input type='checkbox' name='seguro' value='1'> Sí, borrar todos los ajustes de esta placa</label><br>"
   "<button>Borrar la memoria y reiniciar</button></form>";
+void respaldarAjustes();                           // cache.h (2.0.16)
 // 2.0.12 (pedido suyo: no volver a escribir lo mismo en cada placa): un archivo de texto
 // «ajustes_placas.txt» con líneas nombre=valor, el mismo para los tableros y la matriz. Se sube
 // desde Ajustes (botón «Cargar ajustes desde archivo») o lo manda el programa de la Mac. Las
@@ -623,6 +624,7 @@ static void guardar() {
     h += l.length() ? "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + l + "</ul>" : String("<p><b>Ojo:</b> la placa no tiene ninguna red guardada.</p>"); }
   if (a("webclave").length() && a("webclave").length() < 8) h += F("<p>La clave nueva tenía menos de 8 caracteres y NO se cambió.</p>");
   servidor.send(200, "text/html", h);
+  cargarAjustes(); respaldarAjustes();             // 2.0.16: la copia de respaldo queda al día
   reiniciarPronto = true; reiniciarEn = millis() + 2000;
 }
 
@@ -717,6 +719,7 @@ void webIniciar() {
       if (desc.length()) h += "<p><small>Nombres que esta placa no usa: " + esc(desc) + ".</small></p>";
       servidor.send(200, "text/html", h);
     }
+    if (n > 0 && !fallosGuardado) { cargarAjustes(); respaldarAjustes(); }   // 2.0.16
     if (reiniciar) { reiniciarPronto = true; reiniciarEn = millis() + 2000; }
   });
   servidor.on("/borrar-memoria", HTTP_POST, [] {   // 2.0.11
