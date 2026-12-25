@@ -2159,17 +2159,23 @@ void dibujarConexionExitosa(const char* red, int rssi, int fase) {
 enum Arranque : uint8_t { ARR_NADA, ARR_BUSCAR, ARR_PROBAR, ARR_ESPERA, ARR_LISTO };
 Arranque arr = ARR_NADA;
 int ordenRedes[N_REDES], rssiRedes[N_REDES], nVisibles = 0, arrK = 0, arrIntento = 0;
+String nombreVisto[N_REDES];                       // 2.0.15: el nombre tal como lo anuncia la red (mayúsculas, espacios)
+static String sinEspacios(String t) { t.trim(); t.toLowerCase(); return t; }
 uint32_t arrT = 0;
 // Con el resultado de la búsqueda: sus redes que aparecen, de la mejor a la peor señal
 int ordenarVisibles(int n) {
   nVisibles = 0;
   int mejor[N_REDES];
-  for (int i = 0; i < N_REDES; i++) mejor[i] = -999;
+  for (int i = 0; i < N_REDES; i++) { mejor[i] = -999; nombreVisto[i] = ""; }
   Serial.printf("[Wi-Fi] redes al alcance: %d\n", n > 0 ? n : 0);
   for (int k = 0; k < n; k++) {
     String s = WiFi.SSID(k); int r = WiFi.RSSI(k);
     Serial.printf("[Wi-Fi]   %s  %d dBm\n", s.c_str(), r);
-    for (int i = 0; i < N_REDES; i++) if (ssidRed(i).length() && s == ssidRed(i) && r > mejor[i]) mejor[i] = r;
+    // 2.0.15: también si solo difieren en mayúsculas o espacios al principio o al final
+    for (int i = 0; i < N_REDES; i++) if (ssidRed(i).length() && (s == ssidRed(i) || sinEspacios(s) == sinEspacios(ssidRed(i))) && r > mejor[i]) {
+      mejor[i] = r; nombreVisto[i] = s;
+      if (s != ssidRed(i)) Serial.printf("[Wi-Fi]   (la red guardada «%s» se anuncia como «%s»)\n", ssidRed(i).c_str(), s.c_str());
+    }
   }
   for (int i = 0; i < N_REDES; i++) if (mejor[i] > -999) {            // inserción, de mayor a menor señal
     int p = nVisibles++;
@@ -2189,7 +2195,7 @@ void arrProbar() {
   int i = ordenRedes[arrK];
   Serial.printf("[Wi-Fi] probando %s (%d dBm), intento %d de %d\n", ssidRed(i).c_str(), rssiRedes[arrK], arrIntento, INTENTOS_POR_RED);
   WiFi.disconnect(); delay(50);
-  WiFi.begin(ssidRed(i).c_str(), claveRed(i).c_str());
+  WiFi.begin((nombreVisto[i].length() ? nombreVisto[i] : ssidRed(i)).c_str(), claveRed(i).c_str());   // 2.0.15
   WiFi.setTxPower(potenciaWifi());               // 1.9.5
   redActual = i; tRed = arrT = millis();
 }
@@ -2215,7 +2221,13 @@ void gestorArranque() {
       if (n == WIFI_SCAN_RUNNING && millis() - arrT < 15000UL) return;
       ordenarVisibles(n);
       if (n > 0) WiFi.scanDelete();
-      if (!nVisibles) { arrEsperar("no encontré ninguna de sus redes"); return; }
+      if (!nVisibles) {
+        // 2.0.15: al encender, una búsqueda puede no ver el celular (tarda en anunciarse). Antes de
+        // esperar 3 minutos se busca otra vez, dos veces, cada 20 s. Sigue sin intentar redes que no aparecen.
+        static uint8_t repasos = 0;
+        if (!redLista && repasos < 2) { repasos++; Serial.println("[Wi-Fi] no vi sus redes; vuelvo a buscar en 20 s"); arr = ARR_ESPERA; arrT = millis() - (MIN_REINTENTO * 60000UL - 20000UL); return; }
+        arrEsperar("no encontré ninguna de sus redes"); return;
+      }
       arrK = 0; arrIntento = 1; arr = ARR_PROBAR; arrProbar(); return; }
     case ARR_PROBAR:
       if (alguienEnConfig()) { arrEsperar("alguien está en Tablero-Config"); return; }

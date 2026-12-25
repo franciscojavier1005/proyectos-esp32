@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.14 PARA: LCD gráfica 12864 (controlador ST7920)
+//  VERSIÓN 2.0.15 PARA: LCD gráfica 12864 (controlador ST7920)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.14"
+#define VERSION        "2.0.15"
 #define VERSION_FECHA  "25-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -135,8 +135,8 @@
 // ---------------------------------------------------------------------
 #define WEB_USUARIO_DEF   "admin"
 #define WEB_CLAVE_DEF     "cambiar1234"
-#define NOMBRE_RED_PLACA  "tablero"          // http://tablero.local (si su equipo lo admite)
-#define AP_NOMBRE         "Tablero-Config"   // red propia cuando no hay Wi-Fi
+#define NOMBRE_RED_PLACA  "tablero-lcd12864"          // http://tablero.local (si su equipo lo admite)
+#define AP_NOMBRE         "Tablero-LCD"   // red propia cuando no hay Wi-Fi
 #define AP_CLAVE          "tablero123"
 
 // ---------------------------------------------------------------------
