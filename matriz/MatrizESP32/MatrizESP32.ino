@@ -188,7 +188,7 @@ bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.21"
+#define VERSION "2.0.22"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -273,7 +273,54 @@ bool guardarTemasArchivo(const String& t) {
   if (n != t.length()) { LittleFS.remove("/temas.tmp"); return false; }
   LittleFS.remove("/temas.txt"); return LittleFS.rename("/temas.tmp", "/temas.txt");
 }
+// 2.0.22 (como el tablero): copia de las redes, sus claves y los nombres de la casa en un archivo aparte
+// (/respaldo.txt, en la memoria de archivos, no en la NVS). Si un día la memoria de ajustes amanece sin
+// ninguna red (borrada o dañada), la matriz las vuelve a poner sola desde la copia. Si usted borra las
+// redes a propósito en Ajustes (quedan vacías), no se restauran y la copia se borra.
+static const char* const CLAVES_RESPALDO[] = {"ssid0", "clave0", "ssid1", "clave1", "ssid2", "clave2", "ssid3", "clave3", "nsalu", "nnino", "ncoci", "nperr"};
+bool respaldoRecuperado = false;
+static String leerArchivoTexto(const char* ruta) {
+  String t; File f = LittleFS.open(ruta, "r"); if (!f) return t;
+  uint8_t b[128]; size_t n; while ((n = f.read(b, sizeof b)) > 0) for (size_t i = 0; i < n; i++) t += (char)b[i];
+  f.close(); return t;
+}
+void respaldarAjustes() {
+  if (!fsListo) return;
+  Preferences q; q.begin("matriz", true);
+  String t = "# respaldo de la matriz: redes, claves y nombres (se restaura solo)\n"; bool hayRed = false;
+  for (const char* k : CLAVES_RESPALDO) {
+    if (!q.isKey(k)) continue;
+    String v = q.getString(k, ""); if (!strncmp(k, "ssid", 4) && v.length()) hayRed = true;
+    t += k; t += '='; t += v; t += '\n';
+  }
+  q.end();
+  if (!hayRed) { LittleFS.remove("/respaldo.txt"); return; }
+  if (leerArchivoTexto("/respaldo.txt") == t) return;          // igual que antes: no gasta la memoria
+  File f = LittleFS.open("/respaldo.tmp", "w"); if (!f) return;
+  size_t n = f.write((const uint8_t*)t.c_str(), t.length()); f.close();
+  if (n != t.length()) { LittleFS.remove("/respaldo.tmp"); return; }
+  LittleFS.remove("/respaldo.txt"); LittleFS.rename("/respaldo.tmp", "/respaldo.txt");
+  Serial.println("[Ajustes] respaldo de redes y nombres actualizado");
+}
+bool restaurarRespaldo() {
+  if (!fsListo || !LittleFS.exists("/respaldo.txt")) return false;
+  Preferences q; q.begin("matriz", false);
+  for (int i = 0; i < 4; i++) { char k[8]; snprintf(k, sizeof k, "ssid%d", i); if (q.isKey(k)) { q.end(); return false; } }   // hay redes: nada que hacer
+  String t = leerArchivoTexto("/respaldo.txt"); int n = 0, i = 0;
+  while (i < (int)t.length()) {
+    int f = t.indexOf('\n', i); if (f < 0) f = t.length();
+    String l = t.substring(i, f); i = f + 1;
+    if (!l.length() || l.charAt(0) == '#') continue;
+    int e = l.indexOf('='); if (e <= 0) continue;
+    String k = l.substring(0, e), v = l.substring(e + 1);
+    for (const char* c : CLAVES_RESPALDO) if (k == c) { q.putString(c, v); if (q.getString(c, "\x01") == v) n++; }
+  }
+  q.end();
+  if (n) Serial.printf("[Ajustes] la memoria no tenía redes: se restauraron %d datos del respaldo\n", n);
+  return n > 0;
+}
 void cargarAjustes() {
+  if (restaurarRespaldo()) respaldoRecuperado = true;   // 2.0.22
   Preferences p; p.begin("matriz", true);
   const char* s[4] = {WIFI_SSID1, WIFI_SSID2, WIFI_SSID3, WIFI_SSID4};
   const char* c[4] = {WIFI_CLAVE1, WIFI_CLAVE2, WIFI_CLAVE3, WIFI_CLAVE4};
@@ -283,6 +330,7 @@ void cargarAjustes() {
   }
   p.end();
   redesDeConfig(s, c);                             // 2.0.4: si cambió config.h, mandan sus redes
+  respaldarAjustes();                              // 2.0.22: la copia aparte, al día
   p.begin("matriz", true);
   AJ.equipos   = p.getString("equipos", EQUIPOS_DEF);
   if (p.getInt("eqv", 0) < 216) {                 // 2.0.16: suma la Copa BetPlay y las copas de la Conmebol al América
@@ -1833,6 +1881,7 @@ void paginaCargarAjustes() {
     servidor.send(200, "text/html; charset=utf-8", h);
   }
   Serial.printf("[Ajustes] archivo: %d guardados, %d fallos\n", n, fallos);
+  if (n) respaldarAjustes();                       // 2.0.22
   if (reiniciar) { delay(2000); ESP.restart(); }
 }
 void paginaActualizar() {
@@ -2624,7 +2673,8 @@ void paginaInicio() {
   h += String("<label><input type='checkbox' name='autoact' style='width:auto'") + (AJ.autoAct ? " checked" : "") +
        "> Revisar sola si hay versión nueva (3 minutos después de conectarse y luego cada 6 horas)</label>";
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
-    h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ".</small></p>"; }
+    h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
+         (LittleFS.exists("/respaldo.txt") ? "Respaldo de redes y nombres: guardado aparte." : "Respaldo de redes y nombres: todavía no hay (se hace al guardar una red).") + "</small></p>"; }
   h += String("<label><input type='checkbox' name='zactivo' style='width:auto'") + (AJ.zumbActivo ? " checked" : "") +
        "> Zumbador activo (pita solo, un solo tono). Sin marcar: pasivo o piezo, el de las melodías</label>";   // 2.0.15
   { // 2.0.21: LED RGB de 4 patas (rojo GPIO 0, verde GPIO 20, azul GPIO 21)
@@ -2817,6 +2867,7 @@ void setup() {
   servidor.begin();
   // 2.0.6: la bienvenida de una vez; el Wi-Fi se busca por detrás (gestorRed, en el loop)
   bienvenida();
+  if (respaldoRecuperado) nuevoAviso("La memoria de ajustes estaba sin redes: se recuperaron las redes y los nombres del respaldo", false, SON_NADA);   // 2.0.22
   if (!redesConfiguradas()) abrirRedAjustes(true);  // sin redes guardadas: cómo entrar a los Ajustes
   xTaskCreate(tareaDescargas, "descargas", 16384, nullptr, 1, nullptr);   // 1.4: descargas por detrás
   entrarHora();
