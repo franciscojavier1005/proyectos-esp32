@@ -48,4 +48,4 @@ jobs:
           git add tablero/binarios
           git diff --cached --quiet || git commit -m "Tablero: binarios de la versión $(cat salida/version.txt) [skip ci]"
           # la matriz también publica en main: si alguien subió algo mientras compilaba, se pone al día y reintenta
-          for i in 1 2 3 4 5; do git pull --rebase -q && git push && exit 0; sleep $((i*5)); done; exit 1
+          for i in 1 2 3 4 5; do git pull --rebase -X theirs -q && git push && exit 0; sleep $((i*5)); done; exit 1
