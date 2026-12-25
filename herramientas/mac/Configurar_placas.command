@@ -35,6 +35,15 @@ USU=$(pregunta "Usuario de la página de Ajustes del tablero [admin]: "); USU=${
 read -r -s -p "Clave de la página de Ajustes del tablero [la de fábrica]: " CLV <&4; echo; CLV=${CLV:-cambiar1234}
 echo
 
+# 2.0.12: si está su archivo de ajustes en Descargas, se manda solo a cada placa
+ARCH=""
+for f in "$HOME/Downloads/ajustes_placas.txt" "$HOME/Descargas/ajustes_placas.txt" "./ajustes_placas.txt"; do
+  if [ -f "$f" ] && grep -q '^[[:space:]]*red1[[:space:]]*=[[:space:]]*[^[:space:]]' "$f"; then ARCH="$f"; break; fi
+done
+if [ -n "$ARCH" ]; then echo "Voy a usar su archivo de ajustes: $ARCH"; else
+  echo "No encontré ajustes_placas.txt lleno en Descargas: en cada placa le abro la página para escribir a mano."; fi
+echo
+
 RESUMEN=""
 anotar() { RESUMEN="$RESUMEN
   - $1"; }
@@ -85,12 +94,34 @@ configurar() {   # $1 nombre de la red de la placa, $2 clave, $3 página
     echo "   Redes que tiene ahora:"
     leerRedes || echo "     (esta placa tiene una versión anterior a la 2.0.10: no las puedo leer)"
   fi
-  open "http://192.168.4.1$pag"
-  echo
-  echo "   En el navegador: escriba la red de su celular y su clave, y dé Guardar (abajo)."
-  r=$(pregunta "   Cuando la página diga «Guardado», oprima Enter (o escriba s para saltar): ")
-  case "$r" in s|S) anotar "$nombre: saltada"; return 1;; esac
-  if [ "$pag" = "/ajustes" ] && leerRedes >/tmp/redes_placa.$$ 2>/dev/null; then
+  local hecho=""
+  if [ -n "$ARCH" ]; then                          # 2.0.12: manda el archivo solo
+    local resp
+    resp=$(curl -s -m 20 -u "$USU:$CLV" --data-urlencode "archivo@$ARCH" -d json=1 -d reiniciar=1 http://192.168.4.1/cargar-ajustes 2>/dev/null)
+    case "$resp" in
+      \{*\"guardados\"*)
+        g=$(printf '%s' "$resp" | sed -n 's/.*"guardados":\([0-9]*\).*/\1/p'); fl=$(printf '%s' "$resp" | sed -n 's/.*"fallos":\([0-9]*\).*/\1/p')
+        echo "   Archivo enviado: $g datos guardados."
+        rd=$(printf '%s' "$resp" | sed -n 's/.*"redes":\[\(.*\)\],"reinicia".*/\1/p' | sed 's/","/\n/g; s/^"//; s/"$//; s/\\"/"/g')
+        if [ -n "$rd" ]; then echo "   Redes guardadas en la placa (leídas de su memoria):"; printf '%s\n' "$rd" | sed 's/^/     ✓ /'; fi
+        if [ "${fl:-0}" != "0" ]; then
+          echo "   ⚠ La placa no aceptó $fl dato(s): su memoria de ajustes está llena."
+          echo "     Le abro la página: baje al final, marque «Sí, borrar todos los ajustes» y toque «Borrar la memoria»."
+          echo "     Después de que reinicie, vuelva a correr este programa."
+          open "http://192.168.4.1/ajustes#memoria"; anotar "$nombre: memoria llena (borre la memoria y repita)"; pausa "   Oprima Enter para seguir. "; return 1
+        fi
+        hecho=1;;
+      *) echo "   Esta placa tiene una versión anterior (no recibe el archivo): le abro la página para escribir a mano.";;
+    esac
+  fi
+  if [ -z "$hecho" ]; then
+    open "http://192.168.4.1$pag"
+    echo
+    echo "   En el navegador: escriba la red de su celular y su clave, y dé Guardar (abajo)."
+    r=$(pregunta "   Cuando la página diga «Guardado», oprima Enter (o escriba s para saltar): ")
+    case "$r" in s|S) anotar "$nombre: saltada"; return 1;; esac
+  fi
+  if [ -z "$hecho" ] && [ "$pag" = "/ajustes" ] && leerRedes >/tmp/redes_placa.$$ 2>/dev/null; then
     echo "   Lo que quedó guardado en la placa:"; cat /tmp/redes_placa.$$; rm -f /tmp/redes_placa.$$
   fi
   echo "   La placa se reinicia y busca su celular. Espero 90 segundos para revisar..."

@@ -1,0 +1,24 @@
+# =====================================================================
+#  ajustes_placas.txt — sus ajustes para TODAS las placas (tableros y matriz)
+#  Llénelo una vez y guárdelo en Descargas (en la Mac y en el celular).
+#  - Escriba después del signo =, sin comillas. Mayúsculas y espacios cuentan.
+#  - Lo que deje vacío no cambia nada en la placa.
+#  - Este archivo lleva sus claves: déjelo solo en sus equipos. No lo suba
+#    a GitHub ni lo mande por correo.
+# =====================================================================
+
+# Redes Wi-Fi, en orden de preferencia (la 1 se prueba primero)
+red1=
+clave1=
+red2=
+clave2=
+red3=
+clave3=
+red4=
+clave4=
+
+# La casa (saludos y mensajes del tablero)
+apellido=
+hijo=
+mama=
+mascota=

@@ -532,9 +532,9 @@ static void escribirFormulario() {
   if (servidor.hasArg("hostred")) { String v = a("hostred"); v.trim(); guardarTexto("hostred", v); }   // 2.0.9
   if (servidor.hasArg("apnom")) { String v = a("apnom"); v.trim(); guardarTexto("apnom", v); }
   String t = a("ciudades"); t.replace("\r", "");
-  guardarTexto("principal", a("principal")); guardarTexto("ciudades", t); guardarTexto("marea", a("marea"));
-  guardarTexto("monedas", a("monedas")); guardarTexto("acciones", a("acciones"));
-  t = a("temas"); t.replace("\r", ""); guardarTexto("temas", t);
+  guardarTextoODefecto("principal", a("principal"), CIUDAD_PRINCIPAL_DEF); guardarTextoODefecto("ciudades", t, CIUDADES_DEF); guardarTextoODefecto("marea", a("marea"), MAREA_DEF);
+  guardarTextoODefecto("monedas", a("monedas"), MONEDAS_DEF); guardarTextoODefecto("acciones", a("acciones"), ACCIONES_DEF);
+  t = a("temas"); t.replace("\r", ""); guardarTextoODefecto("temas", t, TEMAS_DEF);
   guardarEntero("seg", a("seg").toInt());
   if (a("segc").length()) guardarEntero("segc", a("segc").toInt());
   if (a("segcac").length()) guardarEntero("segcac", constrain(a("segcac").toInt(), 3, 60));
@@ -564,7 +564,7 @@ static void escribirFormulario() {
   String gh = a("urlgh"); gh.trim(); guardarTexto("urlgh", gh); guardarBool("autogh", servidor.hasArg("autogh"));
   { const char* K[5] = {"casfam", "casnin", "casadu", "casmas", "recnoc"};   // 2.0.5
     for (int i = 0; i < 5; i++) if (servidor.hasArg(K[i])) { String v = a(K[i]); v.trim(); guardarTexto(K[i], v); }
-    if (servidor.hasArg("fichven")) { String v = a("fichven"); v.trim(); guardarTexto("fichven", v); } }
+    if (servidor.hasArg("fichven")) { String v = a("fichven"); v.trim(); guardarTextoODefecto("fichven", v, FICHAJES_VENTANAS_DEF); } }
   auto real = [&](const char* n) { String v = a(n); v.replace(",", "."); v.trim(); return v.toFloat(); };
   if (a("tbr").length()) guardarReal("tbr", real("tbr"));
   if (a("tbra").length()) guardarReal("tbra", real("tbra"));
@@ -588,17 +588,17 @@ static void escribirFormulario() {
   guardarBool("atsu", servidor.hasArg("atsu"));
   guardarBool("aulti", servidor.hasArg("aulti"));
   if (a("ultmax").length()) guardarEntero("ultmax", constrain(a("ultmax").toInt(), 0, 20));
-  { String b1 = a("busq1"); b1.trim(); guardarTexto("busq1", b1); String b2 = a("busq2"); b2.trim(); guardarTexto("busq2", b2);
-    String b3 = a("busq3"); b3.trim(); guardarTexto("busq3", b3);
-    String b4 = a("busq4"); b4.trim(); guardarTexto("busq4", b4); }
+  { String b1 = a("busq1"); b1.trim(); guardarTextoODefecto("busq1", b1, BUSQ1_DEF); String b2 = a("busq2"); b2.trim(); guardarTextoODefecto("busq2", b2, BUSQ2_DEF);
+    String b3 = a("busq3"); b3.trim(); guardarTextoODefecto("busq3", b3, BUSQ3_DEF);
+    String b4 = a("busq4"); b4.trim(); guardarTextoODefecto("busq4", b4, BUSQ4_DEF); }
   if (a("dolbajo").length()) guardarEntero("dolbajo", a("dolbajo").toInt());
   if (a("dolalto").length()) guardarEntero("dolalto", a("dolalto").toInt()); guardarBool("apuja", servidor.hasArg("apuja"));
   guardarBool("adol", servidor.hasArg("adol")); guardarBool("agol", servidor.hasArg("agol")); guardarBool("af1", servidor.hasArg("af1"));
   if (a("tsurad").length()) guardarEntero("tsurad", a("tsurad").toInt());
   if (a("pujam").length()) guardarReal("pujam", real("pujam"));
   if (a("dolp").length()) guardarReal("dolp", real("dolp"));
-  t = a("equipos"); t.replace("\r", ""); guardarTexto("equipos", t);
-  String eq = a("f1eq"); eq.trim(); guardarTexto("f1eq", eq);
+  t = a("equipos"); t.replace("\r", ""); guardarTextoODefecto("equipos", t, EQUIPOS_DEF);
+  String eq = a("f1eq"); eq.trim(); guardarTextoODefecto("f1eq", eq, F1_EQUIPO_DEF);
   guardarEntero("luz", a("luz").toInt()); guardarEntero("brillo", a("brillo").toInt()); guardarEntero("lluvia", a("lluvia").toInt());
 }
 static void guardar() {

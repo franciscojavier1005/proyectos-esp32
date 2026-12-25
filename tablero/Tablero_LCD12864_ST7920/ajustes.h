@@ -216,7 +216,7 @@ void interpretarAjustes() {
 // lo que cambió en esta revisión (segundos por pantalla, ciudades con Pereira,
 // temas de noticias, equipos, noticias encendidas, silencio desde las 9 p. m. y las dos luces a la vez). La red Wi-Fi, las claves y
 // lo demás que usted guardó se conservan.
-#define AJUSTES_VERSION 23   // las redes de config.h van aparte, por huella (1.9.6)
+#define AJUSTES_VERSION 24   // las redes de config.h van aparte, por huella (1.9.6)
 String cambiarTemaMotoGP(const String& t) {
   const char* viejo = "MotoGP|MotoGP \"David Alonso\" OR Aprilia";
   int a = t.indexOf(viejo);
@@ -265,6 +265,7 @@ static inline uint32_t huellaRedesConfig() {
 static inline bool hayRedEnConfig() { return WIFI_SSID_DEF[0] || WIFI_SSID2_DEF[0] || WIFI_SSID3_DEF[0] || WIFI_SSID4_DEF[0]; }
 bool redesDeConfig = false;                         // true si en este arranque se tomaron las redes de config.h
 void liberarCopiaVieja();                           // cache.h (2.0.7)
+static bool igualDeFabrica(String v, const char* def);   // 2.0.12
 void migrarAjustes() {
   liberarCopiaVieja();                              // 2.0.7: primero libera la memoria de ajustes
   Preferences p; p.begin("tablero", false);
@@ -336,6 +337,15 @@ void migrarAjustes() {
   if (v < 23) {
     for (const char* k : {"dolbajo", "dolalto"})
       if (p.isKey(k) && p.getInt(k, -12345) == -12345 && p.getString(k, "").length()) { p.remove(k); Serial.printf("[Ajustes] %s estaba como texto: se borra\n", k); }
+  }
+  // 24 (25-dic-2026, 2.0.12): se borran las listas guardadas que son iguales a las de fábrica
+  if (v < 24) {
+    struct { const char* k; const char* d; } L[] = {{"principal", CIUDAD_PRINCIPAL_DEF}, {"ciudades", CIUDADES_DEF}, {"marea", MAREA_DEF},
+      {"monedas", MONEDAS_DEF}, {"acciones", ACCIONES_DEF}, {"temas", TEMAS_DEF}, {"busq1", BUSQ1_DEF}, {"busq2", BUSQ2_DEF},
+      {"busq3", BUSQ3_DEF}, {"busq4", BUSQ4_DEF}, {"equipos", EQUIPOS_DEF}, {"f1eq", F1_EQUIPO_DEF}, {"fichven", FICHAJES_VENTANAS_DEF}};
+    int n = 0;
+    for (auto& x : L) if (p.isKey(x.k) && igualDeFabrica(p.getString(x.k, ""), x.d)) { p.remove(x.k); n++; }
+    if (n) Serial.printf("[Ajustes] %d listas iguales a las de fábrica: se borran para liberar memoria\n", n);
   }
   if (v < 22) { p.putBool("autogh", true); String g = p.getString("urlgh", ""); if (!g.length() || g.indexOf("SU_USUARIO") >= 0) p.remove("urlgh"); }
   if (v < AJUSTES_VERSION) p.putInt("ajver", AJUSTES_VERSION);
@@ -535,6 +545,15 @@ int liberarHistoriales() {
 void borrarMemoriaAjustes() {
   Serial.println("[Ajustes] se borra toda la memoria de ajustes (pedido desde la página)");
   nvs_flash_erase(); nvs_flash_init();
+}
+// 2.0.12: las listas largas (temas, ciudades, equipos, búsquedas...) que quedan igual a las de
+// fábrica no se guardan: se borra la clave y la placa usa la de fábrica. Solo los temas ocupan
+// unos 2,5 KB; guardarlas sin cambios gastaba casi un tercio de la memoria de ajustes.
+static bool igualDeFabrica(String v, const char* def) { String d = def; v.replace("\r", ""); d.replace("\r", ""); v.trim(); d.trim(); return v == d; }
+void guardarTexto(const char* clave, const String& v);
+void guardarTextoODefecto(const char* clave, const String& v, const char* def) {
+  if (igualDeFabrica(v, def)) { Preferences p; p.begin("tablero", false); if (p.isKey(clave)) p.remove(clave); p.end(); return; }
+  guardarTexto(clave, v);
 }
 // 2.0.8: si una escritura falla (por ejemplo, la clave quedó guardada con otro tipo de dato por
 // una versión anterior), se borra esa clave y se escribe de nuevo una vez. Se anotan las que fallen.
