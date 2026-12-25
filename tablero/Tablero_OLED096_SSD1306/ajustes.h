@@ -5,6 +5,7 @@
 #pragma once
 #include <Preferences.h>
 #include <nvs_flash.h>        // 2.0.11: borrar la memoria de ajustes desde la página
+#include <nvs.h>              // 2.0.17: guardar directo y saber el motivo de un fallo
 #include "config.h"
 
 #define MAX_CIUDADES 20   // 1.9: 5 de Colombia y 15 del mundo = 5 pantallas llenas en la OLED
@@ -573,8 +574,27 @@ template <typename F> static bool escribirConReintento(const char* clave, F escr
   if (!ok) { p.remove(clave); ok = escribir(p); if (ok) Serial.printf("[Ajustes] %s se borró y se escribió de nuevo\n", clave); }
   p.end(); if (!ok) anotarFallo(clave); return ok;
 }
+// 2.0.17 (falla que él vio: «no aceptó 10 datos» con la memoria al 6 %): si un texto no se puede
+// guardar con Preferences, se intenta directo con la NVS del sistema, que además dice el motivo
+// exacto (el nombre del error queda en la página «No se guardó todo»).
+static bool textoDirectoNvs(const char* clave, const String& v, String& motivo) {
+  nvs_handle_t h; esp_err_t e = nvs_open("tablero", NVS_READWRITE, &h);
+  if (e == ESP_OK) { e = nvs_set_str(h, clave, v.c_str()); if (e == ESP_ERR_NVS_TYPE_MISMATCH) { nvs_erase_key(h, clave); e = nvs_set_str(h, clave, v.c_str()); }
+                     if (e == ESP_OK) e = nvs_commit(h); nvs_close(h); }
+  if (e != ESP_OK) motivo = esp_err_to_name(e);
+  return e == ESP_OK;
+}
+String motivoUltimoFallo;
 void guardarTexto(const char* clave, const String& v) {
-  escribirConReintento(clave, [&](Preferences& p) { return p.putString(clave, v) == v.length() && (!v.length() || p.getString(clave, "") == v); });
+  bool ok = escribirConReintento(clave, [&](Preferences& p) { return p.putString(clave, v) == v.length() && (!v.length() || p.getString(clave, "") == v); });
+  if (!ok) {
+    String m;
+    if (textoDirectoNvs(clave, v, m)) {               // segundo camino: funcionó, se quita de la lista de fallos
+      fallosGuardado--;                               // el fallo recién anotado es el último de la lista
+      if (fallosClaves.endsWith(clave)) { fallosClaves = fallosClaves.substring(0, fallosClaves.length() - strlen(clave)); while (fallosClaves.endsWith(", ")) fallosClaves = fallosClaves.substring(0, fallosClaves.length() - 2); }
+      Serial.printf("[Ajustes] %s se guardó por el segundo camino\n", clave);
+    } else { fallosClaves += " («" + m + "»)"; motivoUltimoFallo = m; }
+  }
 }
 void guardarEntero(const char* clave, int v) { escribirConReintento(clave, [&](Preferences& p) { return p.putInt(clave, v) > 0; }); }
 void guardarReal(const char* clave, float v) { escribirConReintento(clave, [&](Preferences& p) { return p.putFloat(clave, v) > 0; }); }
