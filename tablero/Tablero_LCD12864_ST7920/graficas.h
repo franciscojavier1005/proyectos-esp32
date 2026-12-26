@@ -211,9 +211,9 @@ void dibujarCacaoSemanas() {
   float lo = floorf(mn * 0.96f / 500) * 500, hi = mx * 1.01f; if (hi - lo < 1000) hi = lo + 1000;
   int aC = altoFuente(F_CHICA), aT = altoFuente(TAM == 0 ? F_TXT : F_NEG);
   int yV = top + aT + (TAM == 0 ? 2 : 6), yT = yV + (TAM == 0 ? 3 : 8), yB = H - aC - (TAM == 0 ? 4 : 5);
-  char v[24]; fmtNum(semCacao[n - 1].valor, 0, v, sizeof v);
+  char v[24]; fmtNum(semCacao[n - 1].valor, 0, v, sizeof v); conPesos(v, sizeof v);   // 2.0.27: $
   fuente(TAM == 0 ? F_TXT : F_NEG); texto(2, yV, v, COL.ambar);
-  if (TAM > 0) { int xv = 2 + ancho(v) + 4; fuente(F_CHICA); texto(xv, yV, "COP/kg", COL.tenue); }
+  if (TAM > 0) { int xv = 2 + ancho(v) + 4; fuente(F_CHICA); texto(xv, yV, "$/kg", COL.tenue); }
   float pc = (semCacao[n - 1].valor / semCacao[0].valor - 1) * 100; int sem = (int)((semCacao[n - 1].dia - semCacao[0].dia + 3) / 7); if (sem < 1) sem = 1;
   char d[32], p[12]; fmtNum(fabsf(pc), fabsf(pc) < 10 ? 1 : 0, p, sizeof p);
   snprintf(d, sizeof d, "%s%s %% en %d sem.", pc >= 0 ? "+" : "-", p, sem);

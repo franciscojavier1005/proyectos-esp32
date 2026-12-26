@@ -25,7 +25,7 @@ jobs:
       - name: Compilar las tres pantallas
         run: |
           set -e
-          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs,FlashSize=4M"
+          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs,FlashSize=4M,FlashMode=dio"   # 2.0.22: DIO, igual que su Arduino IDE (QIO dejaba la memoria sin guardar tras actualizar)
           mkdir -p salida
           for par in Tablero_OLED13_SH1106:SH1106_128x64 Tablero_OLED096_SSD1306:SSD1306_128x64 Tablero_LCD12864_ST7920:ST7920_128x64; do
             car=${par%%:*}; pan=${par##*:}

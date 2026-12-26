@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.18 PARA: OLED de 0,96" (controlador SSD1306)
+//  VERSIÓN 2.0.28 PARA: OLED de 0,96" (controlador SSD1306)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,8 +11,8 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.18"
-#define VERSION_FECHA  "25-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
+#define VERSION        "2.0.28"
+#define VERSION_FECHA  "26-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
 // 1) PANTALLA: deje UNA sola línea sin comentar
@@ -26,6 +26,36 @@
 //#define PANTALLA_ST7789_240x280    // TFT 1,69" SPI (ST7789, esquinas redondas)
 //#define PANTALLA_ST7789_240x320    // TFT 2,0" SPI (ST7789)
 //#define PANTALLA_ILI9341_320x240   // TFT 2,8" SPI (ILI9341, sin táctil). Use ROTACION 1 o 3 (apaisada)
+
+// 2.0.25: nombre de la pantalla para mostrarlo arriba en Ajustes
+#if defined(PANTALLA_SSD1306_128x64)
+#define TITULO_TABLERO  "Tablero OLED 0,96"
+#define NOMBRE_PANTALLA "OLED 0,96\" (SSD1306)"
+#elif defined(PANTALLA_SH1106_128x64)
+#define TITULO_TABLERO  "Tablero OLED 1,3"
+#define NOMBRE_PANTALLA "OLED 1,3\" (SH1106)"
+#elif defined(PANTALLA_ST7920_128x64)
+#define TITULO_TABLERO  "Tablero LCD gráfica"
+#define NOMBRE_PANTALLA "LCD gráfica 12864 (ST7920)"
+#elif defined(PANTALLA_ST7735_128x128)
+#define TITULO_TABLERO  "Tablero TFT 1,44"
+#define NOMBRE_PANTALLA "TFT 1,44\" (ST7735)"
+#elif defined(PANTALLA_ST7789_240x240)
+#define TITULO_TABLERO  "Tablero TFT 1,3"
+#define NOMBRE_PANTALLA "TFT 1,3\" (ST7789 240x240)"
+#elif defined(PANTALLA_ST7789_240x280)
+#define TITULO_TABLERO  "Tablero TFT 1,69"
+#define NOMBRE_PANTALLA "TFT 1,69\" (ST7789 240x280)"
+#elif defined(PANTALLA_ST7789_240x320)
+#define TITULO_TABLERO  "Tablero TFT 2,0"
+#define NOMBRE_PANTALLA "TFT 2,0\" (ST7789 240x320)"
+#elif defined(PANTALLA_ILI9341_320x240)
+#define TITULO_TABLERO  "Tablero TFT 2,8"
+#define NOMBRE_PANTALLA "TFT 2,8\" (ILI9341)"
+#else
+#define TITULO_TABLERO  "Tablero ESP32-C3"
+#define NOMBRE_PANTALLA "pantalla sin definir"
+#endif
 
 #if defined(PANTALLA_ILI9341_320x240)
 #define ROTACION_PANTALLA  1         // 2,8": apaisada 320x240 (3 = apaisada al revés)
@@ -80,7 +110,8 @@
 #endif
 // 2.0.4 (pedido suyo): volumen del zumbador pasivo, de 0 a 128 (128 = lo más fuerte; es el ancho
 // del pulso). Las melodías van a media fuerza y el tono de espera al conectar, bajito.
-#define VOLUMEN_MELODIA  48
+#define VOLUMEN_MELODIA  48   // 2.0.27: ya no se usa; el volumen se elige en Ajustes (VOLUMEN_PCT_DEF)
+#define VOLUMEN_PCT_DEF  38   // 2.0.27: volumen de melodías y avisos de fábrica, en % (38 % = 48 de 128)
 #define VOLUMEN_ESPERA   12
 #define PIN_LUZ        0    // LED RGB: pin del ROJO | LED rojo simple: su pin
 #define PIN_LUZ_VERDE  20   // solo LED RGB de 4 patas
@@ -247,6 +278,7 @@
 // 2.0.5 (24-dic): actualización sola desde GitHub. Carpeta pública del repositorio proyectos-esp32
 // donde la tarea automática de GitHub deja version.txt, manifiesto.txt y un .bin por pantalla.
 // Se puede cambiar en Ajustes. La placa revisa 3 minutos después de arrancar y luego cada 6 horas.
+#define AUTO_GITHUB_DEF    false   // 2.0.19: buscar versión nueva sola. Apagada mientras se revisa la pérdida de ajustes en las OLED
 #define URL_GITHUB_DEF     "https://raw.githubusercontent.com/franciscojavier1005/proyectos-esp32/main/tablero/binarios/"
 #define HORAS_REVISAR_GITHUB 6
 // 2.0.5 (24-dic, pedido suyo): aviso de fichajes del América de Cali (titulares de Google Noticias)
@@ -345,7 +377,7 @@
 // Carbón térmico (futuro de Róterdam en Yahoo). Si lo prefiere de cobre, cambie a
 // "HG=F" y "Cobre USD/lb".
 #define CARBON_SIMBOLO      "MTF=F"
-#define CARBON_NOMBRE       "Carbón USD/t"
+#define CARBON_NOMBRE       "Carbón US$/t"
 // 1.4: cobre (USD por libra), azúcar n.º 11 (centavos de USD por libra) y arroz
 // en cáscara (USD por quintal de 100 lb; si Yahoo lo da en centavos, se divide)
 #define COBRE_SIMBOLO       "HG=F"

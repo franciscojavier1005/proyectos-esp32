@@ -28,6 +28,7 @@
 #include "avisos.h"
 #include "web.h"
 #include "cache.h"
+#include "diag.h"       // 2.0.19: diagnóstico de la memoria al arrancar
 #include "villancicos.h"   // 1.5
 #include "contenidos_familia.h"   // 1.9: versículo, dato curioso, frases, consejos de la casa (compartido con la matriz)
 
@@ -279,6 +280,19 @@ const char* tocarVillancicoSinPausa(int i) {
   tocarMelodia(bufVillancico, k);
   return v.nombre;
 }
+// 2.0.21: cuánto dura (en segundos, redondeado hacia arriba) el villancico número i
+uint32_t segVillancico(int i) {
+  if (N_VILLANCICOS == 0) return 0;
+  const Villancico& v = VILLANCICOS[((i % N_VILLANCICOS) + N_VILLANCICOS) % N_VILLANCICOS];
+  uint32_t ms = 0; for (uint16_t j = 0; j < v.n && j < 100; j++) ms += v.notas[j].ms;
+  return (ms + 999) / 1000;
+}
+// 2.0.21: «Son las 3:00 p. m.» (como se dice en Colombia)
+void textoHoraEnPunto(int h24, char* b, size_t n) {
+  int h = h24 % 12; if (h == 0) h = 12;
+  snprintf(b, n, "Son las %d:00 %s", h, h24 < 12 ? "a. m." : "p. m.");
+  if (h == 1) snprintf(b, n, "Es la 1:00 %s", h24 < 12 ? "a. m." : "p. m.");
+}
 void construirOrden() {
   nOrden = 0;
   auto p = [](uint8_t pg, uint8_t a = 0) { if (nOrden < 96) orden[nOrden++] = {pg, a}; };
@@ -405,21 +419,23 @@ void llenarMundo() {
     agregar(TAM == 0 ? MUNDO[i].corto : MUNDO[i].nombre, h, i == 0 ? COL.ambar : COL.texto, dd > 0 ? "mañana" : (dd < 0 ? "ayer" : ""), COL.tenue);
   }
 }
+// 2.0.27 (pedido suyo, 26-dic): en pantalla los pesos llevan $ y los dólares US$ (antes COP y USD)
+void conPesos(char* v, size_t n) { if (!v[0] || v[0] == '-') return; char t[24]; snprintf(t, sizeof(t), "$%s", v); snprintf(v, n, "%s", t); }
 void llenarDivisas(int grupo = 0) {
   filasLimpiar(); char v[24], e[16];
   if (grupo == 0) {
     // 2.0.3 (pedido suyo): el dólar siempre destacado (el valor en un recuadro lleno, quieto, sin parpadear)
-    num(trm, 2, v, sizeof(v)); agregar("Dólar TRM", v, COL.verde, trmFecha); conTend(tendencia(trm, trmAnterior)); filas[nFilas - 1].resalta = true;
+    num(trm, 2, v, sizeof(v)); conPesos(v, sizeof(v)); agregar(TAM == 0 ? "TRM" : "Dólar TRM", v, COL.verde, trmFecha); conTend(tendencia(trm, trmAnterior)); filas[nFilas - 1].resalta = true;
     if (!isnan(dolar.precio) && !datoViejo(ahoraLocal(), fDolar.cuando, 60)) {      // mercado en vivo (Yahoo)
       int t = tendenciaVar(dolar.var);
-      num(dolar.precio, 2, v, sizeof(v)); pctSin(dolar.var, e, sizeof(e)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v, COL.texto, e, colorTend(t)); conTend(t); filas[nFilas - 1].resalta = true;
+      num(dolar.precio, 2, v, sizeof(v)); conPesos(v, sizeof(v)); pctSin(dolar.var, e, sizeof(e)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v, COL.texto, e, colorTend(t)); conTend(t); filas[nFilas - 1].resalta = true;
     } else if (!isnan(usdMercado)) {
-      num(usdMercado, 2, v, sizeof(v)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v); conTend(ref.tend(REF_USD, usdMercado)); filas[nFilas - 1].resalta = true;
+      num(usdMercado, 2, v, sizeof(v)); conPesos(v, sizeof(v)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v); conTend(ref.tend(REF_USD, usdMercado)); filas[nFilas - 1].resalta = true;
     }
   }
   for (int i = 0; i < AJ.nMonedas; i++) {
     if (regionMoneda(AJ.monedas[i]) != grupo) continue;
-    num(monedaCop[i], 2, v, sizeof(v));
+    num(monedaCop[i], 2, v, sizeof(v)); conPesos(v, sizeof(v));
     char hz[24]; horaEnZona(zonaDeMoneda(AJ.monedas[i]), hz, sizeof(hz));   // 2.0: la hora del país de la moneda
     const char* cm = ciudadDeMoneda(AJ.monedas[i]);
     if (TAM == 2 && cm && hz[0]) { char t2[24]; snprintf(t2, sizeof(t2), "%s %s", cm, hz); snprintf(hz, sizeof(hz), "%s", t2); }   // 2.0.1
@@ -432,13 +448,13 @@ void llenarCripto() {
   // y Solana, XRP, BNB y Cardano en dólares
   filasLimpiar(); char v[24], e[16]; int t;
   t = tendenciaVar(btc.var);
-  num(btc.usd, 2, v, sizeof(v)); pctSin(btc.var, e, sizeof(e)); agregar("BTC USD", v, COL.texto, e, colorTend(t)); conTend(t);
-  num(btc.cop / 1e6, 2, v, sizeof(v)); strlcat(v, " M", sizeof(v)); agregar("BTC COP", isnan(btc.cop) ? "--" : v); conTend(t);
+  num(btc.usd, 2, v, sizeof(v)); pctSin(btc.var, e, sizeof(e)); agregar("BTC US$", v, COL.texto, e, colorTend(t)); conTend(t);
+  num(btc.cop / 1e6, 2, v, sizeof(v)); strlcat(v, " M", sizeof(v)); agregar("BTC $", isnan(btc.cop) ? "--" : v); conTend(t);
   t = tendenciaVar(eth.var);
-  num(eth.usd, 2, v, sizeof(v)); pctSin(eth.var, e, sizeof(e)); agregar("ETH USD", v, COL.texto, e, colorTend(t)); conTend(t);
-  num(eth.cop / 1e6, 2, v, sizeof(v)); strlcat(v, " M", sizeof(v)); agregar("ETH COP", isnan(eth.cop) ? "--" : v); conTend(t);
+  num(eth.usd, 2, v, sizeof(v)); pctSin(eth.var, e, sizeof(e)); agregar("ETH US$", v, COL.texto, e, colorTend(t)); conTend(t);
+  num(eth.cop / 1e6, 2, v, sizeof(v)); strlcat(v, " M", sizeof(v)); agregar("ETH $", isnan(eth.cop) ? "--" : v); conTend(t);
   for (int i = 0; i < N_ALT; i++) {
-    char et[12]; snprintf(et, sizeof(et), "%s USD", CRIPTO_COD[i]);
+    char et[12]; snprintf(et, sizeof(et), "%s US$", CRIPTO_COD[i]);
     t = tendenciaVar(alt[i].var);
     num(alt[i].usd, 2, v, sizeof(v)); pctSin(alt[i].var, e, sizeof(e)); agregar(et, v, COL.texto, e, colorTend(t)); conTend(t);
   }
@@ -446,7 +462,7 @@ void llenarCripto() {
 // ---------- Materias primas (+ conversión a pesos con la TRM) ----------
 // 1.4 (20-dic): cuatro pantallas de 4 filas, cada una con su título: metales, energía, agro y
 // granos. El cacao tiene su propia pantalla. Los precios en "kg" son pesos por kilo.
-const char* const TIT_MATERIAS[4] = {"Metales USD", "Energía", "Agro", "Granos y gas"};
+const char* const TIT_MATERIAS[4] = {"Metales US$", "Energía", "Agro", "Granos y gas"};
 void filaMateria(const char* et, int i, float precio) {      // una fila con su variación del día
   char v[24], e[16]; int t = tendenciaVar(materia[i].var);
   num(precio, 2, v, sizeof(v)); pctSin(materia[i].var, e, sizeof(e));
@@ -456,29 +472,29 @@ void llenarMaterias(int grupo = 0) {
   filasLimpiar(); char v[24];
   float tasa = !isnan(trm) ? trm : usdMercado;
   if (grupo == 0) {                                            // metales, USD (onza troy y libra)
-    const char* nomMetal[3] = {TAM == 0 ? "Oro oz" : "Oro USD/oz", TAM == 0 ? "Plata oz" : "Plata USD/oz", TAM == 0 ? "Platino oz" : "Platino USD/oz"};
+    const char* nomMetal[3] = {TAM == 0 ? "Oro oz" : "Oro US$/oz", TAM == 0 ? "Plata oz" : "Plata US$/oz", TAM == 0 ? "Platino oz" : "Platino US$/oz"};
     for (int i = 0; i < 3; i++) {
       int t = ref.tend(REF_METAL0 + i, metalUsd[i]);
       num(metalUsd[i], 2, v, sizeof(v)); agregar(nomMetal[i], v, i == 0 ? COL.ambar : COL.texto); conTend(t);
     }
-    filaMateria(TAM == 0 ? "Cobre lb" : "Cobre USD/lb", 5, materia[5].precio);
+    filaMateria(TAM == 0 ? "Cobre lb" : "Cobre US$/lb", 5, materia[5].precio);
   } else if (grupo == 1) {                                     // energía (Colombia vende su crudo con referencia al Brent)
-    filaMateria(TAM == 0 ? "Brent" : "Brent USD", 1, materia[1].precio);
-    filaMateria(TAM == 0 ? "WTI" : "WTI USD", 0, materia[0].precio);
+    filaMateria(TAM == 0 ? "Brent" : "Brent US$", 1, materia[1].precio);
+    filaMateria(TAM == 0 ? "WTI" : "WTI US$", 0, materia[0].precio);
     filaMateria(TAM == 0 ? "Carbón t" : CARBON_NOMBRE, 4, materia[4].precio);
-    filaMateria(TAM == 0 ? "Gas nat." : "Gas natural USD/MMBtu", 10, materia[10].precio);
+    filaMateria(TAM == 0 ? "Gas nat." : "Gas natural US$/MMBtu", 10, materia[10].precio);
   } else if (grupo == 2) {                                     // agro
     float cafe = materia[2].precio / 100.0f;                   // Yahoo da el café en centavos de dólar por libra
-    filaMateria(TAM == 0 ? "Café lb" : "Café USD/lb", 2, cafe);
-    filaMateria(TAM == 0 ? "Café kg" : "Café COP/kg", 2, cafe * 2.20462f * tasa);
-    filaMateria(TAM == 0 ? "Azúcar kg" : "Azúcar COP/kg", 6, materia[6].precio / 100.0f * 2.20462f * tasa);
+    filaMateria(TAM == 0 ? "Café lb" : "Café US$/lb", 2, cafe);
+    filaMateria(TAM == 0 ? "Café kg" : "Café $/kg", 2, cafe * 2.20462f * tasa);
+    filaMateria(TAM == 0 ? "Azúcar kg" : "Azúcar $/kg", 6, materia[6].precio / 100.0f * 2.20462f * tasa);
     float arroz = materia[7].precio > 100 ? materia[7].precio / 100.0f : materia[7].precio;   // por si llega en centavos
-    filaMateria(TAM == 0 ? "Arroz kg" : "Arroz COP/kg", 7, arroz * tasa / 45.3592f);          // quintal = 45,36 kg
+    filaMateria(TAM == 0 ? "Arroz kg" : "Arroz $/kg", 7, arroz * tasa / 45.3592f);          // quintal = 45,36 kg
   } else {                                                     // granos (bushel) y gas de cilindro
-    filaMateria(TAM == 0 ? "Maíz kg" : "Maíz COP/kg", 8, materia[8].precio / 100.0f * tasa / 25.4012f);   // bushel de maíz = 25,4 kg
-    filaMateria(TAM == 0 ? "Trigo kg" : "Trigo COP/kg", 11, materia[11].precio / 100.0f * tasa / 27.2155f); // bushel de trigo = 27,2 kg
-    filaMateria(TAM == 0 ? "Soya kg" : "Soya COP/kg", 12, materia[12].precio / 100.0f * tasa / 27.2155f);
-    filaMateria(TAM == 0 ? "GLP kg" : "Propano (GLP) COP/kg", 9, materia[9].precio * tasa / 1.923f);       // galón = 1,92 kg
+    filaMateria(TAM == 0 ? "Maíz kg" : "Maíz $/kg", 8, materia[8].precio / 100.0f * tasa / 25.4012f);   // bushel de maíz = 25,4 kg
+    filaMateria(TAM == 0 ? "Trigo kg" : "Trigo $/kg", 11, materia[11].precio / 100.0f * tasa / 27.2155f); // bushel de trigo = 27,2 kg
+    filaMateria(TAM == 0 ? "Soya kg" : "Soya $/kg", 12, materia[12].precio / 100.0f * tasa / 27.2155f);
+    filaMateria(TAM == 0 ? "GLP kg" : "Propano (GLP) $/kg", 9, materia[9].precio * tasa / 1.923f);       // galón = 1,92 kg
   }
 }
 // ---------- Cacao (1.4, 20-dic: pantalla propia) ----------
@@ -487,12 +503,12 @@ void llenarMaterias(int grupo = 0) {
 void llenarCacao() {
   filasLimpiar(); char v[24];
   float tasa = !isnan(trm) ? trm : usdMercado;
-  filaMateria(TAM == 0 ? "Bolsa t" : "Bolsa NY USD/t", 3, materia[3].precio);
-  filaMateria(TAM == 0 ? "Bolsa kg" : "Bolsa NY COP/kg", 3, materia[3].precio * tasa / 1000.0f);
+  filaMateria(TAM == 0 ? "Bolsa t" : "Bolsa NY US$/t", 3, materia[3].precio);
+  filaMateria(TAM == 0 ? "Bolsa kg" : "Bolsa NY $/kg", 3, materia[3].precio * tasa / 1000.0f);
   // 1.6: el kilo en Colombia tiene su propia pantalla (la primera, quieta y parpadeando)
   float dif = AJ.cacaoRef - materia[3].precio * tasa / 1000.0f;   // lo que paga el mercado nacional frente a la bolsa
-  if (isnan(dif)) agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa COP/kg", "--");
-  else { num(dif, 0, v, sizeof(v)); agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa COP/kg", v, dif >= 0 ? COL.verde : COL.rojo); }
+  if (isnan(dif)) agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa $/kg", "--");
+  else { num(dif, 0, v, sizeof(v)); agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa $/kg", v, dif >= 0 ? COL.verde : COL.rojo); }
 }
 // 1.6 (21-dic): el kilo de cacao en Colombia (referencia nacional, Agronet) en número grande,
 // quieto y parpadeando AJ.segCacao segundos (10 de fábrica), antes de la tabla de la bolsa.
@@ -508,7 +524,7 @@ void dibujarCacaoColombia() {
   fuente(F_TXT); textoCentro(yE, suma ? (TAM == 0 ? "Kilo en Tumaco" : "Kilo de cacao seco en Tumaco")
                                       : (TAM == 0 ? "Kilo en Colombia" : "Kilo de cacao seco en Colombia"), COL.texto);
   // 2.0.1 (pedido suyo): redondeado hacia arriba al siguiente múltiplo de 500 (16.428 → 16.500)
-  num(kiloCacaoTumaco(AJ.cacaoRef, suma ? AJ.cacaoSuma : 0), 0, v, sizeof(v)); snprintf(l, sizeof(l), "%s COP", v);
+  num(kiloCacaoTumaco(AJ.cacaoRef, suma ? AJ.cacaoSuma : 0), 0, v, sizeof(v)); snprintf(l, sizeof(l), "$%s", v);
   fuente(F_GRANDE);
   int hG = TAM == 0 ? 14 : (TAM == 1 ? 18 : 24);
   int yN = yE + hG + (TAM == 0 ? 5 : 10);
@@ -525,8 +541,8 @@ void dibujarCacaoColombia() {
   // debajo, de dónde sale: «Agronet dic 15.928 +500»; si la placa no logró leer Agronet en su
   // última vuelta, lo dice: «Agronet dic (guardado)», para que se sepa que es el último leído.
   char sm[12]; num(AJ.cacaoSuma, 0, sm, sizeof(sm)); num(AJ.cacaoRef, 0, v, sizeof(v));
-  if (!cacaoAgronetLeido) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s (guardado)" : "Agronet %s: %s COP (guardado, sin leer hoy)", AJ.cacaoRefFecha.c_str(), v);
-  else if (suma) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s %s +%s" : "Agronet %s: %s COP + %s en Tumaco", AJ.cacaoRefFecha.c_str(), v, sm);
+  if (!cacaoAgronetLeido) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s (guardado)" : "Agronet %s: $%s (guardado, sin leer hoy)", AJ.cacaoRefFecha.c_str(), v);
+  else if (suma) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s %s +%s" : "Agronet %s: $%s + %s en Tumaco", AJ.cacaoRefFecha.c_str(), v, sm);
   else snprintf(l, sizeof(l), "Agronet %s", AJ.cacaoRefFecha.c_str());
   fuente(TAM == 0 ? F_CHICA : F_TXT); if (ancho(l) > W - 2) { fuente(TAM == 0 ? u8g2_font_helvR08_tf : F_CHICA); }
   textoCentro(yN + (TAM == 0 ? 12 : altoLinea + 6), l, COL.tenue);
@@ -749,7 +765,7 @@ void dibujarTumaco() {
   int yT  = top + (TAM == 0 ? 27 : (TAM == 1 ? 38 : 62));   // línea base de la temperatura
   int y1  = top + (TAM == 0 ? 10 : (TAM == 1 ? 13 : 24));   // columna derecha: 1.ª línea
   int dyC = TAM == 0 ? 12 : (TAM == 1 ? 14 : 28);           // y su paso
-  icono(1, top + 1, s, clima.codigo, clima.dia); pantallaAnimada = true;   // 2.0.1: el ícono se anima
+  iconoAnimado(1, top + 1, s, clima.codigo, clima.dia); pantallaAnimada = true;   // 2.0.1: el ícono se anima; 2.0.28: con todos los cielos
   fmtNum(clima.temp, 0, t, sizeof(t)); strlcat(t, "°", sizeof(t));
   // columna derecha
   fuente(F_TXT);
@@ -1219,6 +1235,55 @@ FormaAviso formaAviso(const char* t1, const char* t2, const char* t3) {
   return A;
 }
 // ---------- Alerta general: tsunami, puja muy alta, dólar, gol, Fórmula 1 ----------
+// 2.0.22: gotas cayendo de una nube (y un rayo si es tormenta) mientras suena la melodía de lluvia
+void dibujarLluviaAnimada(uint16_t fondo, uint16_t tinta) {
+  uint32_t t = millis() - alerta.desde;
+  bool tormenta = !strncmp(alerta.t1, "Tormenta", 8);
+  int cx = W / 2, cy = H / 6 + (TAM == 0 ? 2 : 6), r = H / 9 + 1;      // nube: tres bultos y una base
+  dsp.fillCircle(cx - r - r / 2, cy + r / 3, r * 3 / 4, tinta); dsp.fillCircle(cx, cy, r, tinta);
+  dsp.fillCircle(cx + r + r / 2, cy + r / 3, r * 3 / 4, tinta);
+  dsp.fillRect(cx - 2 * r, cy + r / 3, 4 * r, r * 3 / 4 + 1, tinta);
+  fuente(F_TXT); int y0 = cy + r + 3, y1 = H - altoLinea - 3;          // zona de las gotas, sobre el letrero (no lo tocan)
+  int nG = TAM == 0 ? 18 : 34, largo = TAM == 0 ? 3 : 7;
+  for (int i = 0; i < nG; i++) {
+    int x = 4 + (i * 53 + 17) % (W - 8);
+    uint32_t vel = (uint32_t)(H * (70 + (i * 29) % 50)) / 64;          // pixeles por segundo, distinta para cada gota
+    int y = y0 + (int)((t * vel / 1000 + i * 37) % (uint32_t)(y1 - y0));
+    dsp.drawFastVLine(x, y, largo, tinta);
+    if (y + largo >= y1) { y = y1 - largo; dsp.drawFastHLine(x - 1, y1, 3, tinta); } // salpica al llegar abajo
+  }
+  if (tormenta && (t % 1400) < 140) {                                   // rayo: zigzag corto cada 1,4 s
+    int bx = cx + r / 2, by = cy + r;
+    dsp.drawLine(bx, by, bx - 4, by + H / 6, tinta); dsp.drawLine(bx - 4, by + H / 6, bx + 2, by + H / 6, tinta);
+    dsp.drawLine(bx + 2, by + H / 6, bx - 3, by + H / 3, tinta);
+  }
+  fuente(F_TXT); textoCentro(H - 2, alerta.t1, tinta);                 // el nombre del aviso abajo (nunca sola la pantalla)
+}
+// 2.0.24 (26-dic, pedido suyo): confeti para los triunfos colombianos. Papelitos de tamaños
+// distintos que caen meciéndose de lado a lado; el nombre del aviso va abajo.
+void dibujarConfeti(uint16_t fondo, uint16_t tinta) {
+  uint32_t t = millis() - alerta.desde;
+  fuente(F_TXT); int yMax = H - altoLinea - 3;
+  int n = TAM == 0 ? 36 : 70;
+#if ES_COLOR
+  static const uint16_t COLS[5] = {RGB565(0xFF, 0xD2, 0x00), RGB565(0x00, 0x38, 0xA8), RGB565(0xCE, 0x11, 0x26), RGB565(0xFF, 0xFF, 0xFF), RGB565(0x2E, 0xCC, 0x71)};
+#endif
+  for (int i = 0; i < n; i++) {
+    uint32_t vel = (uint32_t)(H * (35 + (i * 17) % 40)) / 64;           // pixeles por segundo
+    int y = (int)((t * vel / 1000 + i * 41) % (uint32_t)(yMax + 6)) - 4;
+    float fase = (t / 1000.0f) * (2.0f + (i % 5) * 0.6f) + i;
+    int x = 3 + (i * 47 + 13) % (W - 6) + (int)(sinf(fase) * (TAM == 0 ? 3 : 6));
+    int lado = TAM == 0 ? 1 + (i % 3) : 2 + (i % 3);
+    if (y < 0 || y + lado > yMax) continue;
+    uint16_t c = tinta;
+#if ES_COLOR
+    c = COLS[i % 5];
+#endif
+    if ((i + (int)(t / 250)) % 3 == 0) dsp.drawFastHLine(x, y + lado / 2, lado + 1, c);   // papelito de canto, gira
+    else dsp.fillRect(x, y, lado, lado, c);
+  }
+  textoCentro(H - 2, alerta.t1, tinta);
+}
 void dibujarAlertaGeneral() {
   uint16_t base;
   switch (alerta.tipo) {
@@ -1236,6 +1301,7 @@ void dibujarAlertaGeneral() {
   }
   uint16_t fondo, tinta; coloresAlerta(base, fondo, tinta);
   limpiar(fondo);
+  if (lluviaAnimando()) { if (alerta.tipo == AL_TRIUNFO) dibujarConfeti(fondo, tinta); else dibujarLluviaAnimada(fondo, tinta); return; }   // 2.0.22 y 2.0.24
   if (alerta.tipo == AL_NOTICIA) {                // 1.4: el titular a pantalla completa
     // 1.4: el título va entero a la izquierda; la fuente, a la derecha solo en el espacio que
     // sobra (recortada o fuera), para que nunca se monten una sobre la otra
@@ -1291,7 +1357,7 @@ void dibujarDolar() {
   } else { int y = top + altoLinea; texto(2, y, "Cargando dólar...", COL.tenue); return; }
   int t = tendenciaVar(varPct);
   char v[24], e[16];
-  fmtNum(actual, 2, v, sizeof(v)); pctSin(varPct, e, sizeof(e));
+  fmtNum(actual, 2, v, sizeof(v)); conPesos(v, sizeof(v)); pctSin(varPct, e, sizeof(e));
   // renglón de arriba: valor grande, flecha y porcentaje
   int y = top + altoLinea + (TAM == 2 ? 14 : 1);
   fuente(TAM == 2 ? F_GRANDE : F_NEG);
@@ -1342,7 +1408,7 @@ void dibujarSemana() {
   float varPct = (primero > 0) ? (actual / primero - 1.0f) * 100.0f : NAN;
   int t = tendenciaVar(varPct);
   char v[24], e[16];
-  fmtNum(actual, 2, v, sizeof(v)); pctSin(varPct, e, sizeof(e));
+  fmtNum(actual, 2, v, sizeof(v)); conPesos(v, sizeof(v)); pctSin(varPct, e, sizeof(e));
   int y = top + altoLinea + (TAM == 2 ? 14 : 0);
   fuente(TAM == 2 ? F_GRANDE : F_NEG); texto(2, y, v, COL.texto);
   fuente(F_TXT);
@@ -1924,7 +1990,7 @@ void dibujarPaso(const Paso& s, int sub) {
                      else { llenarCacao(); dibujarFilas(TAM == 0 ? "Cacao bolsa NY" : "Cacao, bolsa NY", COL.ambar, sub - 1 - (hayGraficaCacao() ? 1 : 0)); } break;
     case P_RELOJ:    dibujarReloj(); break;
     case P_NOCHE:    dibujarNoche(); break;
-    case P_ACCIONES: llenarAcciones(s.arg); dibujarFilas(s.arg == 1 ? (TAM == 0 ? "Colombianas" : "Acciones colombianas USD") : (TAM == 0 ? "Tecnológicas" : "Tecnológicas USD"), COL.menta, sub); break;
+    case P_ACCIONES: llenarAcciones(s.arg); dibujarFilas(s.arg == 1 ? (TAM == 0 ? "Colombianas" : "Acciones colombianas US$") : (TAM == 0 ? "Tecnológicas" : "Tecnológicas US$"), COL.menta, sub); break;
     case P_INDICES:  llenarAcciones(2); dibujarFilas("Índices de bolsa", COL.menta, sub); break;
     case P_BUSQ:     dibujarBusq(s.arg, sub); break;
     case P_DETALLE:  dibujarDetalleGrafica(sub); break;   // 2.0.5
@@ -2350,11 +2416,16 @@ void alConectar() {
 void siguientePaso();
 void setup() {
   Serial.begin(115200);
+  diagnosticoAlArrancar();                         // 2.0.19: antes de tocar nada, qué hay en la memoria
+  { int n = restaurarCopiaCompleta();              // 2.0.19: si la memoria amaneció vacía, se repone TODO de la copia
+    if (n) diagGuardar("Copia completa repuesta: " + String(n) + " ajustes\n"); }
   otaArranque();                                   // 2.0.5: si la versión nueva no arranca bien, vuelve a la anterior
   cargarAjustes();
   if (restaurarRespaldo()) cargarAjustes();        // 2.0.16: memoria sin redes: se recuperan de la copia de respaldo
   aplicarRespaldoRedes();                          // 2.0.18: si la memoria aún no tiene redes, se usan las del archivo
   respaldarAjustes();                              // 2.0.16: y la copia queda al día
+  respaldarTodo(false);                            // 2.0.19: copia completa de todos los ajustes
+  Serial.printf("[Diagnóstico] después de cargar: %s", diagMemoriaAhora().c_str());
   // 2.0.5: los nombres de la casa salen de Ajustes (en el código solo hay nombres de ejemplo)
   CASA.familia = AJ.casaFamilia.c_str();
   CASA.nino = AJ.casaNino.length() ? AJ.casaNino.c_str() : PRIV_NINO;
@@ -2499,6 +2570,13 @@ void loop() {
 
   // alarma de sismo: pantalla fija mientras dure
   bool alertaSismo = alertaFuerteActiva() || (aviso.nivel == SIS_AVISO && !aviso.silenciado);
+  // 2.0.21 (26-dic, pedido suyo: «sin perder la secuencia»): al entrar un aviso se anota en qué
+  // pantalla, en qué parte y cuánto le faltaba; al terminar, sigue justo ahí.
+  static int subAntesAviso = 0; static uint32_t restaAntesAviso = 0;
+  if (!mostrandoAlerta && (alertaSismo || alertaGeneralActiva() || nColaAvisos > 0)) {
+    uint32_t pasado = millis() - inicioPaso;
+    subAntesAviso = subActual; restaAntesAviso = pasado < duracionPaso ? duracionPaso - pasado : 0;
+  }
   if (alertaSismo) {
     static uint32_t tAlerta = 0; static int subA = 0;
     bool redibujar = cambioFase && alertaFuerteActiva();
@@ -2512,10 +2590,20 @@ void loop() {
   // alertas generales (tsunami, puja, dólar, gol, F1): interrumpen la rotación y parpadean
   sacarDeCola();                                 // 2.0.6: si terminó un aviso, sale el que esperaba su turno
   if (alertaGeneralActiva()) {
-    if (!mostrandoAlerta || alerta.nueva || cambioFase) {
-      alerta.nueva = false; mostrandoAlerta = true;
+    // 2.0.22: con lluvia, la animación se redibuja seguido (la LCD gráfica es más lenta: menos cuadros)
+    static uint32_t tAnim = 0; static bool animaba = false;
+    bool anima = lluviaAnimando();
+    #if defined(PANTALLA_ST7920_128x64)
+    const uint32_t msCuadro = 220;
+#else
+    const uint32_t msCuadro = 90;
+#endif
+    bool cuadro = anima && millis() - tAnim >= msCuadro;
+    if (!mostrandoAlerta || alerta.nueva || cambioFase || cuadro || (animaba && !anima)) {
+      alerta.nueva = false; mostrandoAlerta = true; tAnim = millis();
       dibujarPaso({P_ALERTA2, 0}, 0); mostrar();
     }
+    animaba = anima;
     return;
   }
   if (mostrandoAlerta) {                         // terminó la alerta
@@ -2524,8 +2612,10 @@ void loop() {
       pasoActual = {P_SISMOS, 0}; subActual = 0; subTotal = subpantallas(pasoActual);
       dibujarPaso(pasoActual, 0); mostrar(); inicioPaso = millis(); duracionPaso = AJ.segPantalla * 2000UL;
     } else {                                     // otra alerta: sigue la rotación donde iba
-      subActual = 0; subTotal = subpantallas(pasoActual); if (subTotal < 1) subTotal = 1;
-      dibujarPaso(pasoActual, 0); mostrar(); inicioPaso = millis(); duracionPaso = msPaso(pasoActual);
+      subTotal = subpantallas(pasoActual); if (subTotal < 1) subTotal = 1;
+      subActual = subAntesAviso < subTotal ? subAntesAviso : 0;   // 2.0.21: la misma parte de la pantalla
+      dibujarPaso(pasoActual, subActual); mostrar(); inicioPaso = millis();
+      duracionPaso = restaAntesAviso >= 3000 ? restaAntesAviso : 3000;   // y el tiempo que le faltaba (mínimo 3 s)
     }
   }
   guardarRefSiToca();
@@ -2555,7 +2645,14 @@ void loop() {
       struct tm t; localtime_r(&a, &t);
       if (t.tm_min == 0 && t.tm_hour != horaTocada && epocaNavidad(t.tm_mon + 1, t.tm_mday) && !nocheSilencio()) {
         horaTocada = t.tm_hour;
-        Serial.printf("[Villancico] %s\n", tocarVillancicoSinPausa(cualVillancico++));
+        // 2.0.21 (26-dic, pedido suyo): a la hora en punto, el aviso interrumpe la pantalla y
+        // parpadea mientras suena la melodía; al terminar, la rotación sigue donde iba.
+        int cual = cualVillancico++; uint32_t seg = segVillancico(cual);
+        if (AJ.zumbarAlertas && PIN_MELODIA >= 0) {
+          char h[32]; textoHoraEnPunto(t.tm_hour, h, sizeof h);
+          lanzarAlerta(AL_HORA, h, "Villancico", VILLANCICOS[((cual % N_VILLANCICOS) + N_VILLANCICOS) % N_VILLANCICOS].nombre, seg + 1);
+        }
+        Serial.printf("[Villancico] %s\n", tocarVillancicoSinPausa(cual));
       }
     }
   }
@@ -2565,7 +2662,12 @@ void loop() {
   // 2.0 (23-dic): la alarma del mar parpadea (y la onda de la marea se mueve) durante TODA la pantalla,
   // cada medio segundo, con su propio reloj (antes solo entre descargas, y parecía que se detenía)
   static uint32_t tAlarmaFase = 0;
-  if ((hayAlarmaEnPantalla || pantallaAnimada) && !mostrandoAlerta && millis() - tAlarmaFase >= 500) {
+#if defined(PANTALLA_ST7920_128x64)
+  const uint32_t msFase = 500;                                   // la LCD 12864 dibuja despacio
+#else
+  const uint32_t msFase = (pasoActual.pag == P_TUMACO && !hayAlarmaEnPantalla) ? 250 : 500;   // 2.0.28: el clima se mueve más suave
+#endif
+  if ((hayAlarmaEnPantalla || pantallaAnimada) && !mostrandoAlerta && millis() - tAlarmaFase >= msFase) {
     tAlarmaFase = millis(); faseAlarma = !faseAlarma; faseOnda++; faseIcono++;
     dibujarPaso(pasoActual, subActual);
     barraTiempo(1.0f - (float)(millis() - inicioPaso) / duracionPaso); mostrar();

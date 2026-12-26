@@ -496,6 +496,74 @@ void icono(int x, int y, int s, int codigo, bool dia = true) {
   }
 }
 
+// 2.0.28 (26-dic, pedido suyo: «cuando es soleado o nublado no aparece una nube»): el ícono grande
+// de la pantalla de Tumaco se anima con todos los cielos, no solo con lluvia: el sol gira sus rayos,
+// las nubes pasan despacio, la luna tiene estrellas que titilan y las gotas caen en tres pasos.
+// Todo queda dentro del cuadro del ícono (s x s), sin tapar los datos. Avanza con faseIcono.
+static int vaivenIcono(int k, int n) { int p = k % (2 * n); return p < n ? p : 2 * n - p; }   // 0..n..0
+static void nubeConBorde(int x, int y, int s, uint16_t c, uint16_t fondo) {
+  // el borde del color del fondo separa esta nube de lo que tenga detrás (en blanco y negro también)
+  nube(x - 1, y, s, fondo); nube(x + 1, y, s, fondo); nube(x, y - 1, s, fondo); nube(x, y + 1, s, fondo);
+  nube(x, y, s, c);
+}
+static void solGirando(int cx, int cy, int r, int s, int k, uint16_t c) {
+  dsp.fillCircle(cx, cy, r, c);
+  float giro = (k % 4) * PI_L / 16;                          // un cuarto de vuelta entre rayo y rayo
+  for (int i = 0; i < 8; i++) {
+    float a = i * PI_L / 4 + giro; int r1 = r + 2 + s / 20, r2 = r + 2 + s / 6 + (((k / 2) + i) & 1 ? 1 : 0) * (s >= 20 ? 1 : 0);
+    dsp.drawLine(cx + cos(a) * r1, cy + sin(a) * r1, cx + cos(a) * r2, cy + sin(a) * r2, c);
+  }
+}
+static void lunaConEstrellas(int x, int y, int s, int cx, int cy, int rl, int k, uint16_t c, uint16_t fondo) {
+  dsp.fillCircle(cx, cy, rl, c);
+  dsp.fillCircle(cx + rl * 3 / 4, cy - rl / 3, rl * 2 / 3, fondo);
+  const int ex[3] = {80, 76, 10}, ey[3] = {12, 86, 8};           // en % del cuadro (lejos de la temperatura: no se lee «+28°»)
+  for (int i = 0; i < 3; i++) {
+    int f = (k + i * 2) % 6; if (f >= 4) continue;              // cada estrella se apaga un momento
+    int e = (s >= 20 ? 1 : 0) + (f == 1 || f == 2 ? 1 : 0);
+    int sx = x + s * ex[i] / 100, sy = y + s * ey[i] / 100;
+    if (e <= 0) { dsp.drawPixel(sx, sy, c); continue; }
+    dsp.drawFastHLine(sx - e, sy, 2 * e + 1, c); dsp.drawFastVLine(sx, sy - e, 2 * e + 1, c);
+  }
+}
+void iconoAnimado(int x, int y, int s, int codigo, bool dia) {
+  TipoCielo t = tipoCielo(codigo);
+  uint16_t sol = ES_COLOR ? COL.ambar : 1, gris = ES_COLOR ? COL.tenue : 1, agua = ES_COLOR ? COL.azul : 1;
+  uint16_t fondo = ES_COLOR ? COL.fondo : 0;
+  int k = faseIcono;
+  if (t == CIELO_DESPEJADO) {
+    int cx = x + s / 2, cy = y + s / 2, r = s / 5;
+    if (dia) solGirando(cx, cy, r, s, k, sol);
+    else lunaConEstrellas(x, y, s, cx - s / 12, cy + s / 12, r + 1 + s / 12, k, sol, fondo);
+    return;
+  }
+  if (t == CIELO_PARCIAL) {                                    // sol (o luna) y una nube que pasa
+    int cx = x + s * 38 / 100, cy = y + s * 36 / 100, r = s / 6;
+    if (dia) solGirando(cx, cy, r, s, k, sol);
+    else lunaConEstrellas(x, y, s, cx, cy, r + 1 + s / 14, k, sol, fondo);
+    int dx = vaivenIcono(k, 6) * s / 30;                         // 0 a s/5 y de vuelta
+    nubeConBorde(x + s / 8 + dx, y + s * 30 / 100, s * 66 / 100, gris, fondo);
+    return;
+  }
+  if (t == CIELO_NUBLADO || t == CIELO_OTRO) {                 // dos nubes: la de atrás quieta, la de adelante pasa
+    nube(x + s / 10, y + s / 20, s * 70 / 100, gris);
+    int dx = vaivenIcono(k, 6) * s / 30;
+    nubeConBorde(x + dx, y + s * 30 / 100, s * 72 / 100, gris, fondo);
+    return;
+  }
+  if (t == CIELO_LLOVIZNA || t == CIELO_LLUVIA) {              // las gotas caen en tres pasos
+    nube(x, y - s / 10, s, gris);
+    int n = (t == CIELO_LLUVIA) ? 4 : 3;
+    for (int i = 0; i < n; i++) {
+      int paso = (k + i) % 3, xx = x + s * (22 + i * 20) / 100, yy = y + s * 70 / 100 + paso * s / 10;
+      if (t == CIELO_LLOVIZNA) dsp.fillCircle(xx, yy, s >= 20 ? 1 : 0, agua);
+      else dsp.drawLine(xx, yy, xx - s / 14, yy + s / 9, agua);
+    }
+    return;
+  }
+  icono(x, y, s, codigo, dia);                                 // niebla y tormenta: como antes (ya se mueven)
+}
+
 // Flecha de comportamiento: ▲ sube (verde), ▼ baja (rojo), = igual (gris).
 // x = borde izquierdo, y = línea base del texto.
 int anchoFlecha() { int h = altoLinea * 6 / 11; if (h < 5) h = 5; return h + 2; }

@@ -26,7 +26,7 @@ String estadoRedGuardada(int i) {
 }
 // 2.0.10: las redes guardadas (sin claves), para el programa de la Mac que configura las placas
 String redesJson() {
-  String j = "{\"version\":\"" VERSION "\",\"placa\":\"" + String(hostRed()) + "\",\"redes\":[";
+  String j = "{\"version\":\"" VERSION "\",\"pantalla\":\"" TITULO_TABLERO "\",\"placa\":\"" + String(hostRed()) + "\",\"redes\":[";
   for (int i = 0; i < 4; i++) {
     String n; bool c = false; bool g = redGuardadaEnPlaca(i, &n, &c);
     if (i) j += ",";
@@ -37,12 +37,28 @@ String redesJson() {
 // 2.0.11: borrar TODA la memoria de ajustes (también lo que haya dejado el Wi-Fi u otra versión) y
 // empezar de cero, sin cable. Se pide marcar una casilla para que no se haga por error.
 static const char FORM_BORRAR_MEMORIA[] PROGMEM =
-  "<h2>Borrar la memoria de ajustes</h2><form method='post' action='/borrar-memoria'>"
+  "<h2 id='s_borrar'>\U0001F5D1\uFE0F Borrar la memoria de ajustes</h2><form method='post' action='/borrar-memoria'>"
   "<p>Borra todos los ajustes guardados en esta placa (redes, nombres, topes, listas) y la reinicia con los de fábrica. "
   "Después abre su red propia: entre otra vez a 192.168.4.1/ajustes y escriba la red de su celular. El programa no se borra.</p>"
   "<label><input type='checkbox' name='seguro' value='1'> Sí, borrar todos los ajustes de esta placa</label><br>"
   "<button>Borrar la memoria y reiniciar</button></form>";
 void respaldarAjustes();                           // cache.h (2.0.16)
+extern String diagArranque; String diagMemoriaAhora(); String diagLog();   // diag.h (2.0.19)
+void respaldarTodo(bool forzar);                    // cache.h (2.0.19)
+// 2.0.19: una versión nueva se instala solo si se compiló con el mismo sistema (ESP-IDF) que la que
+// corre. Así nunca se mezclan núcleos distintos de Arduino-ESP32 en la misma placa.
+#if __has_include(<esp_app_desc.h>)
+#include <esp_app_desc.h>
+static String idfActual() { return String(esp_app_get_description()->idf_ver); }
+#else
+static String idfActual() { return String("v5.5.5"); }
+#endif
+static bool binarioCompatible(const uint8_t* c, size_t n, String& motivo) {
+  if (n < 0xB0 || c[0] != 0xE9 || c[0x20] != 0x32 || c[0x21] != 0x54 || c[0x22] != 0xCD || c[0x23] != 0xAB) { motivo = "el archivo no es un programa para esta placa"; return false; }
+  char idf[33]; memcpy(idf, c + 0x90, 32); idf[32] = 0;
+  if (idfActual() != idf) { motivo = String("se hizo con otro núcleo (") + idf + ") y esta placa usa " + idfActual() + "; no se mezclan"; return false; }
+  return true;
+}
 void borrarRespaldo(); String usoMemoriaAjustes(); bool hayRedEnAJ(); int redesDesdeTexto(const String& txt); String listaRedesAJ(bool json);   // cache.h (2.0.18)
 extern bool redesDelRespaldo;
 // 2.0.18: prueba de la memoria de ajustes para saber por qué no conserva un dato
@@ -196,9 +212,12 @@ void buscarGithub() {
   if (!abrir(http, cli, base + "tablero_" PANTALLA_ID ".bin")) { estadoGithub = "No se pudo bajar el binario de la " + v + "."; return; }
   int largo = http.getSize();
   if (largo > 0 && largo != tam) { http.end(); estadoGithub = "El binario de la " + v + " no tiene el tamaño anunciado; no se instaló."; return; }
+  Stream& s = http.getStream(); uint8_t cab[256]; size_t nc = s.readBytes(cab, sizeof cab);   // 2.0.19: revisa el núcleo antes de escribir
+  { String m; if (!binarioCompatible(cab, nc, m)) { http.end(); estadoGithub = "La " + v + " no se instaló: " + m + "."; return; } }
+  respaldarTodo(false);                            // 2.0.19: copia completa de los ajustes antes de instalar
   if (!Update.begin(tam)) { http.end(); estadoGithub = "No cabe la " + v + ": " + String(Update.errorString()); return; }
   Update.setMD5(md5);                              // Update.end() compara el MD5 de lo escrito
-  size_t escritos = Update.writeStream(http.getStream());
+  size_t escritos = Update.write(cab, nc); escritos += Update.writeStream(s);
   http.end();
   if ((long)escritos != tam) { Update.abort(); estadoGithub = "Se cortó la descarga de la " + v + "; sigue la " VERSION "."; return; }
   if (!Update.end()) { estadoGithub = "La " + v + " llegó dañada (" + String(Update.errorString()) + "); sigue la " VERSION "."; return; }
@@ -279,7 +298,35 @@ static const char CSS[] PROGMEM =
   "small{color:var(--s)}a{color:var(--c);font-weight:600}.r{background:linear-gradient(135deg,#FF6B6B,#C9184A)}"
   "table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{padding:8px 10px;text-align:left}"
   "tr td{background:rgba(255,255,255,.05)}tr td:first-child{border-radius:12px 0 0 12px}tr td:last-child{border-radius:0 12px 12px 0}"
-  "form{display:inline}canvas{border-radius:18px!important;border:0!important;box-shadow:0 10px 26px rgba(0,0,0,.4)}</style><div class='m'>";
+  "form{display:inline}canvas{border-radius:18px!important;border:0!important;box-shadow:0 10px 26px rgba(0,0,0,.4)}.hist{margin:1em 0;padding:.7em 1em;border:2px solid var(--a);border-radius:12px;background:rgba(255,179,71,.12)}.hist summary{cursor:pointer;color:var(--a);font-weight:800;font-size:1.05em}.hist pre{white-space:pre-wrap;font-size:.95em;margin:.4em 0;padding:.6em .8em;border-radius:8px}.hult{background:#fff;color:#14182b;font-weight:600}.hant{background:rgba(255,255,255,.06);color:#9aa3b8}.hrot{margin:.6em 0 0;color:var(--a);font-weight:700}.revisar{color:var(--a);font-size:1em}input[type=checkbox]{transform:scale(1.8);margin:.4em .9em .4em .4em;vertical-align:middle;accent-color:var(--d)}.nav a.chip{text-decoration:none;color:var(--t);background:rgba(76,201,240,.18)}h2{scroll-margin-top:12px}</style><div class='m'>";
+// 2.0.25: título que distingue cada tablero (como su red propia): «Tablero OLED 0,96» y, si
+// él le puso nombre en Ajustes, ese nombre al lado. Va en la pestaña del navegador y arriba.
+static String tituloTablero() {
+  String t = TITULO_TABLERO; String n = AJ.nombrePlaca; n.trim();
+  if (n.length()) t += " · " + n;
+  return t;
+}
+static String cabezaPagina() { return String(FPSTR(CSS)) + "<title>" + esc(tituloTablero()) + "</title>"; }
+// 2.0.26: historial de arranques para Ajustes. Sale abierto, en un recuadro de color; cada
+// arranque empieza en «=== DIAGNÓSTICO»; el más reciente va arriba en fondo blanco y letra
+// oscura, y los anteriores debajo en gris.
+String historialArranquesHtml() {
+  String lg = diagLog(); String partes[8]; int n = 0; int i = 0;
+  while (lg.length() && n < 8) {
+    int c = 0, k = lg.indexOf("=== DIAGNÓSTICO");      // el último «=== DIAGNÓSTICO»
+    while (k >= 0) { c = k; k = lg.indexOf("=== DIAGNÓSTICO", k + 1); }
+    partes[n++] = lg.substring(c); lg = lg.substring(0, c);
+    if (c == 0) break;
+  }
+  String h = "<details class='hist' open><summary>📋 Historial de arranques y de la memoria (lo más reciente arriba)</summary>";
+  if (!n) h += "<pre class='hult'>Todavía no hay arranques anotados.</pre>";
+  for (i = 0; i < n; i++) {
+    String t = partes[i]; t.trim(); if (!t.length()) continue;
+    h += (i == 0 ? "<p class='hrot'>Último arranque</p><pre class='hult'>" : "<pre class='hant'>") + esc(t) + "</pre>";
+    if (i == 0 && n > 1) h += "<p class='hrot'>Arranques anteriores</p>";
+  }
+  return h + "<p><a href='/diagnostico'>Ver el diagnóstico completo</a></p></details>";
+}
 
 // Una fila de la tabla de fuentes: último dato bueno y si la última consulta salió bien
 static void filaFuente(String& h, const char* nombre, const EstadoFuente& f) {
@@ -330,8 +377,8 @@ static void tablaFuentes(String& h) {
 
 static void paginaInicio() {
   if (!pedirClave()) return;
-  String h = FPSTR(CSS);
-  h += F("<div class='cab'><h1>Tablero ESP32-C3</h1><p><span class='chip'>Versión " VERSION "</span>");
+  String h = cabezaPagina();
+  h += "<div class='cab'><h1>" + esc(tituloTablero()) + "</h1><p><span class='chip'>" + esc(String(NOMBRE_PANTALLA)) + "</span><span class='chip'>Versión " VERSION "</span>";
   h += WiFi.isConnected() ? ("<span class='chip'>Wi-Fi " + esc(WiFi.SSID()) + "</span><span class='chip'>" + WiFi.localIP().toString() + "</span><span class='chip'>señal " + String(WiFi.RSSI()) + " dBm</span>")
                           : (String(F("<span class='chip'>Sin Wi-Fi: red propia ")) + esc(nombreRedPropia()) + "</span>");
   h += F("</p><p><a href='/ajustes'>Ajustes</a> · <a href='/actualizar'>Actualizar programa (.bin)</a></p>");
@@ -381,17 +428,24 @@ static String opcion(int v, int actual, const char* texto) {
   return String("<option value='") + v + "'" + (v == actual ? " selected" : "") + ">" + texto + "</option>";
 }
 
+// 2.0.28: índice de Ajustes con íconos, fijo en la memoria del programa (la 2.0.27 lo armaba
+// copiando la página entera, y en la 0,96 se quedaba sin memoria: Ajustes no abría)
+static const char NAV_AJUSTES[] PROGMEM = "<p class='nav'><a class='chip' href='#s_archivo'>\U0001F4C2 Cargar ajustes desde archivo</a><a class='chip' href='#s_wifi'>\U0001F4F6 Wi-Fi</a><a class='chip' href='#s_lugares'>\U0001F4CD Lugares</a><a class='chip' href='#s_mercados'>\U0001F4B9 Mercados</a><a class='chip' href='#s_economia'>\U0001F3E6 Economía (datos manuales)</a><a class='chip' href='#s_noticias'>\U0001F4F0 Noticias</a><a class='chip' href='#s_pantalla'>\U0001F5A5\uFE0F Pantalla y horario</a><a class='chip' href='#s_fases'>\u23F1\uFE0F Partes que se encienden por fases</a><a class='chip' href='#s_casa'>\U0001F3E0 La casa</a><a class='chip' href='#s_github'>\U0001F504 Actualización desde GitHub</a><a class='chip' href='#s_avisos'>\U0001F514 Avisos</a><a class='chip' href='#s_energia'>\U0001F50B Ahorro de energía</a><a class='chip' href='#s_prueba'>\U0001F9EA Modo prueba (24 horas)</a><a class='chip' href='#s_alertas'>\U0001F6A8 Alertas que interrumpen la pantalla</a><a class='chip' href='#s_fabrica'>\u21A9\uFE0F Volver a lo de config.h</a><a class='chip' href='#s_borrar'>\U0001F5D1\uFE0F Borrar la memoria de ajustes</a></p>";
 static void paginaAjustes() {
   if (!pedirClave()) return;
-  String h = FPSTR(CSS);
-  h += F("<h1>Ajustes</h1>");
+  String h; h.reserve(34000);                     // 2.0.28: la página entera de una vez (sin ir copiándola al crecer)
+  h += cabezaPagina();
+  h += "<h1>Ajustes · " + esc(tituloTablero()) + "</h1>";
+  h += "<div class='cab'><p><span class='chip'><b>Pantalla: " + esc(String(NOMBRE_PANTALLA)) + "</b></span><span class='chip'>Placa: " + esc(String(hostRed())) + "</span><span class='chip'>Versión " VERSION "</span>" +
+       (WiFi.isConnected() ? "<span class='chip'>" + WiFi.localIP().toString() + "</span>" : String("")) + "</p></div>";   // 2.0.25
+  h += FPSTR(NAV_AJUSTES);
   h += "<p><small>" + usoMemoriaAjustes() + " · <a href='#memoria'>borrar la memoria</a></small></p>";   // 2.0.8
   { String u = usoPorSeccion(); if (u.length()) h += "<p><small>" + esc(u) + "</small></p>"; }   // 2.0.12
-  h += F("<h2>Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la placa se reinicia.</p>"
-         "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt,text/plain' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>"
-         "<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
+  h += F("<h2 id='s_archivo'>\U0001F4C2 Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la placa se reinicia.</p>"
+         "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>"
+         "<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}if(!/\\.txt$/i.test(f.name)){alert('Elija un archivo .txt (por ejemplo ajustes_placas.txt)');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
   h += F("<form method='post' action='/guardar'>");
-  h += F("<h2>Wi-Fi</h2>");
+  h += F("<h2 id='s_wifi'>\U0001F4F6 Wi-Fi</h2>");
   h += campo("ssid", "Nombre de la red (SSID)", AJ.wifiSsid, "text", estadoRedGuardada(0).c_str());
   h += campo("wclave", "Clave del Wi-Fi", "", "password", "Déjela vacía para no cambiarla.");
   h += campo("ssid2", "Red de respaldo 2 (si la primera no conecta)", AJ.wifiSsid2, "text", estadoRedGuardada(1).c_str());
@@ -405,15 +459,15 @@ static void paginaAjustes() {
     h += campo("hostred", "Nombre de esta placa en la red", AJ.nombrePlaca, "text", a1.c_str());
     h += campo("apnom", "Nombre de su red propia (cuando no hay Wi-Fi)", AJ.nombreAP, "text", a2.c_str()); }
   h += campo("webclave", "Nueva clave de esta página y de la actualización", "", "password", "Mínimo 8 caracteres. Vacía = no cambia. Usuario: " WEB_USUARIO_DEF);
-  h += F("<h2>Lugares</h2>");
+  h += F("<h2 id='s_lugares'>\U0001F4CD Lugares</h2>");
   h += campo("principal", "Ciudad principal (nombre;latitud;longitud)", AJ.txtPrincipal);
   h += F("<label>Ciudades del pronóstico (nombre;latitud;longitud, una por línea, máximo 16; en la OLED salen abreviadas: BOG, CAL, MEX, NY...)</label><textarea name='ciudades'>");
   h += esc(AJ.txtCiudades); h += F("</textarea>");
   h += campo("marea", "Punto de mar para la marea (latitud;longitud)", AJ.txtMarea);
-  h += F("<h2>Mercados</h2>");
+  h += F("<h2 id='s_mercados'>\U0001F4B9 Mercados</h2>");
   h += campo("monedas", "Monedas frente al peso (códigos ISO, máximo 10; se agrupan solas en Europa y otras, Asia y Latinoamérica)", AJ.txtMonedas);
   h += campo("acciones", "Acciones e índices (símbolos de Yahoo, máximo 20; los que empiezan con ^ salen en Índices)", AJ.txtAcciones, "text", "Índices: ^GSPC (S&amp;P 500), ^DJI (Dow Jones), ^IXIC (Nasdaq), ^SOX (semiconductores), ^COLCAP. Anthropic y OpenAI no cotizan en bolsa.");
-  h += F("<h2>Economía (datos manuales)</h2><p><small>El tablero no los descarga: póngalos aquí cuando el Banco "
+  h += F("<h2 id='s_economia'>\U0001F3E6 Economía (datos manuales)</h2><p><small>El tablero no los descarga: póngalos aquí cuando el Banco "
          "de la República decida la tasa o el DANE publique la inflación. Use punto o coma decimal.</small></p>");
   h += campo("tbr", "Tasa de política del Banco de la República (%)", String(AJ.tasaBR, 2));
   h += campo("tbra", "Tasa anterior (%) para la flecha", String(AJ.tasaBRAnt, 2));
@@ -430,9 +484,9 @@ static void paginaAjustes() {
   h += campo("usuram", "Mes de la tasa de usura (corto, ej. dic)", AJ.usuraMes);
   h += campo("poplib", "Banco Popular, libranza (respaldo: se trae sola de la Superfinanciera)", String(AJ.popLibranza, 2));
   h += campo("popcdt", "Banco Popular, CDT (respaldo: se trae sola de la Superfinanciera)", String(AJ.popCdt, 2));
-  h += F("<h2>Noticias</h2><label>Temas: Nombre|búsqueda, uno por línea (máximo 36)</label><textarea name='temas' style='height:14em'>");
+  h += F("<h2 id='s_noticias'>\U0001F4F0 Noticias</h2><label>Temas: Nombre|búsqueda, uno por línea (máximo 36)</label><textarea name='temas' style='height:14em'>");
   h += esc(AJ.txtTemas); h += F("</textarea><small>La búsqueda admite OR y comillas, como en Google Noticias.</small>");
-  h += F("<h2>Pantalla y horario</h2>");
+  h += F("<h2 id='s_pantalla'>\U0001F5A5\uFE0F Pantalla y horario</h2>");
   h += campo("seg", "Segundos por pantalla, desde que aparece (10 de fábrica; 3 a 120)", String(AJ.segPantalla), "number");
   h += campo("segc", "Segundos de las pantallas del clima (15 de fábrica)", String(AJ.segClima), "number");
   h += campo("segcac", "Segundos del kilo de cacao en Colombia, quieto y parpadeando (10 de fábrica; 3 a 60)", String(AJ.segCacao), "number");
@@ -445,7 +499,7 @@ static void paginaAjustes() {
   h += campo("tsurep", "Tsunami: repetir cada tantos minutos mientras el boletín siga vigente (10 de fábrica; 0 = no repetir)", String(AJ.tsuRep), "number");
   h += campo("hab", "Mostrar cotizaciones desde la hora (0-23)", String(AJ.horaApertura), "number");
   h += campo("hcie", "Hasta la hora (0-23). Después solo clima", String(AJ.horaCierre), "number");
-  h += F("<h2>Partes que se encienden por fases</h2>");
+  h += F("<h2 id='s_fases'>\u23F1\uFE0F Partes que se encienden por fases</h2>");
   h += String(F("<label><input type='checkbox' name='vsis' value='1' style='width:auto'")) + (AJ.verSismos ? " checked" : "") + F("> Sismos cercanos (lista y alarma)</label>");
   h += String(F("<label><input type='checkbox' name='vcampo' value='1' style='width:auto'")) + (AJ.verCampo ? " checked" : "") + F("> Luna, marea, estado del mar y cacao</label>");
   h += String(F("<label><input type='checkbox' name='vfam' value='1' style='width:auto'")) + (AJ.verFamilia ? " checked" : "") + F("> Para la familia: versículo, dato curioso, frases, consejos de la casa y reto del día</label>");
@@ -453,17 +507,18 @@ static void paginaAjustes() {
   h += String(F("<label><input type='checkbox' name='vill' value='1' style='width:auto'")) + (AJ.villancicos ? " checked" : "") + F("> Villancicos a la hora en punto (del 1 de diciembre al 6 de enero, nunca de noche)</label>");
   h += String(F("<label><input type='checkbox' name='vnot' value='1' style='width:auto'")) + (AJ.verNoticias ? " checked" : "") + F("> Noticias por tema</label>");
   // 2.0.5: los nombres de la casa viven solo en la placa (el código está en un repositorio público)
-  h += F("<h2>La casa</h2><p><small>Los nombres que salen en el saludo, los retos y los consejos. Se guardan solo en esta placa.</small></p>");
+  h += F("<h2 id='s_casa'>\U0001F3E0 La casa</h2><p><small>Los nombres que salen en el saludo, los retos y los consejos. Se guardan solo en esta placa.</small></p>");
   h += campo("casfam", "Apellido de la familia (saludo)", AJ.casaFamilia, "text", "Ejemplo: Pérez Gómez. Vacío: «¡Buenos días, familia!»");
   h += campo("casnin", "Nombre del niño (retos)", AJ.casaNino);
   h += campo("casadu", "Quien cocina en los retos", AJ.casaAdulto);
   h += campo("casmas", "Nombre de la mascota", AJ.casaMascota);
   h += campo("recnoc", "Recordatorio de la noche", AJ.recordatorio, "text", "Vacío: el de fábrica. {M} pone el nombre de la mascota.");
   h += campo("fichven", "Fichajes del América: pretemporadas (día-mes al día-mes)", AJ.fichajesVentanas, "text", "Se repite cada año. De fábrica: 01-12 al 23-01 (Liga I) y 10-06 al 12-07 (Liga II, aproximada). Vacío: apagado.");
-  h += F("<h2>Actualización desde GitHub</h2>");
+  h += F("<h2 id='s_github'>\U0001F504 Actualización desde GitHub</h2>");
   h += campo("urlgh", "Carpeta pública de GitHub con las versiones", AJ.urlGithub, "text", "De fábrica, la del repositorio proyectos-esp32 (carpeta tablero/binarios). Déjela así salvo que cambie de repositorio.");
-  h += String(F("<label><input type='checkbox' name='autogh' value='1' style='width:auto'")) + (AJ.autoGithub ? " checked" : "") + F("> Buscar e instalar versión nueva sola (3 minutos después de encender y luego cada 6 horas)</label>");
-  h += F("<h2>Avisos</h2>");
+  h += String(F("<label><input type='checkbox' name='autogh' value='1' style='width:auto'")) + (AJ.autoGithub ? " checked" : "") + F("> Buscar e instalar versión nueva sola (3 minutos después de encender y luego cada 6 horas). Apagada de fábrica; antes de instalar, la placa copia todos los ajustes y solo acepta versiones hechas con su mismo núcleo.</label>");
+  h += historialArranquesHtml();   // 2.0.26: abierto, lo más reciente arriba y resaltado
+  h += F("<h2 id='s_avisos'>\U0001F514 Avisos</h2>");
   h += campo("smag", "Sismos: magnitud mínima para listar", String(AJ.sisMagLista, 1), "number");
   h += campo("sradio", "Sismos: radio para listar (km)", String(AJ.sisRadioLista), "number");
   h += String(F("<label><input type='checkbox' name='shoy' value='1' style='width:auto'")) + (AJ.sisSoloHoy ? " checked" : "") + F("> Mostrar solo los sismos de hoy (desde la medianoche); las alarmas siguen igual</label>");
@@ -484,23 +539,28 @@ static void paginaAjustes() {
   auto caja = [&](const char* n, bool v, const char* t) {
     h += String(F("<label><input type='checkbox' name='")) + n + F("' value='1' style='width:auto'") + (v ? " checked" : "") + "> " + t + F("</label>");
   };
-  h += F("<h2>Ahorro de energía</h2>");
+  h += F("<h2 id='s_energia'>\U0001F50B Ahorro de energía</h2>");
   caja("pres", AJ.presencia, PIN_PRESENCIA >= 0 ? "Hay un sensor de presencia (PIR) en el GPIO 3: la pantalla se apaga cuando no hay nadie"
                                                 : "Sensor de presencia (con esta pantalla no queda pin libre)");
   h += campo("ahorro", "Minutos sin nadie delante para apagar la pantalla (5 de fábrica)", String(AJ.ahorroMin), "number");
   h += campo("wpot", "Potencia del Wi-Fi en dBm: 8.5, 11, 13, 15, 17 o 19.5 (8.5 de fábrica; en muchas C3 Super Mini más potencia conecta peor)", String(AJ.wifiPot / 10.0f, 1), "text");
   caja("apnoche", AJ.apagarNoche, "Apagar la pantalla en las horas de silencio de noche");
   h += F("<p><small>Con la pantalla apagada siguen avisando el zumbador y las luces; con un aviso, la pantalla se prende sola.</small></p>");
-  h += F("<h2>Modo prueba (24 horas)</h2>");
+  h += F("<h2 id='s_prueba'>\U0001F9EA Modo prueba (24 horas)</h2>");
   { bool act = modoPrueba(); String txt = "Modo prueba: todas las alarmas, sonidos, luces y cotizaciones funcionan también de noche";
     if (act) { time_t a = time(nullptr);
       if (a > 1700000000 && AJ.pruebaHasta > (uint32_t)a) { txt += " (quedan "; txt += String((AJ.pruebaHasta - (uint32_t)a + 1799) / 3600); txt += " h)"; }
       else txt += " (activo)"; }
     caja("mprueba", act, txt.c_str()); }
   h += F("<p><small>Se apaga solo a las 24 horas de activarlo, aunque la placa se reinicie. Para quitarlo antes, desmarque y guarde.</small></p>");
-  h += F("<h2>Alertas que interrumpen la pantalla</h2>");
+  h += F("<h2 id='s_alertas'>\U0001F6A8 Alertas que interrumpen la pantalla</h2>");
   caja("parp", AJ.parpadeo, "La pantalla parpadea durante una alerta");
-  caja("azum", AJ.zumbarAlertas, "Sonar en las alertas (zumbador activo para tsunami; melodías en el pasivo)");
+  caja("azum", AJ.zumbarAlertas, "Sonar en las alertas (tsunami: zumbador activo y sirena en el pasivo; melodías en el pasivo)");
+  h += "<label>🔊 Volumen de melodías y avisos: <b id='volv'>" + String(AJ.volumen) + " %</b></label>"   // 2.0.27
+       "<div style='display:flex;gap:10px;align-items:center'><input type='range' name='vol' id='vol' min='0' max='100' step='1' value='" + String(AJ.volumen) +
+       "' oninput=\"document.getElementById('volv').textContent=this.value+' %'\" style='flex:1'>"
+       "<button type='button' style='width:auto;margin:0' onclick=\"fetch('/probar-sonido?vol='+document.getElementById('vol').value)\">🎵 Probar</button></div>"
+       "<p><small>De fábrica 38 %. «Probar» suena con lo que marque, sin guardar; para dejarlo, toque Guardar. El sismo fuerte y el tsunami suenan siempre a todo volumen.</small></p>";
   h += campo("sild", "Silencio de noche: desde la hora (0-23; 22 de fábrica)", String(AJ.silDesde), "number");
   h += campo("silh", "Hasta la hora (0-23; 5 de fábrica). De noche solo suenan y alumbran el tsunami y los sismos", String(AJ.silHasta), "number",
              "Mismo número en las dos = sin silencio de noche.");
@@ -529,7 +589,7 @@ static void paginaAjustes() {
   h += F("<p><small>MotoGP (David Alonso con Pro Honda LCR desde 2027, y Aprilia) sale en Noticias, con titulares de la última semana; no hay alerta porque no hay una fuente gratis y confiable de resultados.</small></p>");
   h += F("<button>Guardar y reiniciar</button></form>");
   h += "<div id='memoria'>" + String(FPSTR(FORM_BORRAR_MEMORIA)) + "</div>";   // 2.0.11
-  h += F("<h2>Volver a lo de config.h</h2><p><small>Borra solo los lugares, monedas y acciones guardados aquí; "
+  h += F("<h2 id='s_fabrica'>\u21A9\uFE0F Volver a lo de config.h</h2><p><small>Borra solo los lugares, monedas y acciones guardados aquí; "
          "el tablero vuelve a usar los de config.h (ciudad principal, marea, ciudades, monedas, acciones). "
          "El Wi-Fi y las claves no se tocan.</small></p>"
          "<form method='post' action='/lugares-fabrica'><button class='r'>Usar los de config.h y reiniciar</button></form>"
@@ -600,6 +660,7 @@ static void escribirFormulario() {
   if (a("poplib").length()) guardarReal("poplib", real("poplib"));
   if (a("popcdt").length()) guardarReal("popcdt", real("popcdt"));
   guardarBool("parp", servidor.hasArg("parp")); guardarBool("azum", servidor.hasArg("azum"));
+  if (servidor.hasArg("vol")) guardarEntero("vol", constrain(a("vol").toInt(), 0, 100));   // 2.0.27
   guardarBool("aclima", servidor.hasArg("aclima"));
   if (a("sild").length()) guardarEntero("sild", constrain(a("sild").toInt(), 0, 23));
   if (a("silh").length()) guardarEntero("silh", constrain(a("silh").toInt(), 0, 23));
@@ -629,7 +690,7 @@ static void guardar() {
     fallosGuardado = 0; fallosClaves = ""; escribirFormulario();
   }
   auto a = [](const char* n) { return servidor.hasArg(n) ? servidor.arg(n) : String(); };
-  String h = FPSTR(CSS);
+  String h = cabezaPagina();
   bool escribioRed = a("ssid").length() + a("ssid2").length() + a("ssid3").length() + a("ssid4").length();
   // 2.0.18: las redes escritas pasan siempre al archivo de respaldo, aunque la memoria de ajustes no las acepte
   String textoRedes = "red1=" + a("ssid") + "\nclave1=" + a("wclave") + "\nred2=" + a("ssid2") + "\nclave2=" + a("wclave2") +
@@ -641,10 +702,10 @@ static void guardar() {
          " dato(s): " + fallosClaves + ". " + usoMemoriaAjustes() + ". Ya se borraron los historiales (" + String(liberadas) + ") y se intentó otra vez.</p>";
     if (redesEnArchivo) {
       h += "<p><b>Las redes sí quedaron</b> en el archivo de respaldo de la placa y el tablero las usa igual:</p><ul>" + listaRedesAJ(false) +
-           "</ul><p>El tablero se reinicia en 2 segundos para conectarse.</p><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
+           "</ul><p>El tablero se reinicia en 2 segundos para conectarse.</p><p class='revisar'><b>Para revisar la memoria:</b> " + esc(diagnosticoMemoria()) + ".</p>";
       servidor.send(200, "text/html", h); reiniciarPronto = true; reiniciarEn = millis() + 2000; return;
     }
-    h += "<p>El tablero NO se reinicia.</p><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
+    h += "<p>El tablero NO se reinicia.</p><p class='revisar'><b>Para revisar la memoria:</b> " + esc(diagnosticoMemoria()) + ".</p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
     servidor.send(200, "text/html", h); return;
   }
   h += F("<h1>Guardado</h1><p>El tablero se reinicia en 2 segundos. Si cambió la red Wi-Fi, búsquelo con la nueva IP que muestra la pantalla.</p>");
@@ -654,10 +715,11 @@ static void guardar() {
   if (!l.length() && escribioRed) redesDesdeTexto(textoRedes);
   if (!escribioRed && !l.length()) borrarRespaldo();   // él dejó las redes vacías a propósito
   respaldarAjustes();                              // 2.0.16: la copia de respaldo queda al día
+  respaldarTodo(true);                             // 2.0.19: y la copia completa de todos los ajustes
   if (l.length()) h += "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + l + "</ul>";
   else if (escribioRed && hayRedEnAJ())
     h += "<p>Redes guardadas en el archivo de respaldo de la placa (la memoria de ajustes no las conservó, pero el tablero las usa igual):</p><ul>" + listaRedesAJ(false) +
-         "</ul><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
+         "</ul><p class='revisar'><b>Para revisar la memoria:</b> " + esc(diagnosticoMemoria()) + ".</p>";
   else if (escribioRed)
     h += "<p><b>Ojo:</b> escribiste una red, pero la placa no la pudo guardar en ningún lado. Copia este mensaje y envíalo para revisarlo: " + esc(diagnosticoMemoria()) + ".</p>";
   else h += F("<p><b>Ojo:</b> la placa no tiene ninguna red guardada porque los campos de red iban vacíos (después de borrar la memoria o de cargar con Erase quedan en blanco). "
@@ -669,7 +731,7 @@ static void guardar() {
 
 static void paginaActualizar() {
   if (!pedirClave()) return;
-  String h = FPSTR(CSS);
+  String h = cabezaPagina();
   h += F("<h1>Actualizar programa</h1><p>En el Arduino IDE: <b>Programa &gt; Exportar binario compilado</b>. "
          "Suba aquí el archivo <b>TableroESP32C3.ino.bin</b> (no el que dice bootloader ni merged).</p>"
          "<form method='post' action='/actualizar' enctype='multipart/form-data'>"
@@ -680,7 +742,7 @@ static String motivoOta;                           // 2.0.14: por qué falló la
 static void finActualizar() {
   if (otaNegado) { servidor.requestAuthentication(BASIC_AUTH, "Tablero"); otaNegado = false; return; }
   bool ok = !Update.hasError() && !motivoOta.length();
-  String h = FPSTR(CSS);
+  String h = cabezaPagina();
   h += ok ? String(F("<h1>Listo</h1><p>Programa nuevo cargado. Reiniciando…</p>"))
           : String(F("<h1>Falló</h1><p>No se cargó. El programa anterior sigue funcionando.</p>")) +
             "<p>Motivo: " + esc(motivoOta.length() ? motivoOta : String(Update.errorString())) + "</p>";   // 2.0.14: dice por qué
@@ -688,6 +750,7 @@ static void finActualizar() {
   otaPorcentaje = -1;
   if (ok) { reiniciarPronto = true; reiniciarEn = millis() + 1500; }
 }
+static bool otaPrimerTrozo = false;               // 2.0.19
 static void subiendo() {
   HTTPUpload& u = servidor.upload();
   if (u.status == UPLOAD_FILE_START) {
@@ -697,12 +760,13 @@ static void subiendo() {
     motivoOta = "";
     if (!u.filename.endsWith(".bin")) motivoOta = "el archivo no es un .bin";
     else if (!esp_ota_get_next_update_partition(NULL)) motivoOta = "esta placa se cargó sin espacio para actualizar por Wi-Fi: cárguela una vez por cable con «Minimal SPIFFS (1.9MB APP with OTA)»";
-    else if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { motivoOta = String("no se pudo empezar: ") + Update.errorString(); Update.printError(Serial); }
-    otaPorcentaje = 0;
+    else { respaldarTodo(false); if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { motivoOta = String("no se pudo empezar: ") + Update.errorString(); Update.printError(Serial); } }   // 2.0.19: copia antes
+    otaPorcentaje = 0; otaPrimerTrozo = true;
   } else if (otaNegado) {
     return;
   } else if (u.status == UPLOAD_FILE_WRITE) {
     if (motivoOta.length()) return;
+    if (otaPrimerTrozo) { otaPrimerTrozo = false; String m; if (!binarioCompatible(u.buf, u.currentSize, m)) { motivoOta = m; return; } }   // 2.0.19
     if (Update.write(u.buf, u.currentSize) != u.currentSize) { if (!motivoOta.length()) motivoOta = String("falló al escribir: ") + Update.errorString(); Update.printError(Serial); }
     otaPorcentaje = (int)(u.totalSize / 10240) % 100;     // avance aproximado (tamaño final desconocido)
   } else if (u.status == UPLOAD_FILE_END) {
@@ -723,7 +787,7 @@ void webIniciar() {
     const char* claves[] = {"principal", "ciudades", "marea", "monedas", "acciones"};
     for (const char* k : claves) p.remove(k);
     p.end();
-    String h = FPSTR(CSS);
+    String h = cabezaPagina();
     h += F("<h1>Listo</h1><p>Se usarán la ciudad y los indicadores de config.h. Reiniciando…</p>");
     servidor.send(200, "text/html", h);
     reiniciarPronto = true; reiniciarEn = millis() + 2000;
@@ -731,6 +795,15 @@ void webIniciar() {
   servidor.on("/actualizar", HTTP_GET, paginaActualizar);
   servidor.on("/actualizar", HTTP_POST, finActualizar, subiendo);
   servidor.on("/probar-alarma", HTTP_POST, [] { if (!pedirClave()) return; probarAlarma(); servidor.sendHeader("Location", "/"); servidor.send(303); });
+  servidor.on("/probar-sonido", HTTP_GET, [] {    // 2.0.27: prueba el volumen desde Ajustes
+    if (!pedirClave()) return;
+    probarVolumen(servidor.hasArg("vol") ? servidor.arg("vol").toInt() : AJ.volumen);
+    servidor.send(200, "text/plain; charset=utf-8", "ok");
+  });
+  servidor.on("/diagnostico", HTTP_GET, [] {      // 2.0.19: qué había en la memoria al arrancar y qué hay ahora
+    if (!pedirClave()) return;
+    servidor.send(200, "text/plain; charset=utf-8", "=== ARRANQUES ANTERIORES (el último al final) ===\n" + diagLog() + "\n=== AHORA ===\n" + diagMemoriaAhora());
+  });
   servidor.on("/github", HTTP_POST, [] { if (!pedirClave()) return; pedirGithub = true; estadoGithub = "Buscando..."; servidor.sendHeader("Location", "/"); servidor.send(303); });
   servidor.on("/probar-gol", HTTP_POST, [] { if (!pedirClave()) return; probarAlertaGol(); servidor.sendHeader("Location", "/"); servidor.send(303); });
   servidor.on("/silenciar", HTTP_POST, [] { if (!pedirClave()) return; silenciar(); silenciarAlerta(); servidor.sendHeader("Location", "/"); servidor.send(303); });
@@ -754,23 +827,23 @@ void webIniciar() {
       servidor.send(200, "application/json", "{\"version\":\"" VERSION "\",\"guardados\":" + String(n) + ",\"fallos\":" + String(fallosGuardado) +
         ",\"no_guardados\":\"" + textoJson(fallosClaves) + "\",\"desconocidos\":\"" + textoJson(desc) + "\",\"redes\":[" + redes + "],\"reinicia\":" + (reiniciar ? "true" : "false") + "}");
     } else {
-      String h = FPSTR(CSS);
+      String h = cabezaPagina();
       if (fallosGuardado) h += "<h1>No se guardó todo</h1><p>No se guardaron: " + esc(fallosClaves) + ". " + usoMemoriaAjustes() + ".</p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
       else if (!n) h += F("<h1>No había nada que guardar</h1><p>El archivo no trae datos (¿quedaron vacíos?). <a href='/ajustes'>Volver</a></p>");
       else h += "<h1>Ajustes cargados</h1><p>Se guardaron " + String(n) + " datos" + (liberadas ? " (se borraron historiales para hacer espacio)" : "") + ". La placa se reinicia en 2 segundos.</p>";
       if (redes.length()) h += String(soloArchivo ? "<p>Redes guardadas en el archivo de respaldo de la placa (la memoria de ajustes no las conservó, pero el tablero las usa igual):</p><ul>"
                                                   : "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>") + redes + "</ul>";
-      if (soloArchivo) h += "<p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
+      if (soloArchivo) h += "<p class='revisar'><b>Para revisar la memoria:</b> " + esc(diagnosticoMemoria()) + ".</p>";
       if (desc.length()) h += "<p><small>Nombres que esta placa no usa: " + esc(desc) + ".</small></p>";
       servidor.send(200, "text/html", h);
     }
-    if (n > 0 && !fallosGuardado) { cargarAjustes(); redesDesdeTexto(txt); respaldarAjustes(); }   // 2.0.16
+    if (n > 0 && !fallosGuardado) { cargarAjustes(); redesDesdeTexto(txt); respaldarAjustes(); respaldarTodo(true); }   // 2.0.16, 2.0.19
     if (reiniciar) { reiniciarPronto = true; reiniciarEn = millis() + 2000; }
   });
   servidor.on("/borrar-memoria", HTTP_POST, [] {   // 2.0.11
     if (!pedirClave()) return;
-    if (!servidor.hasArg("seguro")) { servidor.send(200, "text/html", String(FPSTR(CSS)) + "<h1>No se borró nada</h1><p>Falta marcar la casilla. <a href='/ajustes'>Volver</a></p>"); return; }
-    servidor.send(200, "text/html", String(FPSTR(CSS)) + "<h1>Memoria borrada</h1><p>El tablero se reinicia con los ajustes de fábrica. En unos 2 minutos abre su red propia: "
+    if (!servidor.hasArg("seguro")) { servidor.send(200, "text/html", cabezaPagina() + "<h1>No se borró nada</h1><p>Falta marcar la casilla. <a href='/ajustes'>Volver</a></p>"); return; }
+    servidor.send(200, "text/html", cabezaPagina() + "<h1>Memoria borrada</h1><p>El tablero se reinicia con los ajustes de fábrica. En unos 2 minutos abre su red propia: "
                   "conéctese a ella, abra 192.168.4.1/ajustes y escriba la red de su celular (usuario y clave de la página: los de fábrica).</p>");
     borrarMemoriaAjustes(); reiniciarPronto = true; reiniciarEn = millis() + 2000;
   });

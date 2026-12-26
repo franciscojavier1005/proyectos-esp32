@@ -49,7 +49,13 @@ static void luzApagar() { luzRGB(0, 0, 0); }
 
 // ---------------------------- zumbador -------------------------------
 static bool zumbando = false;
+// 2.0.21 (26-dic, pedido suyo: «la alarma de sismo fuerte queda muda; tengo solo el pasivo; que
+// funcione para los dos»): la alarma fuerte (sismo fuerte y tsunami) suena también en el zumbador
+// PASIVO, como sirena que sube y baja (1.800 a 3.600 Hz, a todo volumen), con el mismo ritmo del
+// activo: 0,8 s sí y 0,2 s no. Si la placa tiene los dos, suenan los dos.
+static volatile bool sirenaActiva = false; static volatile uint32_t sirenaDesde = 0;
 static void zumbador(bool on) {
+  if (on != (bool)sirenaActiva) { if (on) sirenaDesde = millis(); sirenaActiva = on; }
   if (PIN_ZUMBADOR < 0) return;                    // no hay zumbador
   if (on == zumbando) return;
   zumbando = on;
@@ -74,7 +80,11 @@ bool nocheSilencio() {
 // y cada nota dura lo que debe. Además, volumen más bajo (el ancho del pulso, no la frecuencia).
 static volatile const Nota* melAct = nullptr; static volatile int melN = 0, melI = -1; static volatile uint32_t melT = 0;
 static bool ledcListo = false;
-uint8_t volumenMelodia() { return VOLUMEN_MELODIA; }
+// 2.0.27 (pedido suyo): el volumen de melodías y avisos se elige en Ajustes (0 a 100 %). El sismo
+// fuerte y el tsunami no pasan por aquí: su sirena suena siempre a todo volumen (128).
+volatile int volPrueba = -1;                          // el botón «Probar» de Ajustes, sin guardar
+uint8_t volumenPct(int pct) { pct = constrain(pct, 0, 100); int v = (pct * 128 + 50) / 100; return (pct > 0 && v < 1) ? 1 : v; }
+uint8_t volumenMelodia() { return volumenPct(volPrueba >= 0 ? volPrueba : AJ.volumen); }
 static void notaOn(uint16_t f, uint8_t vol) {
   if (PIN_MELODIA < 0 || !f) return;
   if (!ledcListo) { ledcAttach(PIN_MELODIA, 2000, 8); ledcListo = true; }
@@ -82,6 +92,11 @@ static void notaOn(uint16_t f, uint8_t vol) {
 }
 static void notaOff() { if (PIN_MELODIA >= 0 && ledcListo) ledcWrite(PIN_MELODIA, 0); }
 uint32_t notasTocadas = 0;                            // para las pruebas en el PC
+void probarVolumen(int pct) {                          // 2.0.27: suena aunque el sonido esté apagado o sea de noche
+  if (PIN_MELODIA < 0) return;
+  static const Nota PRUEBA[] = {{1568,150},{0,40},{2093,150},{0,40},{2637,300}};
+  volPrueba = constrain(pct, 0, 100); melN = 5; melI = -1; melT = millis(); melAct = PRUEBA;
+}
 void tocarMelodia(const Nota* m, int n) {
   if (PIN_MELODIA < 0 || !AJ.zumbarAlertas || nocheSilencio()) return;
   melN = n; melI = -1; melT = millis(); melAct = m;
@@ -91,8 +106,19 @@ static void melodiaTick() {
   if (PIN_MELODIA < 0 || !m) return;
   if (melI >= 0 && millis() - melT < m[melI].ms) return;
   melI = melI + 1; melT = millis();
-  if (melI >= melN) { notaOff(); melAct = nullptr; return; }
+  if (melI >= melN) { notaOff(); melAct = nullptr; volPrueba = -1; return; }
   if (m[melI].f) { notaOn(m[melI].f, volumenMelodia()); notasTocadas++; } else notaOff();
+}
+uint32_t sirenaPasos = 0;                             // para las pruebas en el PC
+uint16_t sirenaUltimaF = 0;
+static void sirenaTick() {
+  static bool sonando = false;
+  if (PIN_MELODIA < 0) return;
+  if (!sirenaActiva) { if (sonando) { notaOff(); sonando = false; } return; }
+  if (melAct) melAct = nullptr;                       // la alarma tapa cualquier melodía
+  uint32_t ph = (millis() - sirenaDesde) % 800;       // sube 400 ms y baja 400 ms
+  uint16_t f = 1800 + (uint16_t)((ph < 400 ? ph : 800 - ph) * 9 / 2);
+  notaOn(f, 128); sonando = true; sirenaPasos++; sirenaUltimaF = f;
 }
 void callarMelodia() { if (PIN_MELODIA >= 0 && melAct) { notaOff(); melAct = nullptr; } }
 // 2.0.4 (pedido suyo: «una melodía suave, agradable, relajante mientras se está conectando»):
@@ -117,7 +143,7 @@ static void esperaTick() {
   if (TONO_ESPERA[espI].f) { notaOn(TONO_ESPERA[espI].f, VOLUMEN_ESPERA); notasTocadas++; } else notaOff();
 }
 bool sonidoEnTarea = false;
-static void tareaSonido(void*) { for (;;) { melodiaTick(); esperaTick(); vTaskDelay(pdMS_TO_TICKS(5)); } }
+static void tareaSonido(void*) { for (;;) { sirenaTick(); if (!sirenaActiva) { melodiaTick(); esperaTick(); } vTaskDelay(pdMS_TO_TICKS(5)); } }
 void sonidoIniciar() {
   if (PIN_MELODIA < 0) return;
   if (xTaskCreate(tareaSonido, "sonido", 3072, nullptr, 3, nullptr) == pdPASS) sonidoEnTarea = true;
@@ -211,15 +237,18 @@ static bool lloviendo() {
 // ============ Alertas que interrumpen la rotación (versión 1.3) ============
 // Prioridad: tsunami > puja muy alta y dólar > gol y Fórmula 1.
 // (El sismo fuerte sigue por su lado y va por encima de todo.)
-enum TipoAlerta { AL_NADA, AL_GOL, AL_F1, AL_CLIMA, AL_DOLAR, AL_PUJA, AL_TSUNAMI, AL_NOTICIA, AL_TRIUNFO };
+enum TipoAlerta { AL_NADA, AL_GOL, AL_F1, AL_CLIMA, AL_DOLAR, AL_PUJA, AL_TSUNAMI, AL_NOTICIA, AL_TRIUNFO, AL_HORA };   // 2.0.21: AL_HORA, la hora en punto con su melodía
 struct AlertaGeneral {
   TipoAlerta tipo = AL_NADA;
   char t1[40], t2[64], t3[180];
   uint32_t desde = 0, durMs = 0;
   bool silenciada = true, nueva = false;
   int8_t dir = 0;               // dólar: 1 sube, -1 baja
+  uint32_t animMs = 0;          // 2.0.22: lluvia o tormenta: gotas animadas mientras suena su melodía
 } alerta;
-static int prioridad(TipoAlerta t) { return t == AL_TSUNAMI ? 3 : (t == AL_PUJA || t == AL_DOLAR || t == AL_NOTICIA) ? 2 : (t == AL_NADA ? 0 : 1); }
+// 2.0.21: la hora en punto es el aviso de menos peso: no corta a ningún otro y cualquiera la corta.
+static int prioridad(TipoAlerta t) { return t == AL_TSUNAMI ? 4 : (t == AL_PUJA || t == AL_DOLAR || t == AL_NOTICIA) ? 3 : t == AL_NADA ? 0 : t == AL_HORA ? 1 : 2; }
+bool lluviaAnimando() { return (alerta.tipo == AL_CLIMA || alerta.tipo == AL_TRIUNFO) && alerta.animMs && millis() - alerta.desde < alerta.animMs; }   // 2.0.24: también el confeti
 bool alertaGeneralActiva() {
   return alerta.tipo != AL_NADA && !alerta.silenciada && millis() - alerta.desde < alerta.durMs;
 }
@@ -241,6 +270,7 @@ void colorDeAlerta(TipoAlerta t, int8_t dir, uint8_t& r, uint8_t& g, uint8_t& b)
     case AL_NOTICIA: r = 255; g = 255; b = 255; break;                     // blanco
     case AL_TSUNAMI: r = 255; g = 0;   b = 0;   break;                     // rojo
     case AL_TRIUNFO: r = 255; g = 200; b = 0;   break;                     // amarillo: triunfo colombiano
+    case AL_HORA:    r = 255; g = 150; b = 40;  break;                     // 2.0.21: cálido, la hora en punto
     default:         r = 0;   g = 255; b = 40;  break;                     // verde: gol
   }
 }
@@ -297,6 +327,20 @@ bool lanzarAlerta(TipoAlerta tipo, const char* t1, const char* t2, const char* t
     default: break;
   }
   alerta.tipo = tipo; alerta.desde = millis(); alerta.durMs = durSeg * 1000UL; alerta.silenciada = false; alerta.nueva = true;
+  // 2.0.22 (26-dic, pedido suyo: «mientras suena queda sin mensaje»): con lluvia o tormenta, gotas
+  // cayendo de una nube mientras dura su melodía de gotas (unos 6 s); después sale el aviso escrito.
+  alerta.animMs = 0;
+  if (tipo == AL_CLIMA) {
+    const Nota* m = !strncmp(t1, "Tormenta", 8) ? MEL_TORMENTA : MEL_LLUVIA;
+    int n = !strncmp(t1, "Tormenta", 8) ? N_MEL(MEL_TORMENTA) : N_MEL(MEL_LLUVIA);
+    uint32_t ms = 0; for (int i = 0; i < n; i++) ms += m[i].ms;
+    alerta.animMs = ms < 3000 ? 3000 : ms;
+  }
+  // 2.0.24 (26-dic, pedido suyo): confeti cayendo mientras suena la melodía de un triunfo colombiano
+  if (tipo == AL_TRIUNFO) {
+    uint32_t ms = 0; for (int i = 0; i < N_MEL(MEL_COLOMBIA); i++) ms += MEL_COLOMBIA[i].ms;
+    alerta.animMs = ms < 3000 ? 3000 : ms;
+  }
   { uint8_t r, g, b; colorDeAlerta(tipo, dir, r, g, b);
     if (tipo == AL_NOTICIA && !strcmp(t1, AJ.busqNombre[1])) { r = 200; g = 255; b = 0; }      // 1.4 (20-dic): Cedenar, verde limón
     else if (tipo == AL_NOTICIA && !strcmp(t1, AJ.busqNombre[2])) { r = 0; g = 200; b = 255; } // Aguas de Tumaco, azul agua
@@ -409,7 +453,7 @@ void revisarDolarBajo() {
   if (vistoLeer("dolbajovis") == clave) return;      // 2.0.8: antes "dolbajo", que es la clave del umbral
   vistoGuardar("dolbajovis", clave);
   char t2[64], s1[16], s2[16]; fmtNum(v, 2, s1, sizeof(s1)); fmtNum(AJ.dolarBajo, 2, s2, sizeof(s2));
-  snprintf(t2, sizeof(t2), "%s COP (menos de %s)", s1, s2);
+  snprintf(t2, sizeof(t2), "$%s (menos de $%s)", s1, s2);
   lanzarAlerta(AL_DOLAR, "Dólar por debajo", t2, "Buen momento para comprar dólares", 90, -1);
 }
 // 1.4: aviso si el dólar pasa de un tope (4.500 COP de fábrica), una vez al día
@@ -422,7 +466,7 @@ void revisarDolarAlto() {
   if (vistoLeer("dolaltovis") == clave) return;      // 2.0.8: antes "dolalto"
   vistoGuardar("dolaltovis", clave);
   char t2[64], s1[16], s2[16]; fmtNum(v, 2, s1, sizeof(s1)); fmtNum(AJ.dolarAlto, 2, s2, sizeof(s2));
-  snprintf(t2, sizeof(t2), "%s COP (más de %s)", s1, s2);
+  snprintf(t2, sizeof(t2), "$%s (más de $%s)", s1, s2);
   lanzarAlerta(AL_DOLAR, "Dólar por encima", t2, "Ojo con compras y deudas en dólares", 90, 1);
 }
 
@@ -552,7 +596,7 @@ void probarAlertaGol() {
 // ------------------- motor de avisos (llamar seguido) ----------------
 void avisosTick() {
   uint32_t t = millis();
-  if (!sonidoEnTarea) { melodiaTick(); esperaTick(); }   // 2.0.4: si no hay tarea (PC), lo mueve el loop
+  if (!sonidoEnTarea) { sirenaTick(); if (!sirenaActiva) { melodiaTick(); esperaTick(); } }   // 2.0.4: si no hay tarea (PC), lo mueve el loop
   repetirTsunami();
   bool noche = nocheSilencio();
   // 1) advertencia fuerte de sismo: luz roja fija + zumbador (calla a los 2 min)
