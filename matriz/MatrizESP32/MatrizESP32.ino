@@ -194,7 +194,7 @@ int volumenZ = 100; bool sonandoUrgente = false;   // 2.0.31: volumen de melodí
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.31"
+#define VERSION "2.0.32"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -730,7 +730,7 @@ std::mutex muDatos, muAvisos;
 // 1.3: declaraciones adelantadas
 String vistoLeer(const char* k); void vistoGuardar(const char* k, const String& v);
 void horaFija(char* out, size_t n);
-Sonido sonidoPendiente = SON_NADA;   // suena al empezar el siguiente mensaje (F1, Claude, MotoGP), no de noche
+Sonido sonidoPendiente = SON_NADA; bool escenaPendiente = false;   // 2.0.32   // suena al empezar el siguiente mensaje (F1, Claude, MotoGP), no de noche
 bool bajarTrm() {          // TRM oficial de la Superfinanciera
   JsonDocument f, d; f.add<JsonObject>()["valor"] = true;
   if (!pedirJson("https://www.datos.gov.co/resource/32sa-8pi3.json?$limit=2&$order=vigenciadesde%20DESC", f, d)) return false;
@@ -2359,6 +2359,7 @@ bool armarMensajeBase(int k) {
     case M_TUMACO: {
       if (isnan(temp)) return false;
       int mi = minutoDelDia(); bool dia = esDeDia(mi);
+      escenaPendiente = true;                                 // 2.0.32: antes, la escena del clima (sol, nubes, luna o lluvia)
       parte(CIUDAD); snprintf(a, sizeof(a), "%s%.0f" GRADO "*", iconoCielo(codCielo, dia), temp); parte(a);   // 1.3: con ícono
       { char e[40]; estadoMayus(codCielo, e, sizeof(e)); if (e[0]) { strlcat(e, "*", sizeof(e)); parte(e); } }   // 1.9: en palabras
       if (!isnan(tMax) && !isnan(tMin)) { snprintf(b, sizeof(b), "Máx %.0f" GRADO " Mín %.0f" GRADO "*", tMax, tMin); parte(b); }
@@ -2609,6 +2610,7 @@ int8_t itemRueda(int i) { return enPrincipal ? RUEDA_PRINCIPAL[i] : RUEDA_COMPLE
 void avanzarRueda() { if (++posRueda >= largoRueda()) { posRueda = 0; enPrincipal = !enPrincipal; } }
 bool siguienteMensaje0();
 bool siguienteMensaje() {                            // 2.0.13: cuenta las pantallas para la respuesta del reto
+  escenaPendiente = false;                           // 2.0.32: solo la pone el mensaje del clima que se arme ahora
   if (retoPendiente >= 0 && AJ.familia) { pantallasReto++; if (armarRespuestaReto()) return true; }
   return siguienteMensaje0();
 }
@@ -2664,8 +2666,33 @@ bool titularDeNoche() {
   }
   return false;
 }
+// 2.0.32 (26-dic, pedido suyo): antes de la pantalla del clima de Tumaco, 3 s de escena según el cielo:
+// despejado de día = sol con rayos que giran; de noche = luna y estrellas; parcial = sol y una nube que pasa;
+// nublado o niebla = nubes que pasan; lluvia = gotas (más fuerte, más gotas); tormenta = lluvia con rayo. Sin sonido.
+#define ESCENA_MS 3000
+uint32_t escenaHasta = 0;
+Animacion animDeCielo(int cod, bool dia, uint8_t* fuerza) {
+  *fuerza = 1;
+  if (cod < 0) return AN_NADA;
+  if (cod >= 95) { *fuerza = 3; return AN_TORMENTA; }
+  if ((cod >= 51 && cod <= 67) || (cod >= 80 && cod <= 82)) {
+    *fuerza = (cod == 65 || cod == 67 || cod == 82) ? 3 : (cod == 63 || cod == 81 || cod == 53 || cod == 55) ? 2 : 1; return AN_LLUVIA; }
+  if (cod <= 1) return dia ? AN_SOL : AN_NOCHE;
+  if (cod == 2) return dia ? AN_PARCIAL : AN_NOCHE;
+  return AN_NUBES;                                     // 3 cubierto, 45 y 48 niebla
+}
 #define PARPADEO_MS 5000      // 1.6: cuánto se queda parpadeando el precio del cacao en pesos
 uint32_t parpadeoDesde = 0;
+extern EstadoAnim anim; extern uint32_t animUltimo; extern uint8_t animCols[32];
+// Empieza un mensaje: si es el del clima, primero la escena (el loop la anima y luego muestra la parte 0)
+void empezarMensaje() {
+  parteActual = 0;
+  if (escenaPendiente) {
+    escenaPendiente = false; uint8_t f; Animacion a = animDeCielo(codCielo, esDeDia(minutoDelDia()), &f);
+    if (a != AN_NADA) { animEmpezar(anim, a, f, millis()); animUltimo = 0; escenaHasta = (millis() + ESCENA_MS) | 1; return; }
+  }
+  mostrarParte();
+}
 void mostrarParte() {
   const Parte& p = partes[parteActual];
   if (p.parpadea) { PANT.fijo(p.t); parpadeoDesde = millis() | 1; }   // quieto; el loop lo hace parpadear
@@ -2776,6 +2803,7 @@ bool avisoAlMomento() {
     }
   }
   parpadeoDesde = 0; fechaParpadeo = 0; fechaCorre = false; rotuloDesde = 0; PANT.encender(true);
+  if (escenaHasta) { escenaHasta = 0; anim.tipo = AN_NADA; }   // 2.0.32: el aviso corta la escena del clima (después vuelve el mensaje)
   estado = E_AVISO; avisoVeces = 0; avisoActual = 0; pasarAviso();
   if (!noche || avisoMostrado.urgente) sonarAviso();   // 2.0.28: parpadea mientras suena
   return true;
@@ -2791,11 +2819,13 @@ bool horaEnPunto() {
   if (!zumbadorActivo) tocarVillancico(villancicoTurno++, PIN_ZUMBADOR);   // 2.0.15: el activo no hace melodías
   else { zOn(0); pausaZ(120); zOff(); pausaZ(1500); }
   parpadeoSonando = 0; PANT.encender(true);
+  if (escenaHasta) { escenaHasta = 0; anim.tipo = AN_NADA; }               // 2.0.32
   if (enTexto) { parpadeoDesde = 0; mostrarParte(); }                     // la misma parte, desde su comienzo
   else entrarHora();
   return true;
 }
 void entrarHora() { if (rotuloDesde) { rotuloDesde = 0; PANT.encender(true); }   // 2.0.6
+  if (escenaHasta) { escenaHasta = 0; anim.tipo = AN_NADA; }   // 2.0.32
   formato12 = AJ.alternar ? !formato12 : AJ.hora12; estado = E_HORA; tEstado = millis(); bajado = false; climaHora = 0; fechaPaso = 0; mensajesSinHora = 0; textoHora(hora, sizeof(hora)); mostrarHora(SEG_HORA * 1000UL); }
 
 // 2.0.26 (26-dic, pedidos suyos): Ajustes con fondo oscuro, el nombre de la placa a la vista, palomitas de lo
@@ -3294,9 +3324,16 @@ void loop() {
         break;
       }
       if (!siguienteMensaje()) { entrarHora(); break; }   // todavía sin datos: sigue la hora
-      estado = E_TEXTO; parteActual = 0; mostrarParte();
+      estado = E_TEXTO; empezarMensaje();              // 2.0.32: el del clima empieza con su escena
     } break;
     case E_TEXTO:
+      if (escenaHasta) {                               // 2.0.32: la escena del clima
+        if ((int32_t)(millis() - escenaHasta) < 0) {
+          if (millis() - animUltimo >= ANIM_CUADRO_MS) { animUltimo = millis(); animCuadro(anim, animCols); PANT.puntos(animCols); }
+          break;
+        }
+        escenaHasta = 0; anim.tipo = AN_NADA; mostrarParte(); break;
+      }
       if (parpadeoDesde) {                             // 1.6: parpadea (0,4 s prendido y 0,25 s apagado) y sigue
         uint32_t t = millis() - parpadeoDesde;
         if (t < partes[parteActual].parpadeoMs) { PANT.encender(t % 650 < 400); break; }   // 1.8: según el indicador
@@ -3311,7 +3348,7 @@ void loop() {
         // 1.4: ya no se para a bajar datos: la tarea de descargas trabaja mientras se muestra
         if (++mensajesSinHora >= MENSAJES_ENTRE_HORAS || deNoche()) { entrarHora(); break; }
         if (!siguienteMensaje()) { entrarHora(); break; }
-        parteActual = 0; mostrarParte();
+        empezarMensaje();                              // 2.0.32
       }
       break;
     case E_AVISO:

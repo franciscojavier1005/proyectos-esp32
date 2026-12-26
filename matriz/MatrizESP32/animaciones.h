@@ -8,7 +8,9 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
-enum Animacion : uint8_t { AN_NADA, AN_LLUVIA, AN_TORMENTA, AN_CONFETI };
+enum Animacion : uint8_t { AN_NADA, AN_LLUVIA, AN_TORMENTA, AN_CONFETI, AN_SOL, AN_PARCIAL, AN_NUBES, AN_NOCHE };
+// 2.0.32 (26-dic, pedido suyo): escenas del clima antes de la pantalla de Tumaco: sol con rayos que giran,
+// sol con una nube que pasa, nubes que pasan, luna con estrellas que titilan; con lluvia o tormenta, las gotas.
 #define ANIM_CUADRO_MS 50                   // un cuadro cada 50 ms (20 por segundo)
 struct EstadoAnim {
   Animacion tipo = AN_NADA; uint8_t fuerza = 1; uint32_t cuadro = 0, azar = 12345;
@@ -63,11 +65,41 @@ static inline void animConfeti(EstadoAnim& e, uint8_t* c) {
     if (q.y4 / 4 > 7) q.vivo = 0;
   }
 }
+// --- 2.0.32: escenas del clima ---
+static inline void animSolEn(uint8_t* c, int cx, uint32_t cuadro) {
+  for (int y = 2; y <= 5; y++) for (int x = cx - 1; x <= cx + 2; x++)
+    if (!((y == 2 || y == 5) && (x == cx - 1 || x == cx + 2))) animPunto(c, x, y);   // el disco, con esquinas redondas
+  if ((cuadro / 6) % 2 == 0) {                                                       // rayos derechos
+    animPunto(c, cx, 0); animPunto(c, cx + 1, 0); animPunto(c, cx, 7); animPunto(c, cx + 1, 7);
+    animPunto(c, cx - 3, 3); animPunto(c, cx - 3, 4); animPunto(c, cx + 4, 3); animPunto(c, cx + 4, 4);
+  } else {                                                                            // rayos en diagonal: parece que gira
+    animPunto(c, cx - 2, 1); animPunto(c, cx + 3, 1); animPunto(c, cx - 2, 6); animPunto(c, cx + 3, 6);
+    animPunto(c, cx - 3, 0); animPunto(c, cx + 4, 0); animPunto(c, cx - 3, 7); animPunto(c, cx + 4, 7);
+  }
+}
+static const char* const NUBE_DIBUJO[5] = {"...xx.....", ".xxxxx.xx.", "xxxxxxxxxx", "xxxxxxxxxx", ".xxxxxxxx."};
+static inline void animNubeEn(uint8_t* c, int x0, int y0) {
+  for (int r = 0; r < 5; r++) for (int k = 0; k < 10; k++) if (NUBE_DIBUJO[r][k] == 'x') animPunto(c, x0 + k, y0 + r);
+}
+static const char* const LUNA_DIBUJO[6] = {"..xxx", ".xx..", "xx...", "xx...", ".xx..", "..xxx"};
+static inline void animEscena(EstadoAnim& e, uint8_t* c) {
+  uint32_t k = e.cuadro;
+  if (e.tipo == AN_SOL) animSolEn(c, 4 + (int)(k / 5) % 22, k);                       // el sol cruza despacio
+  else if (e.tipo == AN_PARCIAL) { animSolEn(c, 12, k); animNubeEn(c, 32 - (int)(k / 2) % 44, 2); }   // una nube pasa por delante
+  else if (e.tipo == AN_NUBES) { int d = (int)(k / 3);                               // dos nubes a distinta altura, de derecha a izquierda
+    animNubeEn(c, ((28 - d) % 52 + 52) % 52 - 10, 0); animNubeEn(c, ((48 - d) % 52 + 52) % 52 - 10, 3); }
+  else if (e.tipo == AN_NOCHE) {
+    for (int r = 0; r < 6; r++) for (int q = 0; q < 5; q++) if (LUNA_DIBUJO[r][q] == 'x') animPunto(c, 2 + q, 1 + r);
+    static const int8_t EST[8][2] = {{10, 1}, {14, 5}, {17, 2}, {21, 6}, {24, 1}, {27, 4}, {30, 2}, {12, 7}};
+    for (int i = 0; i < 8; i++) if (((k + i * 7) / 4) % 3 != 0) animPunto(c, EST[i][0], EST[i][1]);   // titilan
+  }
+}
 // Calcula el cuadro siguiente en c[32]
 static inline void animCuadro(EstadoAnim& e, uint8_t* c) {
   memset(c, 0, 32);
   if (e.tipo == AN_LLUVIA || e.tipo == AN_TORMENTA) animLluvia(e, c);
   if (e.tipo == AN_TORMENTA) animRayo(e, c);
   if (e.tipo == AN_CONFETI) animConfeti(e, c);
+  if (e.tipo >= AN_SOL) animEscena(e, c);
   e.cuadro++;
 }
