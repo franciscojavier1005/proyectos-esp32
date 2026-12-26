@@ -90,6 +90,7 @@ public:
   virtual uint16_t columnas() = 0;                   // ancho de la pantalla en puntos (32)
   virtual uint16_t anchoTexto(const char* t) = 0;    // ancho de un texto en puntos
   virtual void encender(bool si) = 0;                // apaga o prende los LED (sigue funcionando por dentro)
+  virtual void puntos(const uint8_t* col) = 0;       // 2.0.29: dibuja 32 columnas (bit 0 = arriba, col 0 = izquierda)
   virtual ~Pantalla() {}
 };
 
@@ -167,6 +168,13 @@ public:
     return w;
   }
   void encender(bool si) override { p.displayShutdown(!si); }
+  // 2.0.29: animaciones (gotas, rayo, confeti). MD_MAX72XX cuenta las columnas desde la derecha y las filas desde arriba.
+  void puntos(const uint8_t* col) override {
+    MD_MAX72XX* mx = p.getGraphicObject();
+    mx->control(MD_MAX72XX::UPDATE, MD_MAX72XX::OFF); mx->clear();
+    for (int x = 0; x < 32; x++) for (int y = 0; y < 8; y++) if (col[x] & (1 << y)) mx->setPoint(y, 31 - x, true);
+    mx->control(MD_MAX72XX::UPDATE, MD_MAX72XX::ON);
+  }
 };
 
 // La pantalla que usa el programa (para cambiarla, cambie esta línea)

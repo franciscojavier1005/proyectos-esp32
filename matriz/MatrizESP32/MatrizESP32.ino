@@ -187,10 +187,11 @@ int zumbadorModo = ZUMBADOR_MODO_DEF;        // 2.0.25: 0 pasivo, 1 activo, 2 lo
 #include "luz.h"           // 2.0.21: LED RGB de 4 patas
 #include "fecha.h"         // 1.7: fecha y festivos de Colombia
 #define VILLANCICO_PAUSA pausaZ   // 2.0.28
+#include "animaciones.h"   // 2.0.29
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.28"
+#define VERSION "2.0.29"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -2649,8 +2650,13 @@ uint32_t rotuloDesde = 0;
 extern int avisoVeces;
 // 2.0.28: mientras suena la melodía, lo que está quieto en la matriz (el rótulo del aviso o la hora) parpadea
 uint32_t parpadeoSonando = 0; int8_t faseSonando = -1;
+EstadoAnim anim; uint32_t animUltimo = 0; uint8_t animCols[32];   // 2.0.29
 void alSonar() {
   luzActualizar();
+  if (anim.tipo != AN_NADA) {                       // 2.0.29: gotas, rayo o confeti mientras suena
+    if (millis() - animUltimo >= ANIM_CUADRO_MS) { animUltimo = millis(); animCuadro(anim, animCols); PANT.puntos(animCols); }
+    return;
+  }
   if (!parpadeoSonando) return;
   int8_t f = ((millis() - parpadeoSonando) % 650) < 400 ? 1 : 0;
   if (f != faseSonando) { faseSonando = f; PANT.encender(f); }
@@ -2658,9 +2664,28 @@ void alSonar() {
 void (*mientrasSuena)() = alSonar;
 void sonarParpadeando(Sonido s) { parpadeoSonando = millis() | 1; faseSonando = -1; sonar(s); parpadeoSonando = 0; PANT.encender(true); }
 // El sonido del aviso: si su rótulo está quieto, parpadea mientras suena; el tiempo del rótulo empieza al terminar la melodía
+// 2.0.29: qué tan fuerte viene la lluvia (1 a 3), por el código del tiempo de ahora y de las próximas horas
+// (Open-Meteo, códigos de la OMM: 61/80 ligera, 63/81 moderada, 65/82 fuerte) y por la probabilidad.
+uint8_t fuerzaLluvia() {
+  int f = 1; int cods[4] = {codCielo, pronH[0].cod, pronH[1].cod, pronH[2].cod};
+  for (int c : cods) { if (c == 63 || c == 81 || c == 53 || c == 55) f = f < 2 ? 2 : f; if (c == 65 || c == 82 || c == 67 || c >= 95) f = 3; }
+  if (!isnan(lluviaProxHora) && lluviaProxHora >= 90 && f < 2) f = 2;
+  return (uint8_t)f;
+}
+// 2.0.29 (26-dic, pedido suyo): lluvia y tormenta con gotas que caen; triunfos con confeti
+// (recibe el sonido y si el rótulo es automático, no el Aviso: el IDE pone los prototipos antes del struct)
+Animacion animacionDeAviso(Sonido son, bool rotAuto) {
+  if (son == SON_LLUVIA) return AN_LLUVIA;
+  if (son == SON_TORMENTA) return AN_TORMENTA;
+  if ((son == SON_COLOMBIA || son == SON_VICTORIA || son == SON_GOL_OTRO) && rotAuto) return AN_CONFETI;   // no en el fichaje (¡FICHA!)
+  return AN_NADA;
+}
 void sonarAviso() {
   if (rotuloDesde) {                               // el rótulo sigue al menos 1,5 s más y en total no menos de ROTULO_SEG
+    Animacion an = animacionDeAviso(avisoMostrado.son, avisoMostrado.rotAuto);
+    if (an != AN_NADA) { animEmpezar(anim, an, an == AN_TORMENTA ? 3 : fuerzaLluvia(), millis()); animUltimo = 0; }
     uint32_t t0 = millis(); sonarParpadeando(avisoMostrado.son);
+    if (an != AN_NADA) { anim.tipo = AN_NADA; PANT.fijo(avisoMostrado.rot); }   // vuelve el rótulo y luego pasa el texto
     uint32_t dur = millis() - t0, falta = dur + 1500 >= ROTULO_SEG * 1000UL ? 1500 : ROTULO_SEG * 1000UL - dur;
     rotuloDesde = (millis() - (ROTULO_SEG * 1000UL - falta)) | 1;
   }
