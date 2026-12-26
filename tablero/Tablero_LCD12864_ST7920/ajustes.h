@@ -67,6 +67,7 @@ struct Ajustes {
   float popLibranza, popCdt;       // 1.4: Banco Popular (manual; 0 = no se muestra)
   // Alertas que interrumpen la rotación
   bool  alTsunami, alPuja, alDolar, alGoles, alF1, parpadeo, zumbarAlertas;
+  int   volumen;                     // 2.0.27: volumen de melodías y avisos, 0 a 100 %
   bool  alUltima; int ultimaMax;                          // 1.4: alertas por búsqueda de noticias
 #define N_BUSQ 4
   char busqNombre[N_BUSQ][20]; String busqConsulta[N_BUSQ]; String txtBusq[N_BUSQ];
@@ -468,6 +469,7 @@ void cargarAjustes() {
   AJ.alF1         = p.getBool("af1", true);
   AJ.parpadeo     = p.getBool("parp", true);
   AJ.zumbarAlertas= p.getBool("azum", true);
+  AJ.volumen = constrain(p.getInt("vol", VOLUMEN_PCT_DEF), 0, 100);   // 2.0.27
   AJ.alClima      = p.getBool("aclima", true);
   AJ.silDesde     = constrain(p.getInt("sild", SILENCIO_DESDE_DEF), 0, 23);
   AJ.silHasta     = constrain(p.getInt("silh", SILENCIO_HASTA_DEF), 0, 23);

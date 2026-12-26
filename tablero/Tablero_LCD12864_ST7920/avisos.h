@@ -80,7 +80,11 @@ bool nocheSilencio() {
 // y cada nota dura lo que debe. Además, volumen más bajo (el ancho del pulso, no la frecuencia).
 static volatile const Nota* melAct = nullptr; static volatile int melN = 0, melI = -1; static volatile uint32_t melT = 0;
 static bool ledcListo = false;
-uint8_t volumenMelodia() { return VOLUMEN_MELODIA; }
+// 2.0.27 (pedido suyo): el volumen de melodías y avisos se elige en Ajustes (0 a 100 %). El sismo
+// fuerte y el tsunami no pasan por aquí: su sirena suena siempre a todo volumen (128).
+volatile int volPrueba = -1;                          // el botón «Probar» de Ajustes, sin guardar
+uint8_t volumenPct(int pct) { pct = constrain(pct, 0, 100); int v = (pct * 128 + 50) / 100; return (pct > 0 && v < 1) ? 1 : v; }
+uint8_t volumenMelodia() { return volumenPct(volPrueba >= 0 ? volPrueba : AJ.volumen); }
 static void notaOn(uint16_t f, uint8_t vol) {
   if (PIN_MELODIA < 0 || !f) return;
   if (!ledcListo) { ledcAttach(PIN_MELODIA, 2000, 8); ledcListo = true; }
@@ -88,6 +92,11 @@ static void notaOn(uint16_t f, uint8_t vol) {
 }
 static void notaOff() { if (PIN_MELODIA >= 0 && ledcListo) ledcWrite(PIN_MELODIA, 0); }
 uint32_t notasTocadas = 0;                            // para las pruebas en el PC
+void probarVolumen(int pct) {                          // 2.0.27: suena aunque el sonido esté apagado o sea de noche
+  if (PIN_MELODIA < 0) return;
+  static const Nota PRUEBA[] = {{1568,150},{0,40},{2093,150},{0,40},{2637,300}};
+  volPrueba = constrain(pct, 0, 100); melN = 5; melI = -1; melT = millis(); melAct = PRUEBA;
+}
 void tocarMelodia(const Nota* m, int n) {
   if (PIN_MELODIA < 0 || !AJ.zumbarAlertas || nocheSilencio()) return;
   melN = n; melI = -1; melT = millis(); melAct = m;
@@ -97,7 +106,7 @@ static void melodiaTick() {
   if (PIN_MELODIA < 0 || !m) return;
   if (melI >= 0 && millis() - melT < m[melI].ms) return;
   melI = melI + 1; melT = millis();
-  if (melI >= melN) { notaOff(); melAct = nullptr; return; }
+  if (melI >= melN) { notaOff(); melAct = nullptr; volPrueba = -1; return; }
   if (m[melI].f) { notaOn(m[melI].f, volumenMelodia()); notasTocadas++; } else notaOff();
 }
 uint32_t sirenaPasos = 0;                             // para las pruebas en el PC
@@ -444,7 +453,7 @@ void revisarDolarBajo() {
   if (vistoLeer("dolbajovis") == clave) return;      // 2.0.8: antes "dolbajo", que es la clave del umbral
   vistoGuardar("dolbajovis", clave);
   char t2[64], s1[16], s2[16]; fmtNum(v, 2, s1, sizeof(s1)); fmtNum(AJ.dolarBajo, 2, s2, sizeof(s2));
-  snprintf(t2, sizeof(t2), "%s COP (menos de %s)", s1, s2);
+  snprintf(t2, sizeof(t2), "$%s (menos de $%s)", s1, s2);
   lanzarAlerta(AL_DOLAR, "Dólar por debajo", t2, "Buen momento para comprar dólares", 90, -1);
 }
 // 1.4: aviso si el dólar pasa de un tope (4.500 COP de fábrica), una vez al día
@@ -457,7 +466,7 @@ void revisarDolarAlto() {
   if (vistoLeer("dolaltovis") == clave) return;      // 2.0.8: antes "dolalto"
   vistoGuardar("dolaltovis", clave);
   char t2[64], s1[16], s2[16]; fmtNum(v, 2, s1, sizeof(s1)); fmtNum(AJ.dolarAlto, 2, s2, sizeof(s2));
-  snprintf(t2, sizeof(t2), "%s COP (más de %s)", s1, s2);
+  snprintf(t2, sizeof(t2), "$%s (más de $%s)", s1, s2);
   lanzarAlerta(AL_DOLAR, "Dólar por encima", t2, "Ojo con compras y deudas en dólares", 90, 1);
 }
 

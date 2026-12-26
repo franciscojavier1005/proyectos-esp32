@@ -419,21 +419,23 @@ void llenarMundo() {
     agregar(TAM == 0 ? MUNDO[i].corto : MUNDO[i].nombre, h, i == 0 ? COL.ambar : COL.texto, dd > 0 ? "mañana" : (dd < 0 ? "ayer" : ""), COL.tenue);
   }
 }
+// 2.0.27 (pedido suyo, 26-dic): en pantalla los pesos llevan $ y los dólares US$ (antes COP y USD)
+void conPesos(char* v, size_t n) { if (!v[0] || v[0] == '-') return; char t[24]; snprintf(t, sizeof(t), "$%s", v); snprintf(v, n, "%s", t); }
 void llenarDivisas(int grupo = 0) {
   filasLimpiar(); char v[24], e[16];
   if (grupo == 0) {
     // 2.0.3 (pedido suyo): el dólar siempre destacado (el valor en un recuadro lleno, quieto, sin parpadear)
-    num(trm, 2, v, sizeof(v)); agregar("Dólar TRM", v, COL.verde, trmFecha); conTend(tendencia(trm, trmAnterior)); filas[nFilas - 1].resalta = true;
+    num(trm, 2, v, sizeof(v)); conPesos(v, sizeof(v)); agregar(TAM == 0 ? "TRM" : "Dólar TRM", v, COL.verde, trmFecha); conTend(tendencia(trm, trmAnterior)); filas[nFilas - 1].resalta = true;
     if (!isnan(dolar.precio) && !datoViejo(ahoraLocal(), fDolar.cuando, 60)) {      // mercado en vivo (Yahoo)
       int t = tendenciaVar(dolar.var);
-      num(dolar.precio, 2, v, sizeof(v)); pctSin(dolar.var, e, sizeof(e)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v, COL.texto, e, colorTend(t)); conTend(t); filas[nFilas - 1].resalta = true;
+      num(dolar.precio, 2, v, sizeof(v)); conPesos(v, sizeof(v)); pctSin(dolar.var, e, sizeof(e)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v, COL.texto, e, colorTend(t)); conTend(t); filas[nFilas - 1].resalta = true;
     } else if (!isnan(usdMercado)) {
-      num(usdMercado, 2, v, sizeof(v)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v); conTend(ref.tend(REF_USD, usdMercado)); filas[nFilas - 1].resalta = true;
+      num(usdMercado, 2, v, sizeof(v)); conPesos(v, sizeof(v)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v); conTend(ref.tend(REF_USD, usdMercado)); filas[nFilas - 1].resalta = true;
     }
   }
   for (int i = 0; i < AJ.nMonedas; i++) {
     if (regionMoneda(AJ.monedas[i]) != grupo) continue;
-    num(monedaCop[i], 2, v, sizeof(v));
+    num(monedaCop[i], 2, v, sizeof(v)); conPesos(v, sizeof(v));
     char hz[24]; horaEnZona(zonaDeMoneda(AJ.monedas[i]), hz, sizeof(hz));   // 2.0: la hora del país de la moneda
     const char* cm = ciudadDeMoneda(AJ.monedas[i]);
     if (TAM == 2 && cm && hz[0]) { char t2[24]; snprintf(t2, sizeof(t2), "%s %s", cm, hz); snprintf(hz, sizeof(hz), "%s", t2); }   // 2.0.1
@@ -446,13 +448,13 @@ void llenarCripto() {
   // y Solana, XRP, BNB y Cardano en dólares
   filasLimpiar(); char v[24], e[16]; int t;
   t = tendenciaVar(btc.var);
-  num(btc.usd, 2, v, sizeof(v)); pctSin(btc.var, e, sizeof(e)); agregar("BTC USD", v, COL.texto, e, colorTend(t)); conTend(t);
-  num(btc.cop / 1e6, 2, v, sizeof(v)); strlcat(v, " M", sizeof(v)); agregar("BTC COP", isnan(btc.cop) ? "--" : v); conTend(t);
+  num(btc.usd, 2, v, sizeof(v)); pctSin(btc.var, e, sizeof(e)); agregar("BTC US$", v, COL.texto, e, colorTend(t)); conTend(t);
+  num(btc.cop / 1e6, 2, v, sizeof(v)); strlcat(v, " M", sizeof(v)); agregar("BTC $", isnan(btc.cop) ? "--" : v); conTend(t);
   t = tendenciaVar(eth.var);
-  num(eth.usd, 2, v, sizeof(v)); pctSin(eth.var, e, sizeof(e)); agregar("ETH USD", v, COL.texto, e, colorTend(t)); conTend(t);
-  num(eth.cop / 1e6, 2, v, sizeof(v)); strlcat(v, " M", sizeof(v)); agregar("ETH COP", isnan(eth.cop) ? "--" : v); conTend(t);
+  num(eth.usd, 2, v, sizeof(v)); pctSin(eth.var, e, sizeof(e)); agregar("ETH US$", v, COL.texto, e, colorTend(t)); conTend(t);
+  num(eth.cop / 1e6, 2, v, sizeof(v)); strlcat(v, " M", sizeof(v)); agregar("ETH $", isnan(eth.cop) ? "--" : v); conTend(t);
   for (int i = 0; i < N_ALT; i++) {
-    char et[12]; snprintf(et, sizeof(et), "%s USD", CRIPTO_COD[i]);
+    char et[12]; snprintf(et, sizeof(et), "%s US$", CRIPTO_COD[i]);
     t = tendenciaVar(alt[i].var);
     num(alt[i].usd, 2, v, sizeof(v)); pctSin(alt[i].var, e, sizeof(e)); agregar(et, v, COL.texto, e, colorTend(t)); conTend(t);
   }
@@ -460,7 +462,7 @@ void llenarCripto() {
 // ---------- Materias primas (+ conversión a pesos con la TRM) ----------
 // 1.4 (20-dic): cuatro pantallas de 4 filas, cada una con su título: metales, energía, agro y
 // granos. El cacao tiene su propia pantalla. Los precios en "kg" son pesos por kilo.
-const char* const TIT_MATERIAS[4] = {"Metales USD", "Energía", "Agro", "Granos y gas"};
+const char* const TIT_MATERIAS[4] = {"Metales US$", "Energía", "Agro", "Granos y gas"};
 void filaMateria(const char* et, int i, float precio) {      // una fila con su variación del día
   char v[24], e[16]; int t = tendenciaVar(materia[i].var);
   num(precio, 2, v, sizeof(v)); pctSin(materia[i].var, e, sizeof(e));
@@ -470,29 +472,29 @@ void llenarMaterias(int grupo = 0) {
   filasLimpiar(); char v[24];
   float tasa = !isnan(trm) ? trm : usdMercado;
   if (grupo == 0) {                                            // metales, USD (onza troy y libra)
-    const char* nomMetal[3] = {TAM == 0 ? "Oro oz" : "Oro USD/oz", TAM == 0 ? "Plata oz" : "Plata USD/oz", TAM == 0 ? "Platino oz" : "Platino USD/oz"};
+    const char* nomMetal[3] = {TAM == 0 ? "Oro oz" : "Oro US$/oz", TAM == 0 ? "Plata oz" : "Plata US$/oz", TAM == 0 ? "Platino oz" : "Platino US$/oz"};
     for (int i = 0; i < 3; i++) {
       int t = ref.tend(REF_METAL0 + i, metalUsd[i]);
       num(metalUsd[i], 2, v, sizeof(v)); agregar(nomMetal[i], v, i == 0 ? COL.ambar : COL.texto); conTend(t);
     }
-    filaMateria(TAM == 0 ? "Cobre lb" : "Cobre USD/lb", 5, materia[5].precio);
+    filaMateria(TAM == 0 ? "Cobre lb" : "Cobre US$/lb", 5, materia[5].precio);
   } else if (grupo == 1) {                                     // energía (Colombia vende su crudo con referencia al Brent)
-    filaMateria(TAM == 0 ? "Brent" : "Brent USD", 1, materia[1].precio);
-    filaMateria(TAM == 0 ? "WTI" : "WTI USD", 0, materia[0].precio);
+    filaMateria(TAM == 0 ? "Brent" : "Brent US$", 1, materia[1].precio);
+    filaMateria(TAM == 0 ? "WTI" : "WTI US$", 0, materia[0].precio);
     filaMateria(TAM == 0 ? "Carbón t" : CARBON_NOMBRE, 4, materia[4].precio);
-    filaMateria(TAM == 0 ? "Gas nat." : "Gas natural USD/MMBtu", 10, materia[10].precio);
+    filaMateria(TAM == 0 ? "Gas nat." : "Gas natural US$/MMBtu", 10, materia[10].precio);
   } else if (grupo == 2) {                                     // agro
     float cafe = materia[2].precio / 100.0f;                   // Yahoo da el café en centavos de dólar por libra
-    filaMateria(TAM == 0 ? "Café lb" : "Café USD/lb", 2, cafe);
-    filaMateria(TAM == 0 ? "Café kg" : "Café COP/kg", 2, cafe * 2.20462f * tasa);
-    filaMateria(TAM == 0 ? "Azúcar kg" : "Azúcar COP/kg", 6, materia[6].precio / 100.0f * 2.20462f * tasa);
+    filaMateria(TAM == 0 ? "Café lb" : "Café US$/lb", 2, cafe);
+    filaMateria(TAM == 0 ? "Café kg" : "Café $/kg", 2, cafe * 2.20462f * tasa);
+    filaMateria(TAM == 0 ? "Azúcar kg" : "Azúcar $/kg", 6, materia[6].precio / 100.0f * 2.20462f * tasa);
     float arroz = materia[7].precio > 100 ? materia[7].precio / 100.0f : materia[7].precio;   // por si llega en centavos
-    filaMateria(TAM == 0 ? "Arroz kg" : "Arroz COP/kg", 7, arroz * tasa / 45.3592f);          // quintal = 45,36 kg
+    filaMateria(TAM == 0 ? "Arroz kg" : "Arroz $/kg", 7, arroz * tasa / 45.3592f);          // quintal = 45,36 kg
   } else {                                                     // granos (bushel) y gas de cilindro
-    filaMateria(TAM == 0 ? "Maíz kg" : "Maíz COP/kg", 8, materia[8].precio / 100.0f * tasa / 25.4012f);   // bushel de maíz = 25,4 kg
-    filaMateria(TAM == 0 ? "Trigo kg" : "Trigo COP/kg", 11, materia[11].precio / 100.0f * tasa / 27.2155f); // bushel de trigo = 27,2 kg
-    filaMateria(TAM == 0 ? "Soya kg" : "Soya COP/kg", 12, materia[12].precio / 100.0f * tasa / 27.2155f);
-    filaMateria(TAM == 0 ? "GLP kg" : "Propano (GLP) COP/kg", 9, materia[9].precio * tasa / 1.923f);       // galón = 1,92 kg
+    filaMateria(TAM == 0 ? "Maíz kg" : "Maíz $/kg", 8, materia[8].precio / 100.0f * tasa / 25.4012f);   // bushel de maíz = 25,4 kg
+    filaMateria(TAM == 0 ? "Trigo kg" : "Trigo $/kg", 11, materia[11].precio / 100.0f * tasa / 27.2155f); // bushel de trigo = 27,2 kg
+    filaMateria(TAM == 0 ? "Soya kg" : "Soya $/kg", 12, materia[12].precio / 100.0f * tasa / 27.2155f);
+    filaMateria(TAM == 0 ? "GLP kg" : "Propano (GLP) $/kg", 9, materia[9].precio * tasa / 1.923f);       // galón = 1,92 kg
   }
 }
 // ---------- Cacao (1.4, 20-dic: pantalla propia) ----------
@@ -501,12 +503,12 @@ void llenarMaterias(int grupo = 0) {
 void llenarCacao() {
   filasLimpiar(); char v[24];
   float tasa = !isnan(trm) ? trm : usdMercado;
-  filaMateria(TAM == 0 ? "Bolsa t" : "Bolsa NY USD/t", 3, materia[3].precio);
-  filaMateria(TAM == 0 ? "Bolsa kg" : "Bolsa NY COP/kg", 3, materia[3].precio * tasa / 1000.0f);
+  filaMateria(TAM == 0 ? "Bolsa t" : "Bolsa NY US$/t", 3, materia[3].precio);
+  filaMateria(TAM == 0 ? "Bolsa kg" : "Bolsa NY $/kg", 3, materia[3].precio * tasa / 1000.0f);
   // 1.6: el kilo en Colombia tiene su propia pantalla (la primera, quieta y parpadeando)
   float dif = AJ.cacaoRef - materia[3].precio * tasa / 1000.0f;   // lo que paga el mercado nacional frente a la bolsa
-  if (isnan(dif)) agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa COP/kg", "--");
-  else { num(dif, 0, v, sizeof(v)); agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa COP/kg", v, dif >= 0 ? COL.verde : COL.rojo); }
+  if (isnan(dif)) agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa $/kg", "--");
+  else { num(dif, 0, v, sizeof(v)); agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa $/kg", v, dif >= 0 ? COL.verde : COL.rojo); }
 }
 // 1.6 (21-dic): el kilo de cacao en Colombia (referencia nacional, Agronet) en número grande,
 // quieto y parpadeando AJ.segCacao segundos (10 de fábrica), antes de la tabla de la bolsa.
@@ -522,7 +524,7 @@ void dibujarCacaoColombia() {
   fuente(F_TXT); textoCentro(yE, suma ? (TAM == 0 ? "Kilo en Tumaco" : "Kilo de cacao seco en Tumaco")
                                       : (TAM == 0 ? "Kilo en Colombia" : "Kilo de cacao seco en Colombia"), COL.texto);
   // 2.0.1 (pedido suyo): redondeado hacia arriba al siguiente múltiplo de 500 (16.428 → 16.500)
-  num(kiloCacaoTumaco(AJ.cacaoRef, suma ? AJ.cacaoSuma : 0), 0, v, sizeof(v)); snprintf(l, sizeof(l), "%s COP", v);
+  num(kiloCacaoTumaco(AJ.cacaoRef, suma ? AJ.cacaoSuma : 0), 0, v, sizeof(v)); snprintf(l, sizeof(l), "$%s", v);
   fuente(F_GRANDE);
   int hG = TAM == 0 ? 14 : (TAM == 1 ? 18 : 24);
   int yN = yE + hG + (TAM == 0 ? 5 : 10);
@@ -539,8 +541,8 @@ void dibujarCacaoColombia() {
   // debajo, de dónde sale: «Agronet dic 15.928 +500»; si la placa no logró leer Agronet en su
   // última vuelta, lo dice: «Agronet dic (guardado)», para que se sepa que es el último leído.
   char sm[12]; num(AJ.cacaoSuma, 0, sm, sizeof(sm)); num(AJ.cacaoRef, 0, v, sizeof(v));
-  if (!cacaoAgronetLeido) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s (guardado)" : "Agronet %s: %s COP (guardado, sin leer hoy)", AJ.cacaoRefFecha.c_str(), v);
-  else if (suma) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s %s +%s" : "Agronet %s: %s COP + %s en Tumaco", AJ.cacaoRefFecha.c_str(), v, sm);
+  if (!cacaoAgronetLeido) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s (guardado)" : "Agronet %s: $%s (guardado, sin leer hoy)", AJ.cacaoRefFecha.c_str(), v);
+  else if (suma) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s %s +%s" : "Agronet %s: $%s + %s en Tumaco", AJ.cacaoRefFecha.c_str(), v, sm);
   else snprintf(l, sizeof(l), "Agronet %s", AJ.cacaoRefFecha.c_str());
   fuente(TAM == 0 ? F_CHICA : F_TXT); if (ancho(l) > W - 2) { fuente(TAM == 0 ? u8g2_font_helvR08_tf : F_CHICA); }
   textoCentro(yN + (TAM == 0 ? 12 : altoLinea + 6), l, COL.tenue);
@@ -1355,7 +1357,7 @@ void dibujarDolar() {
   } else { int y = top + altoLinea; texto(2, y, "Cargando dólar...", COL.tenue); return; }
   int t = tendenciaVar(varPct);
   char v[24], e[16];
-  fmtNum(actual, 2, v, sizeof(v)); pctSin(varPct, e, sizeof(e));
+  fmtNum(actual, 2, v, sizeof(v)); conPesos(v, sizeof(v)); pctSin(varPct, e, sizeof(e));
   // renglón de arriba: valor grande, flecha y porcentaje
   int y = top + altoLinea + (TAM == 2 ? 14 : 1);
   fuente(TAM == 2 ? F_GRANDE : F_NEG);
@@ -1406,7 +1408,7 @@ void dibujarSemana() {
   float varPct = (primero > 0) ? (actual / primero - 1.0f) * 100.0f : NAN;
   int t = tendenciaVar(varPct);
   char v[24], e[16];
-  fmtNum(actual, 2, v, sizeof(v)); pctSin(varPct, e, sizeof(e));
+  fmtNum(actual, 2, v, sizeof(v)); conPesos(v, sizeof(v)); pctSin(varPct, e, sizeof(e));
   int y = top + altoLinea + (TAM == 2 ? 14 : 0);
   fuente(TAM == 2 ? F_GRANDE : F_NEG); texto(2, y, v, COL.texto);
   fuente(F_TXT);
@@ -1988,7 +1990,7 @@ void dibujarPaso(const Paso& s, int sub) {
                      else { llenarCacao(); dibujarFilas(TAM == 0 ? "Cacao bolsa NY" : "Cacao, bolsa NY", COL.ambar, sub - 1 - (hayGraficaCacao() ? 1 : 0)); } break;
     case P_RELOJ:    dibujarReloj(); break;
     case P_NOCHE:    dibujarNoche(); break;
-    case P_ACCIONES: llenarAcciones(s.arg); dibujarFilas(s.arg == 1 ? (TAM == 0 ? "Colombianas" : "Acciones colombianas USD") : (TAM == 0 ? "Tecnológicas" : "Tecnológicas USD"), COL.menta, sub); break;
+    case P_ACCIONES: llenarAcciones(s.arg); dibujarFilas(s.arg == 1 ? (TAM == 0 ? "Colombianas" : "Acciones colombianas US$") : (TAM == 0 ? "Tecnológicas" : "Tecnológicas US$"), COL.menta, sub); break;
     case P_INDICES:  llenarAcciones(2); dibujarFilas("Índices de bolsa", COL.menta, sub); break;
     case P_BUSQ:     dibujarBusq(s.arg, sub); break;
     case P_DETALLE:  dibujarDetalleGrafica(sub); break;   // 2.0.5

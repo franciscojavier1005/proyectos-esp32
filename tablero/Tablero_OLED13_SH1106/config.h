@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.26 PARA: OLED de 1,3" (controlador SH1106)
+//  VERSIÓN 2.0.27 PARA: OLED de 1,3" (controlador SH1106)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.26"
+#define VERSION        "2.0.27"
 #define VERSION_FECHA  "26-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -110,7 +110,8 @@
 #endif
 // 2.0.4 (pedido suyo): volumen del zumbador pasivo, de 0 a 128 (128 = lo más fuerte; es el ancho
 // del pulso). Las melodías van a media fuerza y el tono de espera al conectar, bajito.
-#define VOLUMEN_MELODIA  48
+#define VOLUMEN_MELODIA  48   // 2.0.27: ya no se usa; el volumen se elige en Ajustes (VOLUMEN_PCT_DEF)
+#define VOLUMEN_PCT_DEF  38   // 2.0.27: volumen de melodías y avisos de fábrica, en % (38 % = 48 de 128)
 #define VOLUMEN_ESPERA   12
 #define PIN_LUZ        0    // LED RGB: pin del ROJO | LED rojo simple: su pin
 #define PIN_LUZ_VERDE  20   // solo LED RGB de 4 patas
@@ -376,7 +377,7 @@
 // Carbón térmico (futuro de Róterdam en Yahoo). Si lo prefiere de cobre, cambie a
 // "HG=F" y "Cobre USD/lb".
 #define CARBON_SIMBOLO      "MTF=F"
-#define CARBON_NOMBRE       "Carbón USD/t"
+#define CARBON_NOMBRE       "Carbón US$/t"
 // 1.4: cobre (USD por libra), azúcar n.º 11 (centavos de USD por libra) y arroz
 // en cáscara (USD por quintal de 100 lb; si Yahoo lo da en centavos, se divide)
 #define COBRE_SIMBOLO       "HG=F"

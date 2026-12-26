@@ -298,7 +298,7 @@ static const char CSS[] PROGMEM =
   "small{color:var(--s)}a{color:var(--c);font-weight:600}.r{background:linear-gradient(135deg,#FF6B6B,#C9184A)}"
   "table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{padding:8px 10px;text-align:left}"
   "tr td{background:rgba(255,255,255,.05)}tr td:first-child{border-radius:12px 0 0 12px}tr td:last-child{border-radius:0 12px 12px 0}"
-  "form{display:inline}canvas{border-radius:18px!important;border:0!important;box-shadow:0 10px 26px rgba(0,0,0,.4)}.hist{margin:1em 0;padding:.7em 1em;border:2px solid var(--a);border-radius:12px;background:rgba(255,179,71,.12)}.hist summary{cursor:pointer;color:var(--a);font-weight:800;font-size:1.05em}.hist pre{white-space:pre-wrap;font-size:.95em;margin:.4em 0;padding:.6em .8em;border-radius:8px}.hult{background:#fff;color:#14182b;font-weight:600}.hant{background:rgba(255,255,255,.06);color:#9aa3b8}.hrot{margin:.6em 0 0;color:var(--a);font-weight:700}.revisar{color:var(--a);font-size:1em}input[type=checkbox]{transform:scale(1.8);margin:.4em .9em .4em .4em;vertical-align:middle;accent-color:var(--d)}</style><div class='m'>";
+  "form{display:inline}canvas{border-radius:18px!important;border:0!important;box-shadow:0 10px 26px rgba(0,0,0,.4)}.hist{margin:1em 0;padding:.7em 1em;border:2px solid var(--a);border-radius:12px;background:rgba(255,179,71,.12)}.hist summary{cursor:pointer;color:var(--a);font-weight:800;font-size:1.05em}.hist pre{white-space:pre-wrap;font-size:.95em;margin:.4em 0;padding:.6em .8em;border-radius:8px}.hult{background:#fff;color:#14182b;font-weight:600}.hant{background:rgba(255,255,255,.06);color:#9aa3b8}.hrot{margin:.6em 0 0;color:var(--a);font-weight:700}.revisar{color:var(--a);font-size:1em}input[type=checkbox]{transform:scale(1.8);margin:.4em .9em .4em .4em;vertical-align:middle;accent-color:var(--d)}.nav a.chip{text-decoration:none;color:var(--t);background:rgba(76,201,240,.18)}h2{scroll-margin-top:12px}</style><div class='m'>";
 // 2.0.25: título que distingue cada tablero (como su red propia): «Tablero OLED 0,96» y, si
 // él le puso nombre en Ajustes, ese nombre al lado. Va en la pestaña del navegador y arriba.
 static String tituloTablero() {
@@ -318,7 +318,7 @@ String historialArranquesHtml() {
     partes[n++] = lg.substring(c); lg = lg.substring(0, c);
     if (c == 0) break;
   }
-  String h = "<details class='hist' open><summary>Historial de arranques y de la memoria (lo más reciente arriba)</summary>";
+  String h = "<details class='hist' open><summary>📋 Historial de arranques y de la memoria (lo más reciente arriba)</summary>";
   if (!n) h += "<pre class='hult'>Todavía no hay arranques anotados.</pre>";
   for (i = 0; i < n; i++) {
     String t = partes[i]; t.trim(); if (!t.length()) continue;
@@ -428,6 +428,27 @@ static String opcion(int v, int actual, const char* texto) {
   return String("<option value='") + v + "'" + (v == actual ? " selected" : "") + ">" + texto + "</option>";
 }
 
+// 2.0.27 (pedido suyo): íconos en cada sección de Ajustes y un índice arriba para ubicarse rápido
+static void conIconos(String& h) {
+  static const char* const SEC[][3] = {
+    {"Cargar ajustes desde archivo", "📂", "archivo"}, {"Wi-Fi", "📶", "wifi"}, {"Lugares", "📍", "lugares"},
+    {"Mercados", "💹", "mercados"}, {"Economía (datos manuales)", "🏦", "economia"}, {"Noticias", "📰", "noticias"},
+    {"Pantalla y horario", "🖥️", "pantalla"}, {"Partes que se encienden por fases", "⏱️", "fases"}, {"La casa", "🏠", "casa"},
+    {"Actualización desde GitHub", "🔄", "github"}, {"Avisos", "🔔", "avisos"}, {"Ahorro de energía", "🔋", "energia"},
+    {"Modo prueba (24 horas)", "🧪", "prueba"}, {"Alertas que interrumpen la pantalla", "🚨", "alertas"},
+    {"Volver a lo de config.h", "↩️", "fabrica"}, {"Borrar la memoria de ajustes", "🗑️", "borrar"} };
+  String nav = "<p class='nav'>";
+  for (auto& e : SEC) {
+    String viejo = String("<h2>") + e[0] + "</h2>";
+    int i = h.indexOf(viejo); if (i < 0) continue;
+    h = h.substring(0, i) + "<h2 id='s_" + e[2] + "'>" + e[1] + " " + e[0] + "</h2>" + h.substring(i + viejo.length());
+    nav += String("<a class='chip' href='#s_") + e[2] + "'>" + e[1] + " " + e[0] + "</a>";
+  }
+  nav += "</p>";
+  int i = h.indexOf("<h1>Ajustes"); if (i < 0) return;
+  int j = h.indexOf("</div>", i); if (j < 0) return;
+  h = h.substring(0, j + 6) + nav + h.substring(j + 6);
+}
 static void paginaAjustes() {
   if (!pedirClave()) return;
   String h = cabezaPagina();
@@ -551,6 +572,11 @@ static void paginaAjustes() {
   h += F("<h2>Alertas que interrumpen la pantalla</h2>");
   caja("parp", AJ.parpadeo, "La pantalla parpadea durante una alerta");
   caja("azum", AJ.zumbarAlertas, "Sonar en las alertas (tsunami: zumbador activo y sirena en el pasivo; melodías en el pasivo)");
+  h += "<label>🔊 Volumen de melodías y avisos: <b id='volv'>" + String(AJ.volumen) + " %</b></label>"   // 2.0.27
+       "<div style='display:flex;gap:10px;align-items:center'><input type='range' name='vol' id='vol' min='0' max='100' step='1' value='" + String(AJ.volumen) +
+       "' oninput=\"document.getElementById('volv').textContent=this.value+' %'\" style='flex:1'>"
+       "<button type='button' style='width:auto;margin:0' onclick=\"fetch('/probar-sonido?vol='+document.getElementById('vol').value)\">🎵 Probar</button></div>"
+       "<p><small>De fábrica 38 %. «Probar» suena con lo que marque, sin guardar; para dejarlo, toque Guardar. El sismo fuerte y el tsunami suenan siempre a todo volumen.</small></p>";
   h += campo("sild", "Silencio de noche: desde la hora (0-23; 22 de fábrica)", String(AJ.silDesde), "number");
   h += campo("silh", "Hasta la hora (0-23; 5 de fábrica). De noche solo suenan y alumbran el tsunami y los sismos", String(AJ.silHasta), "number",
              "Mismo número en las dos = sin silencio de noche.");
@@ -584,6 +610,7 @@ static void paginaAjustes() {
          "El Wi-Fi y las claves no se tocan.</small></p>"
          "<form method='post' action='/lugares-fabrica'><button class='r'>Usar los de config.h y reiniciar</button></form>"
          "<p><a href='/'>Volver</a></p>");
+  conIconos(h);
   servidor.send(200, "text/html", h);
 }
 
@@ -650,6 +677,7 @@ static void escribirFormulario() {
   if (a("poplib").length()) guardarReal("poplib", real("poplib"));
   if (a("popcdt").length()) guardarReal("popcdt", real("popcdt"));
   guardarBool("parp", servidor.hasArg("parp")); guardarBool("azum", servidor.hasArg("azum"));
+  if (servidor.hasArg("vol")) guardarEntero("vol", constrain(a("vol").toInt(), 0, 100));   // 2.0.27
   guardarBool("aclima", servidor.hasArg("aclima"));
   if (a("sild").length()) guardarEntero("sild", constrain(a("sild").toInt(), 0, 23));
   if (a("silh").length()) guardarEntero("silh", constrain(a("silh").toInt(), 0, 23));
@@ -784,6 +812,11 @@ void webIniciar() {
   servidor.on("/actualizar", HTTP_GET, paginaActualizar);
   servidor.on("/actualizar", HTTP_POST, finActualizar, subiendo);
   servidor.on("/probar-alarma", HTTP_POST, [] { if (!pedirClave()) return; probarAlarma(); servidor.sendHeader("Location", "/"); servidor.send(303); });
+  servidor.on("/probar-sonido", HTTP_GET, [] {    // 2.0.27: prueba el volumen desde Ajustes
+    if (!pedirClave()) return;
+    probarVolumen(servidor.hasArg("vol") ? servidor.arg("vol").toInt() : AJ.volumen);
+    servidor.send(200, "text/plain; charset=utf-8", "ok");
+  });
   servidor.on("/diagnostico", HTTP_GET, [] {      // 2.0.19: qué había en la memoria al arrancar y qué hay ahora
     if (!pedirClave()) return;
     servidor.send(200, "text/plain; charset=utf-8", "=== ARRANQUES ANTERIORES (el último al final) ===\n" + diagLog() + "\n=== AHORA ===\n" + diagMemoriaAhora());
