@@ -280,6 +280,19 @@ const char* tocarVillancicoSinPausa(int i) {
   tocarMelodia(bufVillancico, k);
   return v.nombre;
 }
+// 2.0.21: cuánto dura (en segundos, redondeado hacia arriba) el villancico número i
+uint32_t segVillancico(int i) {
+  if (N_VILLANCICOS == 0) return 0;
+  const Villancico& v = VILLANCICOS[((i % N_VILLANCICOS) + N_VILLANCICOS) % N_VILLANCICOS];
+  uint32_t ms = 0; for (uint16_t j = 0; j < v.n && j < 100; j++) ms += v.notas[j].ms;
+  return (ms + 999) / 1000;
+}
+// 2.0.21: «Son las 3:00 p. m.» (como se dice en Colombia)
+void textoHoraEnPunto(int h24, char* b, size_t n) {
+  int h = h24 % 12; if (h == 0) h = 12;
+  snprintf(b, n, "Son las %d:00 %s", h, h24 < 12 ? "a. m." : "p. m.");
+  if (h == 1) snprintf(b, n, "Es la 1:00 %s", h24 < 12 ? "a. m." : "p. m.");
+}
 void construirOrden() {
   nOrden = 0;
   auto p = [](uint8_t pg, uint8_t a = 0) { if (nOrden < 96) orden[nOrden++] = {pg, a}; };
@@ -2505,6 +2518,13 @@ void loop() {
 
   // alarma de sismo: pantalla fija mientras dure
   bool alertaSismo = alertaFuerteActiva() || (aviso.nivel == SIS_AVISO && !aviso.silenciado);
+  // 2.0.21 (26-dic, pedido suyo: «sin perder la secuencia»): al entrar un aviso se anota en qué
+  // pantalla, en qué parte y cuánto le faltaba; al terminar, sigue justo ahí.
+  static int subAntesAviso = 0; static uint32_t restaAntesAviso = 0;
+  if (!mostrandoAlerta && (alertaSismo || alertaGeneralActiva() || nColaAvisos > 0)) {
+    uint32_t pasado = millis() - inicioPaso;
+    subAntesAviso = subActual; restaAntesAviso = pasado < duracionPaso ? duracionPaso - pasado : 0;
+  }
   if (alertaSismo) {
     static uint32_t tAlerta = 0; static int subA = 0;
     bool redibujar = cambioFase && alertaFuerteActiva();
@@ -2530,8 +2550,10 @@ void loop() {
       pasoActual = {P_SISMOS, 0}; subActual = 0; subTotal = subpantallas(pasoActual);
       dibujarPaso(pasoActual, 0); mostrar(); inicioPaso = millis(); duracionPaso = AJ.segPantalla * 2000UL;
     } else {                                     // otra alerta: sigue la rotación donde iba
-      subActual = 0; subTotal = subpantallas(pasoActual); if (subTotal < 1) subTotal = 1;
-      dibujarPaso(pasoActual, 0); mostrar(); inicioPaso = millis(); duracionPaso = msPaso(pasoActual);
+      subTotal = subpantallas(pasoActual); if (subTotal < 1) subTotal = 1;
+      subActual = subAntesAviso < subTotal ? subAntesAviso : 0;   // 2.0.21: la misma parte de la pantalla
+      dibujarPaso(pasoActual, subActual); mostrar(); inicioPaso = millis();
+      duracionPaso = restaAntesAviso >= 3000 ? restaAntesAviso : 3000;   // y el tiempo que le faltaba (mínimo 3 s)
     }
   }
   guardarRefSiToca();
@@ -2561,7 +2583,14 @@ void loop() {
       struct tm t; localtime_r(&a, &t);
       if (t.tm_min == 0 && t.tm_hour != horaTocada && epocaNavidad(t.tm_mon + 1, t.tm_mday) && !nocheSilencio()) {
         horaTocada = t.tm_hour;
-        Serial.printf("[Villancico] %s\n", tocarVillancicoSinPausa(cualVillancico++));
+        // 2.0.21 (26-dic, pedido suyo): a la hora en punto, el aviso interrumpe la pantalla y
+        // parpadea mientras suena la melodía; al terminar, la rotación sigue donde iba.
+        int cual = cualVillancico++; uint32_t seg = segVillancico(cual);
+        if (AJ.zumbarAlertas && PIN_MELODIA >= 0) {
+          char h[32]; textoHoraEnPunto(t.tm_hour, h, sizeof h);
+          lanzarAlerta(AL_HORA, h, "Villancico", VILLANCICOS[((cual % N_VILLANCICOS) + N_VILLANCICOS) % N_VILLANCICOS].nombre, seg + 1);
+        }
+        Serial.printf("[Villancico] %s\n", tocarVillancicoSinPausa(cual));
       }
     }
   }

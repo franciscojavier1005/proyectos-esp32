@@ -228,7 +228,7 @@ static bool lloviendo() {
 // ============ Alertas que interrumpen la rotación (versión 1.3) ============
 // Prioridad: tsunami > puja muy alta y dólar > gol y Fórmula 1.
 // (El sismo fuerte sigue por su lado y va por encima de todo.)
-enum TipoAlerta { AL_NADA, AL_GOL, AL_F1, AL_CLIMA, AL_DOLAR, AL_PUJA, AL_TSUNAMI, AL_NOTICIA, AL_TRIUNFO };
+enum TipoAlerta { AL_NADA, AL_GOL, AL_F1, AL_CLIMA, AL_DOLAR, AL_PUJA, AL_TSUNAMI, AL_NOTICIA, AL_TRIUNFO, AL_HORA };   // 2.0.21: AL_HORA, la hora en punto con su melodía
 struct AlertaGeneral {
   TipoAlerta tipo = AL_NADA;
   char t1[40], t2[64], t3[180];
@@ -236,7 +236,8 @@ struct AlertaGeneral {
   bool silenciada = true, nueva = false;
   int8_t dir = 0;               // dólar: 1 sube, -1 baja
 } alerta;
-static int prioridad(TipoAlerta t) { return t == AL_TSUNAMI ? 3 : (t == AL_PUJA || t == AL_DOLAR || t == AL_NOTICIA) ? 2 : (t == AL_NADA ? 0 : 1); }
+// 2.0.21: la hora en punto es el aviso de menos peso: no corta a ningún otro y cualquiera la corta.
+static int prioridad(TipoAlerta t) { return t == AL_TSUNAMI ? 4 : (t == AL_PUJA || t == AL_DOLAR || t == AL_NOTICIA) ? 3 : t == AL_NADA ? 0 : t == AL_HORA ? 1 : 2; }
 bool alertaGeneralActiva() {
   return alerta.tipo != AL_NADA && !alerta.silenciada && millis() - alerta.desde < alerta.durMs;
 }
@@ -258,6 +259,7 @@ void colorDeAlerta(TipoAlerta t, int8_t dir, uint8_t& r, uint8_t& g, uint8_t& b)
     case AL_NOTICIA: r = 255; g = 255; b = 255; break;                     // blanco
     case AL_TSUNAMI: r = 255; g = 0;   b = 0;   break;                     // rojo
     case AL_TRIUNFO: r = 255; g = 200; b = 0;   break;                     // amarillo: triunfo colombiano
+    case AL_HORA:    r = 255; g = 150; b = 40;  break;                     // 2.0.21: cálido, la hora en punto
     default:         r = 0;   g = 255; b = 40;  break;                     // verde: gol
   }
 }

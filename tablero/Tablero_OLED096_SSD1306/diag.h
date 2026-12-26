@@ -9,6 +9,9 @@
 #include <LittleFS.h>
 #include <nvs.h>
 #include <esp_ota_ops.h>
+#if __has_include(<sdkconfig.h>)
+#include <sdkconfig.h>              // 2.0.22: para decir con qué modo de memoria (QIO o DIO) se compiló
+#endif
 #if __has_include(<esp_partition.h>)
 #include <esp_partition.h>
 #include <esp_system.h>
@@ -63,6 +66,13 @@ void diagnosticoAlArrancar() {
   if (archivosListos()) { uint32_t nFs = 0; File f = LittleFS.open("/diag.txt", "r"); if (f) { nFs = f.parseInt(); f.close(); }
     nFs++; f = LittleFS.open("/diag.txt", "w"); if (f) { f.print(nFs); f.close(); }
     d += "Arranques contados en LittleFS: " + String(nFs) + "\n"; }
+#if defined(CONFIG_ESPTOOLPY_FLASHMODE_QIO)
+  d += "Modo de memoria del programa: QIO\n";
+#elif defined(CONFIG_ESPTOOLPY_FLASHMODE_DIO)
+  d += "Modo de memoria del programa: DIO\n";
+#elif defined(CONFIG_ESPTOOLPY_FLASHMODE_QOUT) || defined(CONFIG_ESPTOOLPY_FLASHMODE_DOUT)
+  d += "Modo de memoria del programa: QOUT/DOUT\n";
+#endif
   d += diagMemoriaAhora();
   diagArranque = d;
   Serial.printf("%s=== FIN DEL DIAGNÓSTICO ===\n", d.c_str());
