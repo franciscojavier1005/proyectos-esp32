@@ -519,7 +519,7 @@ static void paginaAjustes() {
   h += F("<p><small>Se apaga solo a las 24 horas de activarlo, aunque la placa se reinicie. Para quitarlo antes, desmarque y guarde.</small></p>");
   h += F("<h2>Alertas que interrumpen la pantalla</h2>");
   caja("parp", AJ.parpadeo, "La pantalla parpadea durante una alerta");
-  caja("azum", AJ.zumbarAlertas, "Sonar en las alertas (zumbador activo para tsunami; melodías en el pasivo)");
+  caja("azum", AJ.zumbarAlertas, "Sonar en las alertas (tsunami: zumbador activo y sirena en el pasivo; melodías en el pasivo)");
   h += campo("sild", "Silencio de noche: desde la hora (0-23; 22 de fábrica)", String(AJ.silDesde), "number");
   h += campo("silh", "Hasta la hora (0-23; 5 de fábrica). De noche solo suenan y alumbran el tsunami y los sismos", String(AJ.silHasta), "number",
              "Mismo número en las dos = sin silencio de noche.");

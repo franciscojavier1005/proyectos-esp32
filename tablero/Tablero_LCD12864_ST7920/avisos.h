@@ -49,7 +49,13 @@ static void luzApagar() { luzRGB(0, 0, 0); }
 
 // ---------------------------- zumbador -------------------------------
 static bool zumbando = false;
+// 2.0.21 (26-dic, pedido suyo: «la alarma de sismo fuerte queda muda; tengo solo el pasivo; que
+// funcione para los dos»): la alarma fuerte (sismo fuerte y tsunami) suena también en el zumbador
+// PASIVO, como sirena que sube y baja (1.800 a 3.600 Hz, a todo volumen), con el mismo ritmo del
+// activo: 0,8 s sí y 0,2 s no. Si la placa tiene los dos, suenan los dos.
+static volatile bool sirenaActiva = false; static volatile uint32_t sirenaDesde = 0;
 static void zumbador(bool on) {
+  if (on != (bool)sirenaActiva) { if (on) sirenaDesde = millis(); sirenaActiva = on; }
   if (PIN_ZUMBADOR < 0) return;                    // no hay zumbador
   if (on == zumbando) return;
   zumbando = on;
@@ -94,6 +100,17 @@ static void melodiaTick() {
   if (melI >= melN) { notaOff(); melAct = nullptr; return; }
   if (m[melI].f) { notaOn(m[melI].f, volumenMelodia()); notasTocadas++; } else notaOff();
 }
+uint32_t sirenaPasos = 0;                             // para las pruebas en el PC
+uint16_t sirenaUltimaF = 0;
+static void sirenaTick() {
+  static bool sonando = false;
+  if (PIN_MELODIA < 0) return;
+  if (!sirenaActiva) { if (sonando) { notaOff(); sonando = false; } return; }
+  if (melAct) melAct = nullptr;                       // la alarma tapa cualquier melodía
+  uint32_t ph = (millis() - sirenaDesde) % 800;       // sube 400 ms y baja 400 ms
+  uint16_t f = 1800 + (uint16_t)((ph < 400 ? ph : 800 - ph) * 9 / 2);
+  notaOn(f, 128); sonando = true; sirenaPasos++; sirenaUltimaF = f;
+}
 void callarMelodia() { if (PIN_MELODIA >= 0 && melAct) { notaOff(); melAct = nullptr; } }
 // 2.0.4 (pedido suyo: «una melodía suave, agradable, relajante mientras se está conectando»):
 // mientras busca y se conecta al encender suena, bajito, una melodía corta y tranquila (original,
@@ -117,7 +134,7 @@ static void esperaTick() {
   if (TONO_ESPERA[espI].f) { notaOn(TONO_ESPERA[espI].f, VOLUMEN_ESPERA); notasTocadas++; } else notaOff();
 }
 bool sonidoEnTarea = false;
-static void tareaSonido(void*) { for (;;) { melodiaTick(); esperaTick(); vTaskDelay(pdMS_TO_TICKS(5)); } }
+static void tareaSonido(void*) { for (;;) { sirenaTick(); if (!sirenaActiva) { melodiaTick(); esperaTick(); } vTaskDelay(pdMS_TO_TICKS(5)); } }
 void sonidoIniciar() {
   if (PIN_MELODIA < 0) return;
   if (xTaskCreate(tareaSonido, "sonido", 3072, nullptr, 3, nullptr) == pdPASS) sonidoEnTarea = true;
@@ -552,7 +569,7 @@ void probarAlertaGol() {
 // ------------------- motor de avisos (llamar seguido) ----------------
 void avisosTick() {
   uint32_t t = millis();
-  if (!sonidoEnTarea) { melodiaTick(); esperaTick(); }   // 2.0.4: si no hay tarea (PC), lo mueve el loop
+  if (!sonidoEnTarea) { sirenaTick(); if (!sirenaActiva) { melodiaTick(); esperaTick(); } }   // 2.0.4: si no hay tarea (PC), lo mueve el loop
   repetirTsunami();
   bool noche = nocheSilencio();
   // 1) advertencia fuerte de sismo: luz roja fija + zumbador (calla a los 2 min)
