@@ -189,7 +189,7 @@ int zumbadorModo = ZUMBADOR_MODO_DEF;        // 2.0.25: 0 pasivo, 1 activo, 2 lo
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.26"
+#define VERSION "2.0.27"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -2771,10 +2771,11 @@ void paginaInicio() {
   if (ultimaPrueba.length()) h += "<p class='ok'>✓ Prueba enviada: " + ultimaPrueba + "</p>";
   h += F("</div>");
   // 2.0.21: el mismo archivo de los tableros (ajustes_placas.txt): redes y nombres de una vez
+  // 2.0.27 (pedido suyo): el selector muestra solo archivos .txt, y si se elige otro, avisa y no lo manda
   h += F("<h2>Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la matriz se reinicia.</p>"
          "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt,text/plain' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
-  h += F("<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
+  h += F("<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}if(!/\\.txt$/i.test(f.name)){alert('Ese no es un archivo .txt: elija su ajustes_placas.txt');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
   h += F("<form method='post' action='/guardar'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += F("<h2>Wi-Fi (se prueban en orden)</h2>");
