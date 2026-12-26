@@ -765,7 +765,7 @@ void dibujarTumaco() {
   int yT  = top + (TAM == 0 ? 27 : (TAM == 1 ? 38 : 62));   // línea base de la temperatura
   int y1  = top + (TAM == 0 ? 10 : (TAM == 1 ? 13 : 24));   // columna derecha: 1.ª línea
   int dyC = TAM == 0 ? 12 : (TAM == 1 ? 14 : 28);           // y su paso
-  icono(1, top + 1, s, clima.codigo, clima.dia); pantallaAnimada = true;   // 2.0.1: el ícono se anima
+  iconoAnimado(1, top + 1, s, clima.codigo, clima.dia); pantallaAnimada = true;   // 2.0.1: el ícono se anima; 2.0.28: con todos los cielos
   fmtNum(clima.temp, 0, t, sizeof(t)); strlcat(t, "°", sizeof(t));
   // columna derecha
   fuente(F_TXT);
@@ -2662,7 +2662,12 @@ void loop() {
   // 2.0 (23-dic): la alarma del mar parpadea (y la onda de la marea se mueve) durante TODA la pantalla,
   // cada medio segundo, con su propio reloj (antes solo entre descargas, y parecía que se detenía)
   static uint32_t tAlarmaFase = 0;
-  if ((hayAlarmaEnPantalla || pantallaAnimada) && !mostrandoAlerta && millis() - tAlarmaFase >= 500) {
+#if defined(PANTALLA_ST7920_128x64)
+  const uint32_t msFase = 500;                                   // la LCD 12864 dibuja despacio
+#else
+  const uint32_t msFase = (pasoActual.pag == P_TUMACO && !hayAlarmaEnPantalla) ? 250 : 500;   // 2.0.28: el clima se mueve más suave
+#endif
+  if ((hayAlarmaEnPantalla || pantallaAnimada) && !mostrandoAlerta && millis() - tAlarmaFase >= msFase) {
     tAlarmaFase = millis(); faseAlarma = !faseAlarma; faseOnda++; faseIcono++;
     dibujarPaso(pasoActual, subActual);
     barraTiempo(1.0f - (float)(millis() - inicioPaso) / duracionPaso); mostrar();

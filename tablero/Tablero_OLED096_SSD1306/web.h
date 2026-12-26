@@ -37,7 +37,7 @@ String redesJson() {
 // 2.0.11: borrar TODA la memoria de ajustes (también lo que haya dejado el Wi-Fi u otra versión) y
 // empezar de cero, sin cable. Se pide marcar una casilla para que no se haga por error.
 static const char FORM_BORRAR_MEMORIA[] PROGMEM =
-  "<h2>Borrar la memoria de ajustes</h2><form method='post' action='/borrar-memoria'>"
+  "<h2 id='s_borrar'>\U0001F5D1\uFE0F Borrar la memoria de ajustes</h2><form method='post' action='/borrar-memoria'>"
   "<p>Borra todos los ajustes guardados en esta placa (redes, nombres, topes, listas) y la reinicia con los de fábrica. "
   "Después abre su red propia: entre otra vez a 192.168.4.1/ajustes y escriba la red de su celular. El programa no se borra.</p>"
   "<label><input type='checkbox' name='seguro' value='1'> Sí, borrar todos los ajustes de esta placa</label><br>"
@@ -428,40 +428,24 @@ static String opcion(int v, int actual, const char* texto) {
   return String("<option value='") + v + "'" + (v == actual ? " selected" : "") + ">" + texto + "</option>";
 }
 
-// 2.0.27 (pedido suyo): íconos en cada sección de Ajustes y un índice arriba para ubicarse rápido
-static void conIconos(String& h) {
-  static const char* const SEC[][3] = {
-    {"Cargar ajustes desde archivo", "📂", "archivo"}, {"Wi-Fi", "📶", "wifi"}, {"Lugares", "📍", "lugares"},
-    {"Mercados", "💹", "mercados"}, {"Economía (datos manuales)", "🏦", "economia"}, {"Noticias", "📰", "noticias"},
-    {"Pantalla y horario", "🖥️", "pantalla"}, {"Partes que se encienden por fases", "⏱️", "fases"}, {"La casa", "🏠", "casa"},
-    {"Actualización desde GitHub", "🔄", "github"}, {"Avisos", "🔔", "avisos"}, {"Ahorro de energía", "🔋", "energia"},
-    {"Modo prueba (24 horas)", "🧪", "prueba"}, {"Alertas que interrumpen la pantalla", "🚨", "alertas"},
-    {"Volver a lo de config.h", "↩️", "fabrica"}, {"Borrar la memoria de ajustes", "🗑️", "borrar"} };
-  String nav = "<p class='nav'>";
-  for (auto& e : SEC) {
-    String viejo = String("<h2>") + e[0] + "</h2>";
-    int i = h.indexOf(viejo); if (i < 0) continue;
-    h = h.substring(0, i) + "<h2 id='s_" + e[2] + "'>" + e[1] + " " + e[0] + "</h2>" + h.substring(i + viejo.length());
-    nav += String("<a class='chip' href='#s_") + e[2] + "'>" + e[1] + " " + e[0] + "</a>";
-  }
-  nav += "</p>";
-  int i = h.indexOf("<h1>Ajustes"); if (i < 0) return;
-  int j = h.indexOf("</div>", i); if (j < 0) return;
-  h = h.substring(0, j + 6) + nav + h.substring(j + 6);
-}
+// 2.0.28: índice de Ajustes con íconos, fijo en la memoria del programa (la 2.0.27 lo armaba
+// copiando la página entera, y en la 0,96 se quedaba sin memoria: Ajustes no abría)
+static const char NAV_AJUSTES[] PROGMEM = "<p class='nav'><a class='chip' href='#s_archivo'>\U0001F4C2 Cargar ajustes desde archivo</a><a class='chip' href='#s_wifi'>\U0001F4F6 Wi-Fi</a><a class='chip' href='#s_lugares'>\U0001F4CD Lugares</a><a class='chip' href='#s_mercados'>\U0001F4B9 Mercados</a><a class='chip' href='#s_economia'>\U0001F3E6 Economía (datos manuales)</a><a class='chip' href='#s_noticias'>\U0001F4F0 Noticias</a><a class='chip' href='#s_pantalla'>\U0001F5A5\uFE0F Pantalla y horario</a><a class='chip' href='#s_fases'>\u23F1\uFE0F Partes que se encienden por fases</a><a class='chip' href='#s_casa'>\U0001F3E0 La casa</a><a class='chip' href='#s_github'>\U0001F504 Actualización desde GitHub</a><a class='chip' href='#s_avisos'>\U0001F514 Avisos</a><a class='chip' href='#s_energia'>\U0001F50B Ahorro de energía</a><a class='chip' href='#s_prueba'>\U0001F9EA Modo prueba (24 horas)</a><a class='chip' href='#s_alertas'>\U0001F6A8 Alertas que interrumpen la pantalla</a><a class='chip' href='#s_fabrica'>\u21A9\uFE0F Volver a lo de config.h</a><a class='chip' href='#s_borrar'>\U0001F5D1\uFE0F Borrar la memoria de ajustes</a></p>";
 static void paginaAjustes() {
   if (!pedirClave()) return;
-  String h = cabezaPagina();
+  String h; h.reserve(34000);                     // 2.0.28: la página entera de una vez (sin ir copiándola al crecer)
+  h += cabezaPagina();
   h += "<h1>Ajustes · " + esc(tituloTablero()) + "</h1>";
   h += "<div class='cab'><p><span class='chip'><b>Pantalla: " + esc(String(NOMBRE_PANTALLA)) + "</b></span><span class='chip'>Placa: " + esc(String(hostRed())) + "</span><span class='chip'>Versión " VERSION "</span>" +
        (WiFi.isConnected() ? "<span class='chip'>" + WiFi.localIP().toString() + "</span>" : String("")) + "</p></div>";   // 2.0.25
+  h += FPSTR(NAV_AJUSTES);
   h += "<p><small>" + usoMemoriaAjustes() + " · <a href='#memoria'>borrar la memoria</a></small></p>";   // 2.0.8
   { String u = usoPorSeccion(); if (u.length()) h += "<p><small>" + esc(u) + "</small></p>"; }   // 2.0.12
-  h += F("<h2>Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la placa se reinicia.</p>"
+  h += F("<h2 id='s_archivo'>\U0001F4C2 Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la placa se reinicia.</p>"
          "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>"
          "<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}if(!/\\.txt$/i.test(f.name)){alert('Elija un archivo .txt (por ejemplo ajustes_placas.txt)');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
   h += F("<form method='post' action='/guardar'>");
-  h += F("<h2>Wi-Fi</h2>");
+  h += F("<h2 id='s_wifi'>\U0001F4F6 Wi-Fi</h2>");
   h += campo("ssid", "Nombre de la red (SSID)", AJ.wifiSsid, "text", estadoRedGuardada(0).c_str());
   h += campo("wclave", "Clave del Wi-Fi", "", "password", "Déjela vacía para no cambiarla.");
   h += campo("ssid2", "Red de respaldo 2 (si la primera no conecta)", AJ.wifiSsid2, "text", estadoRedGuardada(1).c_str());
@@ -475,15 +459,15 @@ static void paginaAjustes() {
     h += campo("hostred", "Nombre de esta placa en la red", AJ.nombrePlaca, "text", a1.c_str());
     h += campo("apnom", "Nombre de su red propia (cuando no hay Wi-Fi)", AJ.nombreAP, "text", a2.c_str()); }
   h += campo("webclave", "Nueva clave de esta página y de la actualización", "", "password", "Mínimo 8 caracteres. Vacía = no cambia. Usuario: " WEB_USUARIO_DEF);
-  h += F("<h2>Lugares</h2>");
+  h += F("<h2 id='s_lugares'>\U0001F4CD Lugares</h2>");
   h += campo("principal", "Ciudad principal (nombre;latitud;longitud)", AJ.txtPrincipal);
   h += F("<label>Ciudades del pronóstico (nombre;latitud;longitud, una por línea, máximo 16; en la OLED salen abreviadas: BOG, CAL, MEX, NY...)</label><textarea name='ciudades'>");
   h += esc(AJ.txtCiudades); h += F("</textarea>");
   h += campo("marea", "Punto de mar para la marea (latitud;longitud)", AJ.txtMarea);
-  h += F("<h2>Mercados</h2>");
+  h += F("<h2 id='s_mercados'>\U0001F4B9 Mercados</h2>");
   h += campo("monedas", "Monedas frente al peso (códigos ISO, máximo 10; se agrupan solas en Europa y otras, Asia y Latinoamérica)", AJ.txtMonedas);
   h += campo("acciones", "Acciones e índices (símbolos de Yahoo, máximo 20; los que empiezan con ^ salen en Índices)", AJ.txtAcciones, "text", "Índices: ^GSPC (S&amp;P 500), ^DJI (Dow Jones), ^IXIC (Nasdaq), ^SOX (semiconductores), ^COLCAP. Anthropic y OpenAI no cotizan en bolsa.");
-  h += F("<h2>Economía (datos manuales)</h2><p><small>El tablero no los descarga: póngalos aquí cuando el Banco "
+  h += F("<h2 id='s_economia'>\U0001F3E6 Economía (datos manuales)</h2><p><small>El tablero no los descarga: póngalos aquí cuando el Banco "
          "de la República decida la tasa o el DANE publique la inflación. Use punto o coma decimal.</small></p>");
   h += campo("tbr", "Tasa de política del Banco de la República (%)", String(AJ.tasaBR, 2));
   h += campo("tbra", "Tasa anterior (%) para la flecha", String(AJ.tasaBRAnt, 2));
@@ -500,9 +484,9 @@ static void paginaAjustes() {
   h += campo("usuram", "Mes de la tasa de usura (corto, ej. dic)", AJ.usuraMes);
   h += campo("poplib", "Banco Popular, libranza (respaldo: se trae sola de la Superfinanciera)", String(AJ.popLibranza, 2));
   h += campo("popcdt", "Banco Popular, CDT (respaldo: se trae sola de la Superfinanciera)", String(AJ.popCdt, 2));
-  h += F("<h2>Noticias</h2><label>Temas: Nombre|búsqueda, uno por línea (máximo 36)</label><textarea name='temas' style='height:14em'>");
+  h += F("<h2 id='s_noticias'>\U0001F4F0 Noticias</h2><label>Temas: Nombre|búsqueda, uno por línea (máximo 36)</label><textarea name='temas' style='height:14em'>");
   h += esc(AJ.txtTemas); h += F("</textarea><small>La búsqueda admite OR y comillas, como en Google Noticias.</small>");
-  h += F("<h2>Pantalla y horario</h2>");
+  h += F("<h2 id='s_pantalla'>\U0001F5A5\uFE0F Pantalla y horario</h2>");
   h += campo("seg", "Segundos por pantalla, desde que aparece (10 de fábrica; 3 a 120)", String(AJ.segPantalla), "number");
   h += campo("segc", "Segundos de las pantallas del clima (15 de fábrica)", String(AJ.segClima), "number");
   h += campo("segcac", "Segundos del kilo de cacao en Colombia, quieto y parpadeando (10 de fábrica; 3 a 60)", String(AJ.segCacao), "number");
@@ -515,7 +499,7 @@ static void paginaAjustes() {
   h += campo("tsurep", "Tsunami: repetir cada tantos minutos mientras el boletín siga vigente (10 de fábrica; 0 = no repetir)", String(AJ.tsuRep), "number");
   h += campo("hab", "Mostrar cotizaciones desde la hora (0-23)", String(AJ.horaApertura), "number");
   h += campo("hcie", "Hasta la hora (0-23). Después solo clima", String(AJ.horaCierre), "number");
-  h += F("<h2>Partes que se encienden por fases</h2>");
+  h += F("<h2 id='s_fases'>\u23F1\uFE0F Partes que se encienden por fases</h2>");
   h += String(F("<label><input type='checkbox' name='vsis' value='1' style='width:auto'")) + (AJ.verSismos ? " checked" : "") + F("> Sismos cercanos (lista y alarma)</label>");
   h += String(F("<label><input type='checkbox' name='vcampo' value='1' style='width:auto'")) + (AJ.verCampo ? " checked" : "") + F("> Luna, marea, estado del mar y cacao</label>");
   h += String(F("<label><input type='checkbox' name='vfam' value='1' style='width:auto'")) + (AJ.verFamilia ? " checked" : "") + F("> Para la familia: versículo, dato curioso, frases, consejos de la casa y reto del día</label>");
@@ -523,18 +507,18 @@ static void paginaAjustes() {
   h += String(F("<label><input type='checkbox' name='vill' value='1' style='width:auto'")) + (AJ.villancicos ? " checked" : "") + F("> Villancicos a la hora en punto (del 1 de diciembre al 6 de enero, nunca de noche)</label>");
   h += String(F("<label><input type='checkbox' name='vnot' value='1' style='width:auto'")) + (AJ.verNoticias ? " checked" : "") + F("> Noticias por tema</label>");
   // 2.0.5: los nombres de la casa viven solo en la placa (el código está en un repositorio público)
-  h += F("<h2>La casa</h2><p><small>Los nombres que salen en el saludo, los retos y los consejos. Se guardan solo en esta placa.</small></p>");
+  h += F("<h2 id='s_casa'>\U0001F3E0 La casa</h2><p><small>Los nombres que salen en el saludo, los retos y los consejos. Se guardan solo en esta placa.</small></p>");
   h += campo("casfam", "Apellido de la familia (saludo)", AJ.casaFamilia, "text", "Ejemplo: Pérez Gómez. Vacío: «¡Buenos días, familia!»");
   h += campo("casnin", "Nombre del niño (retos)", AJ.casaNino);
   h += campo("casadu", "Quien cocina en los retos", AJ.casaAdulto);
   h += campo("casmas", "Nombre de la mascota", AJ.casaMascota);
   h += campo("recnoc", "Recordatorio de la noche", AJ.recordatorio, "text", "Vacío: el de fábrica. {M} pone el nombre de la mascota.");
   h += campo("fichven", "Fichajes del América: pretemporadas (día-mes al día-mes)", AJ.fichajesVentanas, "text", "Se repite cada año. De fábrica: 01-12 al 23-01 (Liga I) y 10-06 al 12-07 (Liga II, aproximada). Vacío: apagado.");
-  h += F("<h2>Actualización desde GitHub</h2>");
+  h += F("<h2 id='s_github'>\U0001F504 Actualización desde GitHub</h2>");
   h += campo("urlgh", "Carpeta pública de GitHub con las versiones", AJ.urlGithub, "text", "De fábrica, la del repositorio proyectos-esp32 (carpeta tablero/binarios). Déjela así salvo que cambie de repositorio.");
   h += String(F("<label><input type='checkbox' name='autogh' value='1' style='width:auto'")) + (AJ.autoGithub ? " checked" : "") + F("> Buscar e instalar versión nueva sola (3 minutos después de encender y luego cada 6 horas). Apagada de fábrica; antes de instalar, la placa copia todos los ajustes y solo acepta versiones hechas con su mismo núcleo.</label>");
   h += historialArranquesHtml();   // 2.0.26: abierto, lo más reciente arriba y resaltado
-  h += F("<h2>Avisos</h2>");
+  h += F("<h2 id='s_avisos'>\U0001F514 Avisos</h2>");
   h += campo("smag", "Sismos: magnitud mínima para listar", String(AJ.sisMagLista, 1), "number");
   h += campo("sradio", "Sismos: radio para listar (km)", String(AJ.sisRadioLista), "number");
   h += String(F("<label><input type='checkbox' name='shoy' value='1' style='width:auto'")) + (AJ.sisSoloHoy ? " checked" : "") + F("> Mostrar solo los sismos de hoy (desde la medianoche); las alarmas siguen igual</label>");
@@ -555,21 +539,21 @@ static void paginaAjustes() {
   auto caja = [&](const char* n, bool v, const char* t) {
     h += String(F("<label><input type='checkbox' name='")) + n + F("' value='1' style='width:auto'") + (v ? " checked" : "") + "> " + t + F("</label>");
   };
-  h += F("<h2>Ahorro de energía</h2>");
+  h += F("<h2 id='s_energia'>\U0001F50B Ahorro de energía</h2>");
   caja("pres", AJ.presencia, PIN_PRESENCIA >= 0 ? "Hay un sensor de presencia (PIR) en el GPIO 3: la pantalla se apaga cuando no hay nadie"
                                                 : "Sensor de presencia (con esta pantalla no queda pin libre)");
   h += campo("ahorro", "Minutos sin nadie delante para apagar la pantalla (5 de fábrica)", String(AJ.ahorroMin), "number");
   h += campo("wpot", "Potencia del Wi-Fi en dBm: 8.5, 11, 13, 15, 17 o 19.5 (8.5 de fábrica; en muchas C3 Super Mini más potencia conecta peor)", String(AJ.wifiPot / 10.0f, 1), "text");
   caja("apnoche", AJ.apagarNoche, "Apagar la pantalla en las horas de silencio de noche");
   h += F("<p><small>Con la pantalla apagada siguen avisando el zumbador y las luces; con un aviso, la pantalla se prende sola.</small></p>");
-  h += F("<h2>Modo prueba (24 horas)</h2>");
+  h += F("<h2 id='s_prueba'>\U0001F9EA Modo prueba (24 horas)</h2>");
   { bool act = modoPrueba(); String txt = "Modo prueba: todas las alarmas, sonidos, luces y cotizaciones funcionan también de noche";
     if (act) { time_t a = time(nullptr);
       if (a > 1700000000 && AJ.pruebaHasta > (uint32_t)a) { txt += " (quedan "; txt += String((AJ.pruebaHasta - (uint32_t)a + 1799) / 3600); txt += " h)"; }
       else txt += " (activo)"; }
     caja("mprueba", act, txt.c_str()); }
   h += F("<p><small>Se apaga solo a las 24 horas de activarlo, aunque la placa se reinicie. Para quitarlo antes, desmarque y guarde.</small></p>");
-  h += F("<h2>Alertas que interrumpen la pantalla</h2>");
+  h += F("<h2 id='s_alertas'>\U0001F6A8 Alertas que interrumpen la pantalla</h2>");
   caja("parp", AJ.parpadeo, "La pantalla parpadea durante una alerta");
   caja("azum", AJ.zumbarAlertas, "Sonar en las alertas (tsunami: zumbador activo y sirena en el pasivo; melodías en el pasivo)");
   h += "<label>🔊 Volumen de melodías y avisos: <b id='volv'>" + String(AJ.volumen) + " %</b></label>"   // 2.0.27
@@ -605,12 +589,11 @@ static void paginaAjustes() {
   h += F("<p><small>MotoGP (David Alonso con Pro Honda LCR desde 2027, y Aprilia) sale en Noticias, con titulares de la última semana; no hay alerta porque no hay una fuente gratis y confiable de resultados.</small></p>");
   h += F("<button>Guardar y reiniciar</button></form>");
   h += "<div id='memoria'>" + String(FPSTR(FORM_BORRAR_MEMORIA)) + "</div>";   // 2.0.11
-  h += F("<h2>Volver a lo de config.h</h2><p><small>Borra solo los lugares, monedas y acciones guardados aquí; "
+  h += F("<h2 id='s_fabrica'>\u21A9\uFE0F Volver a lo de config.h</h2><p><small>Borra solo los lugares, monedas y acciones guardados aquí; "
          "el tablero vuelve a usar los de config.h (ciudad principal, marea, ciudades, monedas, acciones). "
          "El Wi-Fi y las claves no se tocan.</small></p>"
          "<form method='post' action='/lugares-fabrica'><button class='r'>Usar los de config.h y reiniciar</button></form>"
          "<p><a href='/'>Volver</a></p>");
-  conIconos(h);
   servidor.send(200, "text/html", h);
 }
 
