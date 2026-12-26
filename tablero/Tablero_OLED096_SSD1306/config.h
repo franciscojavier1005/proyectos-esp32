@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.22 PARA: OLED de 0,96" (controlador SSD1306)
+//  VERSIÓN 2.0.26 PARA: OLED de 0,96" (controlador SSD1306)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,8 +11,8 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.22"
-#define VERSION_FECHA  "25-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
+#define VERSION        "2.0.26"
+#define VERSION_FECHA  "26-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
 // 1) PANTALLA: deje UNA sola línea sin comentar
@@ -26,6 +26,36 @@
 //#define PANTALLA_ST7789_240x280    // TFT 1,69" SPI (ST7789, esquinas redondas)
 //#define PANTALLA_ST7789_240x320    // TFT 2,0" SPI (ST7789)
 //#define PANTALLA_ILI9341_320x240   // TFT 2,8" SPI (ILI9341, sin táctil). Use ROTACION 1 o 3 (apaisada)
+
+// 2.0.25: nombre de la pantalla para mostrarlo arriba en Ajustes
+#if defined(PANTALLA_SSD1306_128x64)
+#define TITULO_TABLERO  "Tablero OLED 0,96"
+#define NOMBRE_PANTALLA "OLED 0,96\" (SSD1306)"
+#elif defined(PANTALLA_SH1106_128x64)
+#define TITULO_TABLERO  "Tablero OLED 1,3"
+#define NOMBRE_PANTALLA "OLED 1,3\" (SH1106)"
+#elif defined(PANTALLA_ST7920_128x64)
+#define TITULO_TABLERO  "Tablero LCD gráfica"
+#define NOMBRE_PANTALLA "LCD gráfica 12864 (ST7920)"
+#elif defined(PANTALLA_ST7735_128x128)
+#define TITULO_TABLERO  "Tablero TFT 1,44"
+#define NOMBRE_PANTALLA "TFT 1,44\" (ST7735)"
+#elif defined(PANTALLA_ST7789_240x240)
+#define TITULO_TABLERO  "Tablero TFT 1,3"
+#define NOMBRE_PANTALLA "TFT 1,3\" (ST7789 240x240)"
+#elif defined(PANTALLA_ST7789_240x280)
+#define TITULO_TABLERO  "Tablero TFT 1,69"
+#define NOMBRE_PANTALLA "TFT 1,69\" (ST7789 240x280)"
+#elif defined(PANTALLA_ST7789_240x320)
+#define TITULO_TABLERO  "Tablero TFT 2,0"
+#define NOMBRE_PANTALLA "TFT 2,0\" (ST7789 240x320)"
+#elif defined(PANTALLA_ILI9341_320x240)
+#define TITULO_TABLERO  "Tablero TFT 2,8"
+#define NOMBRE_PANTALLA "TFT 2,8\" (ILI9341)"
+#else
+#define TITULO_TABLERO  "Tablero ESP32-C3"
+#define NOMBRE_PANTALLA "pantalla sin definir"
+#endif
 
 #if defined(PANTALLA_ILI9341_320x240)
 #define ROTACION_PANTALLA  1         // 2,8": apaisada 320x240 (3 = apaisada al revés)

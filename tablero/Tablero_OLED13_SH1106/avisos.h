@@ -235,9 +235,11 @@ struct AlertaGeneral {
   uint32_t desde = 0, durMs = 0;
   bool silenciada = true, nueva = false;
   int8_t dir = 0;               // dólar: 1 sube, -1 baja
+  uint32_t animMs = 0;          // 2.0.22: lluvia o tormenta: gotas animadas mientras suena su melodía
 } alerta;
 // 2.0.21: la hora en punto es el aviso de menos peso: no corta a ningún otro y cualquiera la corta.
 static int prioridad(TipoAlerta t) { return t == AL_TSUNAMI ? 4 : (t == AL_PUJA || t == AL_DOLAR || t == AL_NOTICIA) ? 3 : t == AL_NADA ? 0 : t == AL_HORA ? 1 : 2; }
+bool lluviaAnimando() { return (alerta.tipo == AL_CLIMA || alerta.tipo == AL_TRIUNFO) && alerta.animMs && millis() - alerta.desde < alerta.animMs; }   // 2.0.24: también el confeti
 bool alertaGeneralActiva() {
   return alerta.tipo != AL_NADA && !alerta.silenciada && millis() - alerta.desde < alerta.durMs;
 }
@@ -316,6 +318,20 @@ bool lanzarAlerta(TipoAlerta tipo, const char* t1, const char* t2, const char* t
     default: break;
   }
   alerta.tipo = tipo; alerta.desde = millis(); alerta.durMs = durSeg * 1000UL; alerta.silenciada = false; alerta.nueva = true;
+  // 2.0.22 (26-dic, pedido suyo: «mientras suena queda sin mensaje»): con lluvia o tormenta, gotas
+  // cayendo de una nube mientras dura su melodía de gotas (unos 6 s); después sale el aviso escrito.
+  alerta.animMs = 0;
+  if (tipo == AL_CLIMA) {
+    const Nota* m = !strncmp(t1, "Tormenta", 8) ? MEL_TORMENTA : MEL_LLUVIA;
+    int n = !strncmp(t1, "Tormenta", 8) ? N_MEL(MEL_TORMENTA) : N_MEL(MEL_LLUVIA);
+    uint32_t ms = 0; for (int i = 0; i < n; i++) ms += m[i].ms;
+    alerta.animMs = ms < 3000 ? 3000 : ms;
+  }
+  // 2.0.24 (26-dic, pedido suyo): confeti cayendo mientras suena la melodía de un triunfo colombiano
+  if (tipo == AL_TRIUNFO) {
+    uint32_t ms = 0; for (int i = 0; i < N_MEL(MEL_COLOMBIA); i++) ms += MEL_COLOMBIA[i].ms;
+    alerta.animMs = ms < 3000 ? 3000 : ms;
+  }
   { uint8_t r, g, b; colorDeAlerta(tipo, dir, r, g, b);
     if (tipo == AL_NOTICIA && !strcmp(t1, AJ.busqNombre[1])) { r = 200; g = 255; b = 0; }      // 1.4 (20-dic): Cedenar, verde limón
     else if (tipo == AL_NOTICIA && !strcmp(t1, AJ.busqNombre[2])) { r = 0; g = 200; b = 255; } // Aguas de Tumaco, azul agua

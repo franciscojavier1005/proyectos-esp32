@@ -26,7 +26,7 @@ String estadoRedGuardada(int i) {
 }
 // 2.0.10: las redes guardadas (sin claves), para el programa de la Mac que configura las placas
 String redesJson() {
-  String j = "{\"version\":\"" VERSION "\",\"placa\":\"" + String(hostRed()) + "\",\"redes\":[";
+  String j = "{\"version\":\"" VERSION "\",\"pantalla\":\"" TITULO_TABLERO "\",\"placa\":\"" + String(hostRed()) + "\",\"redes\":[";
   for (int i = 0; i < 4; i++) {
     String n; bool c = false; bool g = redGuardadaEnPlaca(i, &n, &c);
     if (i) j += ",";
@@ -298,7 +298,35 @@ static const char CSS[] PROGMEM =
   "small{color:var(--s)}a{color:var(--c);font-weight:600}.r{background:linear-gradient(135deg,#FF6B6B,#C9184A)}"
   "table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{padding:8px 10px;text-align:left}"
   "tr td{background:rgba(255,255,255,.05)}tr td:first-child{border-radius:12px 0 0 12px}tr td:last-child{border-radius:0 12px 12px 0}"
-  "form{display:inline}canvas{border-radius:18px!important;border:0!important;box-shadow:0 10px 26px rgba(0,0,0,.4)}</style><div class='m'>";
+  "form{display:inline}canvas{border-radius:18px!important;border:0!important;box-shadow:0 10px 26px rgba(0,0,0,.4)}.hist{margin:1em 0;padding:.7em 1em;border:2px solid var(--a);border-radius:12px;background:rgba(255,179,71,.12)}.hist summary{cursor:pointer;color:var(--a);font-weight:800;font-size:1.05em}.hist pre{white-space:pre-wrap;font-size:.95em;margin:.4em 0;padding:.6em .8em;border-radius:8px}.hult{background:#fff;color:#14182b;font-weight:600}.hant{background:rgba(255,255,255,.06);color:#9aa3b8}.hrot{margin:.6em 0 0;color:var(--a);font-weight:700}.revisar{color:var(--a);font-size:1em}input[type=checkbox]{transform:scale(1.8);margin:.4em .9em .4em .4em;vertical-align:middle;accent-color:var(--d)}</style><div class='m'>";
+// 2.0.25: título que distingue cada tablero (como su red propia): «Tablero OLED 0,96» y, si
+// él le puso nombre en Ajustes, ese nombre al lado. Va en la pestaña del navegador y arriba.
+static String tituloTablero() {
+  String t = TITULO_TABLERO; String n = AJ.nombrePlaca; n.trim();
+  if (n.length()) t += " · " + n;
+  return t;
+}
+static String cabezaPagina() { return String(FPSTR(CSS)) + "<title>" + esc(tituloTablero()) + "</title>"; }
+// 2.0.26: historial de arranques para Ajustes. Sale abierto, en un recuadro de color; cada
+// arranque empieza en «=== DIAGNÓSTICO»; el más reciente va arriba en fondo blanco y letra
+// oscura, y los anteriores debajo en gris.
+String historialArranquesHtml() {
+  String lg = diagLog(); String partes[8]; int n = 0; int i = 0;
+  while (lg.length() && n < 8) {
+    int c = 0, k = lg.indexOf("=== DIAGNÓSTICO");      // el último «=== DIAGNÓSTICO»
+    while (k >= 0) { c = k; k = lg.indexOf("=== DIAGNÓSTICO", k + 1); }
+    partes[n++] = lg.substring(c); lg = lg.substring(0, c);
+    if (c == 0) break;
+  }
+  String h = "<details class='hist' open><summary>Historial de arranques y de la memoria (lo más reciente arriba)</summary>";
+  if (!n) h += "<pre class='hult'>Todavía no hay arranques anotados.</pre>";
+  for (i = 0; i < n; i++) {
+    String t = partes[i]; t.trim(); if (!t.length()) continue;
+    h += (i == 0 ? "<p class='hrot'>Último arranque</p><pre class='hult'>" : "<pre class='hant'>") + esc(t) + "</pre>";
+    if (i == 0 && n > 1) h += "<p class='hrot'>Arranques anteriores</p>";
+  }
+  return h + "<p><a href='/diagnostico'>Ver el diagnóstico completo</a></p></details>";
+}
 
 // Una fila de la tabla de fuentes: último dato bueno y si la última consulta salió bien
 static void filaFuente(String& h, const char* nombre, const EstadoFuente& f) {
@@ -349,8 +377,8 @@ static void tablaFuentes(String& h) {
 
 static void paginaInicio() {
   if (!pedirClave()) return;
-  String h = FPSTR(CSS);
-  h += F("<div class='cab'><h1>Tablero ESP32-C3</h1><p><span class='chip'>Versión " VERSION "</span>");
+  String h = cabezaPagina();
+  h += "<div class='cab'><h1>" + esc(tituloTablero()) + "</h1><p><span class='chip'>" + esc(String(NOMBRE_PANTALLA)) + "</span><span class='chip'>Versión " VERSION "</span>";
   h += WiFi.isConnected() ? ("<span class='chip'>Wi-Fi " + esc(WiFi.SSID()) + "</span><span class='chip'>" + WiFi.localIP().toString() + "</span><span class='chip'>señal " + String(WiFi.RSSI()) + " dBm</span>")
                           : (String(F("<span class='chip'>Sin Wi-Fi: red propia ")) + esc(nombreRedPropia()) + "</span>");
   h += F("</p><p><a href='/ajustes'>Ajustes</a> · <a href='/actualizar'>Actualizar programa (.bin)</a></p>");
@@ -402,8 +430,10 @@ static String opcion(int v, int actual, const char* texto) {
 
 static void paginaAjustes() {
   if (!pedirClave()) return;
-  String h = FPSTR(CSS);
-  h += F("<h1>Ajustes</h1>");
+  String h = cabezaPagina();
+  h += "<h1>Ajustes · " + esc(tituloTablero()) + "</h1>";
+  h += "<div class='cab'><p><span class='chip'><b>Pantalla: " + esc(String(NOMBRE_PANTALLA)) + "</b></span><span class='chip'>Placa: " + esc(String(hostRed())) + "</span><span class='chip'>Versión " VERSION "</span>" +
+       (WiFi.isConnected() ? "<span class='chip'>" + WiFi.localIP().toString() + "</span>" : String("")) + "</p></div>";   // 2.0.25
   h += "<p><small>" + usoMemoriaAjustes() + " · <a href='#memoria'>borrar la memoria</a></small></p>";   // 2.0.8
   { String u = usoPorSeccion(); if (u.length()) h += "<p><small>" + esc(u) + "</small></p>"; }   // 2.0.12
   h += F("<h2>Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la placa se reinicia.</p>"
@@ -482,6 +512,7 @@ static void paginaAjustes() {
   h += F("<h2>Actualización desde GitHub</h2>");
   h += campo("urlgh", "Carpeta pública de GitHub con las versiones", AJ.urlGithub, "text", "De fábrica, la del repositorio proyectos-esp32 (carpeta tablero/binarios). Déjela así salvo que cambie de repositorio.");
   h += String(F("<label><input type='checkbox' name='autogh' value='1' style='width:auto'")) + (AJ.autoGithub ? " checked" : "") + F("> Buscar e instalar versión nueva sola (3 minutos después de encender y luego cada 6 horas). Apagada de fábrica; antes de instalar, la placa copia todos los ajustes y solo acepta versiones hechas con su mismo núcleo.</label>");
+  h += historialArranquesHtml();   // 2.0.26: abierto, lo más reciente arriba y resaltado
   h += F("<h2>Avisos</h2>");
   h += campo("smag", "Sismos: magnitud mínima para listar", String(AJ.sisMagLista, 1), "number");
   h += campo("sradio", "Sismos: radio para listar (km)", String(AJ.sisRadioLista), "number");
@@ -648,7 +679,7 @@ static void guardar() {
     fallosGuardado = 0; fallosClaves = ""; escribirFormulario();
   }
   auto a = [](const char* n) { return servidor.hasArg(n) ? servidor.arg(n) : String(); };
-  String h = FPSTR(CSS);
+  String h = cabezaPagina();
   bool escribioRed = a("ssid").length() + a("ssid2").length() + a("ssid3").length() + a("ssid4").length();
   // 2.0.18: las redes escritas pasan siempre al archivo de respaldo, aunque la memoria de ajustes no las acepte
   String textoRedes = "red1=" + a("ssid") + "\nclave1=" + a("wclave") + "\nred2=" + a("ssid2") + "\nclave2=" + a("wclave2") +
@@ -660,10 +691,10 @@ static void guardar() {
          " dato(s): " + fallosClaves + ". " + usoMemoriaAjustes() + ". Ya se borraron los historiales (" + String(liberadas) + ") y se intentó otra vez.</p>";
     if (redesEnArchivo) {
       h += "<p><b>Las redes sí quedaron</b> en el archivo de respaldo de la placa y el tablero las usa igual:</p><ul>" + listaRedesAJ(false) +
-           "</ul><p>El tablero se reinicia en 2 segundos para conectarse.</p><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
+           "</ul><p>El tablero se reinicia en 2 segundos para conectarse.</p><p class='revisar'><b>Para revisar la memoria:</b> " + esc(diagnosticoMemoria()) + ".</p>";
       servidor.send(200, "text/html", h); reiniciarPronto = true; reiniciarEn = millis() + 2000; return;
     }
-    h += "<p>El tablero NO se reinicia.</p><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
+    h += "<p>El tablero NO se reinicia.</p><p class='revisar'><b>Para revisar la memoria:</b> " + esc(diagnosticoMemoria()) + ".</p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
     servidor.send(200, "text/html", h); return;
   }
   h += F("<h1>Guardado</h1><p>El tablero se reinicia en 2 segundos. Si cambió la red Wi-Fi, búsquelo con la nueva IP que muestra la pantalla.</p>");
@@ -677,7 +708,7 @@ static void guardar() {
   if (l.length()) h += "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + l + "</ul>";
   else if (escribioRed && hayRedEnAJ())
     h += "<p>Redes guardadas en el archivo de respaldo de la placa (la memoria de ajustes no las conservó, pero el tablero las usa igual):</p><ul>" + listaRedesAJ(false) +
-         "</ul><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
+         "</ul><p class='revisar'><b>Para revisar la memoria:</b> " + esc(diagnosticoMemoria()) + ".</p>";
   else if (escribioRed)
     h += "<p><b>Ojo:</b> escribiste una red, pero la placa no la pudo guardar en ningún lado. Copia este mensaje y envíalo para revisarlo: " + esc(diagnosticoMemoria()) + ".</p>";
   else h += F("<p><b>Ojo:</b> la placa no tiene ninguna red guardada porque los campos de red iban vacíos (después de borrar la memoria o de cargar con Erase quedan en blanco). "
@@ -689,7 +720,7 @@ static void guardar() {
 
 static void paginaActualizar() {
   if (!pedirClave()) return;
-  String h = FPSTR(CSS);
+  String h = cabezaPagina();
   h += F("<h1>Actualizar programa</h1><p>En el Arduino IDE: <b>Programa &gt; Exportar binario compilado</b>. "
          "Suba aquí el archivo <b>TableroESP32C3.ino.bin</b> (no el que dice bootloader ni merged).</p>"
          "<form method='post' action='/actualizar' enctype='multipart/form-data'>"
@@ -700,7 +731,7 @@ static String motivoOta;                           // 2.0.14: por qué falló la
 static void finActualizar() {
   if (otaNegado) { servidor.requestAuthentication(BASIC_AUTH, "Tablero"); otaNegado = false; return; }
   bool ok = !Update.hasError() && !motivoOta.length();
-  String h = FPSTR(CSS);
+  String h = cabezaPagina();
   h += ok ? String(F("<h1>Listo</h1><p>Programa nuevo cargado. Reiniciando…</p>"))
           : String(F("<h1>Falló</h1><p>No se cargó. El programa anterior sigue funcionando.</p>")) +
             "<p>Motivo: " + esc(motivoOta.length() ? motivoOta : String(Update.errorString())) + "</p>";   // 2.0.14: dice por qué
@@ -745,7 +776,7 @@ void webIniciar() {
     const char* claves[] = {"principal", "ciudades", "marea", "monedas", "acciones"};
     for (const char* k : claves) p.remove(k);
     p.end();
-    String h = FPSTR(CSS);
+    String h = cabezaPagina();
     h += F("<h1>Listo</h1><p>Se usarán la ciudad y los indicadores de config.h. Reiniciando…</p>");
     servidor.send(200, "text/html", h);
     reiniciarPronto = true; reiniciarEn = millis() + 2000;
@@ -780,13 +811,13 @@ void webIniciar() {
       servidor.send(200, "application/json", "{\"version\":\"" VERSION "\",\"guardados\":" + String(n) + ",\"fallos\":" + String(fallosGuardado) +
         ",\"no_guardados\":\"" + textoJson(fallosClaves) + "\",\"desconocidos\":\"" + textoJson(desc) + "\",\"redes\":[" + redes + "],\"reinicia\":" + (reiniciar ? "true" : "false") + "}");
     } else {
-      String h = FPSTR(CSS);
+      String h = cabezaPagina();
       if (fallosGuardado) h += "<h1>No se guardó todo</h1><p>No se guardaron: " + esc(fallosClaves) + ". " + usoMemoriaAjustes() + ".</p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
       else if (!n) h += F("<h1>No había nada que guardar</h1><p>El archivo no trae datos (¿quedaron vacíos?). <a href='/ajustes'>Volver</a></p>");
       else h += "<h1>Ajustes cargados</h1><p>Se guardaron " + String(n) + " datos" + (liberadas ? " (se borraron historiales para hacer espacio)" : "") + ". La placa se reinicia en 2 segundos.</p>";
       if (redes.length()) h += String(soloArchivo ? "<p>Redes guardadas en el archivo de respaldo de la placa (la memoria de ajustes no las conservó, pero el tablero las usa igual):</p><ul>"
                                                   : "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>") + redes + "</ul>";
-      if (soloArchivo) h += "<p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
+      if (soloArchivo) h += "<p class='revisar'><b>Para revisar la memoria:</b> " + esc(diagnosticoMemoria()) + ".</p>";
       if (desc.length()) h += "<p><small>Nombres que esta placa no usa: " + esc(desc) + ".</small></p>";
       servidor.send(200, "text/html", h);
     }
@@ -795,8 +826,8 @@ void webIniciar() {
   });
   servidor.on("/borrar-memoria", HTTP_POST, [] {   // 2.0.11
     if (!pedirClave()) return;
-    if (!servidor.hasArg("seguro")) { servidor.send(200, "text/html", String(FPSTR(CSS)) + "<h1>No se borró nada</h1><p>Falta marcar la casilla. <a href='/ajustes'>Volver</a></p>"); return; }
-    servidor.send(200, "text/html", String(FPSTR(CSS)) + "<h1>Memoria borrada</h1><p>El tablero se reinicia con los ajustes de fábrica. En unos 2 minutos abre su red propia: "
+    if (!servidor.hasArg("seguro")) { servidor.send(200, "text/html", cabezaPagina() + "<h1>No se borró nada</h1><p>Falta marcar la casilla. <a href='/ajustes'>Volver</a></p>"); return; }
+    servidor.send(200, "text/html", cabezaPagina() + "<h1>Memoria borrada</h1><p>El tablero se reinicia con los ajustes de fábrica. En unos 2 minutos abre su red propia: "
                   "conéctese a ella, abra 192.168.4.1/ajustes y escriba la red de su celular (usuario y clave de la página: los de fábrica).</p>");
     borrarMemoriaAjustes(); reiniciarPronto = true; reiniciarEn = millis() + 2000;
   });

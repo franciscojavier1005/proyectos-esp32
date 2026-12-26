@@ -1233,6 +1233,55 @@ FormaAviso formaAviso(const char* t1, const char* t2, const char* t3) {
   return A;
 }
 // ---------- Alerta general: tsunami, puja muy alta, dólar, gol, Fórmula 1 ----------
+// 2.0.22: gotas cayendo de una nube (y un rayo si es tormenta) mientras suena la melodía de lluvia
+void dibujarLluviaAnimada(uint16_t fondo, uint16_t tinta) {
+  uint32_t t = millis() - alerta.desde;
+  bool tormenta = !strncmp(alerta.t1, "Tormenta", 8);
+  int cx = W / 2, cy = H / 6 + (TAM == 0 ? 2 : 6), r = H / 9 + 1;      // nube: tres bultos y una base
+  dsp.fillCircle(cx - r - r / 2, cy + r / 3, r * 3 / 4, tinta); dsp.fillCircle(cx, cy, r, tinta);
+  dsp.fillCircle(cx + r + r / 2, cy + r / 3, r * 3 / 4, tinta);
+  dsp.fillRect(cx - 2 * r, cy + r / 3, 4 * r, r * 3 / 4 + 1, tinta);
+  fuente(F_TXT); int y0 = cy + r + 3, y1 = H - altoLinea - 3;          // zona de las gotas, sobre el letrero (no lo tocan)
+  int nG = TAM == 0 ? 18 : 34, largo = TAM == 0 ? 3 : 7;
+  for (int i = 0; i < nG; i++) {
+    int x = 4 + (i * 53 + 17) % (W - 8);
+    uint32_t vel = (uint32_t)(H * (70 + (i * 29) % 50)) / 64;          // pixeles por segundo, distinta para cada gota
+    int y = y0 + (int)((t * vel / 1000 + i * 37) % (uint32_t)(y1 - y0));
+    dsp.drawFastVLine(x, y, largo, tinta);
+    if (y + largo >= y1) { y = y1 - largo; dsp.drawFastHLine(x - 1, y1, 3, tinta); } // salpica al llegar abajo
+  }
+  if (tormenta && (t % 1400) < 140) {                                   // rayo: zigzag corto cada 1,4 s
+    int bx = cx + r / 2, by = cy + r;
+    dsp.drawLine(bx, by, bx - 4, by + H / 6, tinta); dsp.drawLine(bx - 4, by + H / 6, bx + 2, by + H / 6, tinta);
+    dsp.drawLine(bx + 2, by + H / 6, bx - 3, by + H / 3, tinta);
+  }
+  fuente(F_TXT); textoCentro(H - 2, alerta.t1, tinta);                 // el nombre del aviso abajo (nunca sola la pantalla)
+}
+// 2.0.24 (26-dic, pedido suyo): confeti para los triunfos colombianos. Papelitos de tamaños
+// distintos que caen meciéndose de lado a lado; el nombre del aviso va abajo.
+void dibujarConfeti(uint16_t fondo, uint16_t tinta) {
+  uint32_t t = millis() - alerta.desde;
+  fuente(F_TXT); int yMax = H - altoLinea - 3;
+  int n = TAM == 0 ? 36 : 70;
+#if ES_COLOR
+  static const uint16_t COLS[5] = {RGB565(0xFF, 0xD2, 0x00), RGB565(0x00, 0x38, 0xA8), RGB565(0xCE, 0x11, 0x26), RGB565(0xFF, 0xFF, 0xFF), RGB565(0x2E, 0xCC, 0x71)};
+#endif
+  for (int i = 0; i < n; i++) {
+    uint32_t vel = (uint32_t)(H * (35 + (i * 17) % 40)) / 64;           // pixeles por segundo
+    int y = (int)((t * vel / 1000 + i * 41) % (uint32_t)(yMax + 6)) - 4;
+    float fase = (t / 1000.0f) * (2.0f + (i % 5) * 0.6f) + i;
+    int x = 3 + (i * 47 + 13) % (W - 6) + (int)(sinf(fase) * (TAM == 0 ? 3 : 6));
+    int lado = TAM == 0 ? 1 + (i % 3) : 2 + (i % 3);
+    if (y < 0 || y + lado > yMax) continue;
+    uint16_t c = tinta;
+#if ES_COLOR
+    c = COLS[i % 5];
+#endif
+    if ((i + (int)(t / 250)) % 3 == 0) dsp.drawFastHLine(x, y + lado / 2, lado + 1, c);   // papelito de canto, gira
+    else dsp.fillRect(x, y, lado, lado, c);
+  }
+  textoCentro(H - 2, alerta.t1, tinta);
+}
 void dibujarAlertaGeneral() {
   uint16_t base;
   switch (alerta.tipo) {
@@ -1250,6 +1299,7 @@ void dibujarAlertaGeneral() {
   }
   uint16_t fondo, tinta; coloresAlerta(base, fondo, tinta);
   limpiar(fondo);
+  if (lluviaAnimando()) { if (alerta.tipo == AL_TRIUNFO) dibujarConfeti(fondo, tinta); else dibujarLluviaAnimada(fondo, tinta); return; }   // 2.0.22 y 2.0.24
   if (alerta.tipo == AL_NOTICIA) {                // 1.4: el titular a pantalla completa
     // 1.4: el título va entero a la izquierda; la fuente, a la derecha solo en el espacio que
     // sobra (recortada o fuera), para que nunca se monten una sobre la otra
@@ -2538,10 +2588,20 @@ void loop() {
   // alertas generales (tsunami, puja, dólar, gol, F1): interrumpen la rotación y parpadean
   sacarDeCola();                                 // 2.0.6: si terminó un aviso, sale el que esperaba su turno
   if (alertaGeneralActiva()) {
-    if (!mostrandoAlerta || alerta.nueva || cambioFase) {
-      alerta.nueva = false; mostrandoAlerta = true;
+    // 2.0.22: con lluvia, la animación se redibuja seguido (la LCD gráfica es más lenta: menos cuadros)
+    static uint32_t tAnim = 0; static bool animaba = false;
+    bool anima = lluviaAnimando();
+    #if defined(PANTALLA_ST7920_128x64)
+    const uint32_t msCuadro = 220;
+#else
+    const uint32_t msCuadro = 90;
+#endif
+    bool cuadro = anima && millis() - tAnim >= msCuadro;
+    if (!mostrandoAlerta || alerta.nueva || cambioFase || cuadro || (animaba && !anima)) {
+      alerta.nueva = false; mostrandoAlerta = true; tAnim = millis();
       dibujarPaso({P_ALERTA2, 0}, 0); mostrar();
     }
+    animaba = anima;
     return;
   }
   if (mostrandoAlerta) {                         // terminó la alerta
