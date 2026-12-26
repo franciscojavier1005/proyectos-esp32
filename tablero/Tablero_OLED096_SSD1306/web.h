@@ -43,7 +43,7 @@ static const char FORM_BORRAR_MEMORIA[] PROGMEM =
   "<label><input type='checkbox' name='seguro' value='1'> Sí, borrar todos los ajustes de esta placa</label><br>"
   "<button>Borrar la memoria y reiniciar</button></form>";
 void respaldarAjustes();                           // cache.h (2.0.16)
-extern String diagArranque; String diagMemoriaAhora();   // diag.h (2.0.19)
+extern String diagArranque; String diagMemoriaAhora(); String diagLog();   // diag.h (2.0.19)
 void respaldarTodo(bool forzar);                    // cache.h (2.0.19)
 // 2.0.19: una versión nueva se instala solo si se compiló con el mismo sistema (ESP-IDF) que la que
 // corre. Así nunca se mezclan núcleos distintos de Arduino-ESP32 en la misma placa.
@@ -755,7 +755,7 @@ void webIniciar() {
   servidor.on("/probar-alarma", HTTP_POST, [] { if (!pedirClave()) return; probarAlarma(); servidor.sendHeader("Location", "/"); servidor.send(303); });
   servidor.on("/diagnostico", HTTP_GET, [] {      // 2.0.19: qué había en la memoria al arrancar y qué hay ahora
     if (!pedirClave()) return;
-    servidor.send(200, "text/plain; charset=utf-8", diagArranque + "\n=== AHORA ===\n" + diagMemoriaAhora());
+    servidor.send(200, "text/plain; charset=utf-8", "=== ARRANQUES ANTERIORES (el último al final) ===\n" + diagLog() + "\n=== AHORA ===\n" + diagMemoriaAhora());
   });
   servidor.on("/github", HTTP_POST, [] { if (!pedirClave()) return; pedirGithub = true; estadoGithub = "Buscando..."; servidor.sendHeader("Location", "/"); servidor.send(303); });
   servidor.on("/probar-gol", HTTP_POST, [] { if (!pedirClave()) return; probarAlertaGol(); servidor.sendHeader("Location", "/"); servidor.send(303); });

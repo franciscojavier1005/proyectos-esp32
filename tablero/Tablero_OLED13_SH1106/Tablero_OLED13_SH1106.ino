@@ -2352,7 +2352,8 @@ void siguientePaso();
 void setup() {
   Serial.begin(115200);
   diagnosticoAlArrancar();                         // 2.0.19: antes de tocar nada, qué hay en la memoria
-  restaurarCopiaCompleta();                        // 2.0.19: si la memoria amaneció vacía, se repone TODO de la copia
+  { int n = restaurarCopiaCompleta();              // 2.0.19: si la memoria amaneció vacía, se repone TODO de la copia
+    if (n) diagGuardar("Copia completa repuesta: " + String(n) + " ajustes\n"); }
   otaArranque();                                   // 2.0.5: si la versión nueva no arranca bien, vuelve a la anterior
   cargarAjustes();
   if (restaurarRespaldo()) cargarAjustes();        // 2.0.16: memoria sin redes: se recuperan de la copia de respaldo

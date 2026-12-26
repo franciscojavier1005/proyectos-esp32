@@ -35,6 +35,15 @@ String diagMemoriaAhora() {
   return d + "\n";
 }
 
+// 2.0.20: los diagnósticos de los últimos arranques quedan en /diag_log.txt, así la página
+// /diagnostico muestra lo que pasó antes y después de una actualización sin el Monitor Serie.
+void diagGuardar(const String& d) {
+  if (!archivosListos()) return;
+  String t; File f = LittleFS.open("/diag_log.txt", "r"); if (f) { while (f.available()) t += (char)f.read(); f.close(); }
+  t += d; if (t.length() > 6000) { int c = t.indexOf("=== DIAGNÓSTICO", t.length() - 6000); t = c > 0 ? t.substring(c) : t.substring(t.length() - 6000); }
+  f = LittleFS.open("/diag_log.txt", "w"); if (f) { f.print(t); f.close(); }
+}
+String diagLog() { String t; if (archivosListos()) { File f = LittleFS.open("/diag_log.txt", "r"); if (f) { while (f.available()) t += (char)f.read(); f.close(); } } return t; }
 void diagnosticoAlArrancar() {
   uint32_t t0 = millis(); while (!Serial && millis() - t0 < 2500) delay(10);   // da tiempo a abrir el Monitor Serie
   String d = "=== DIAGNÓSTICO " VERSION " ===\n";
@@ -57,4 +66,5 @@ void diagnosticoAlArrancar() {
   d += diagMemoriaAhora();
   diagArranque = d;
   Serial.printf("%s=== FIN DEL DIAGNÓSTICO ===\n", d.c_str());
+  diagGuardar(d);
 }
