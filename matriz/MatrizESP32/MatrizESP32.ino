@@ -186,10 +186,11 @@ int zumbadorModo = ZUMBADOR_MODO_DEF;        // 2.0.25: 0 pasivo, 1 activo, 2 lo
 #include "sonidos.h"
 #include "luz.h"           // 2.0.21: LED RGB de 4 patas
 #include "fecha.h"         // 1.7: fecha y festivos de Colombia
+#define VILLANCICO_PAUSA pausaZ   // 2.0.28
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.27"
+#define VERSION "2.0.28"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -1121,7 +1122,7 @@ long diaLocal() { time_t a = time(nullptr); return a < 1700000000 ? 0 : (long)((
 bool esDeDia(int minuto) { return minuto < 0 || (minuto >= solSaleMin && minuto < solPoneMin); }
 #define MAX_AVISOS 4
 // urgente = sismo o tsunami: pasa también de noche. Los demás esperan a la mañana.
-struct Aviso { char t[260]; bool urgente; Sonido son; char rot[16]; };   // 1.6: textos largos completos; 2.0.6: rótulo que parpadea
+struct Aviso { char t[260]; bool urgente; Sonido son; char rot[16]; bool rotAuto; };   // 2.0.28: rotAuto = rótulo puesto por la matriz   // 1.6: textos largos completos; 2.0.6: rótulo que parpadea
 Aviso avisos[MAX_AVISOS]; int nAvisos = 0; Aviso avisoMostrado;   // 1.4: el que está pasando (copia)
 // 2.0: cuál aviso pasa ahora: la alerta de tsunami siempre primero; luego el sismo; luego lo demás,
 // en orden de llegada (de noche solo los urgentes). -1 si no hay. Se llama con el candado de avisos.
@@ -1132,6 +1133,24 @@ int elegirAviso(bool noche) {
   return -1;
 }
 void quitarAviso(int i) { for (int j = i + 1; j < nAvisos; j++) avisos[j - 1] = avisos[j]; nAvisos--; }
+// 2.0.28 (26-dic, pedido suyo): rótulo corto de cada tipo de aviso (cabe quieto en 32 columnas); parpadea
+// mientras suena la melodía y después pasa el texto completo. Los avisos sin melodía no llevan.
+const char* rotuloDeSonido(Sonido s) {
+  switch (s) {
+    case SON_GOL_AMERICA: case SON_GOL_BAYERN: return "¡GOL!";          // 21 columnas
+    case SON_GOL_OTRO: case SON_COLOMBIA: case SON_VICTORIA: return "¡GANA!";   // 27
+    case SON_SISMO: return "¡SISMO!";                                      // 31
+    case SON_SISMO_LEJANO: return "SISMO";                                 // 27
+    case SON_TSUNAMI: return "¡OLA!";                                      // 21 (¡TSUNAMI! ocupa 43)
+    case SON_LUZ: return "LUZ"; case SON_AGUA: return "AGUA";
+    case SON_ULTIMA: return "¡YA!"; case SON_CLAUDE: return "IA";
+    case SON_DOLAR_SUBE: case SON_DOLAR_BAJA: return "DÓLAR";             // 29
+    case SON_CACAO: return "CACAO";                                        // 29
+    case SON_LLUVIA: case SON_TORMENTA: return "CLIMA";                    // 27 (LLUVIA ocupa 33)
+    case SON_PUJA: return "¡PUJA!"; case SON_F1: return "F1"; case SON_MOTO: return "MOTO";
+    default: return nullptr;                                               // Wi-Fi, bienvenida, melodías sueltas
+  }
+}
 // 2.0.6: "rotulo" (corto, cabe quieto) parpadea ROTULO_SEG segundos antes de cada pasada del aviso
 void nuevoAviso(const char* t, bool urgente = false, Sonido son = SON_NADA, const char* rotulo = nullptr) {
   std::lock_guard<std::mutex> candado(muAvisos);       // 1.4: las descargas también agregan avisos
@@ -1141,6 +1160,9 @@ void nuevoAviso(const char* t, bool urgente = false, Sonido son = SON_NADA, cons
   }
   aMatriz(t, avisos[nAvisos].t, sizeof(avisos[0].t)); avisos[nAvisos].urgente = urgente; avisos[nAvisos].son = son;
   if (rotulo) aMatriz(rotulo, avisos[nAvisos].rot, sizeof(avisos[0].rot)); else avisos[nAvisos].rot[0] = 0;
+  avisos[nAvisos].rotAuto = false;
+  if (!rotulo) { const char* r = rotuloDeSonido(son);   // 2.0.28: todo aviso con melodía trae su rótulo corto, que parpadea mientras suena
+    if (r) { aMatriz(r, avisos[nAvisos].rot, sizeof(avisos[0].rot)); avisos[nAvisos].rotAuto = true; } }
   nAvisos++;
   Serial.printf("[Aviso] %s\n", t);
 }
@@ -2625,10 +2647,29 @@ uint32_t rotuloDesde = 0;
 // en cada una de las tres pasadas (la primera ya suena al empezar el aviso). De noche siguen calladas,
 // como todo menos sismo y tsunami.
 extern int avisoVeces;
+// 2.0.28: mientras suena la melodía, lo que está quieto en la matriz (el rótulo del aviso o la hora) parpadea
+uint32_t parpadeoSonando = 0; int8_t faseSonando = -1;
+void alSonar() {
+  luzActualizar();
+  if (!parpadeoSonando) return;
+  int8_t f = ((millis() - parpadeoSonando) % 650) < 400 ? 1 : 0;
+  if (f != faseSonando) { faseSonando = f; PANT.encender(f); }
+}
+void (*mientrasSuena)() = alSonar;
+void sonarParpadeando(Sonido s) { parpadeoSonando = millis() | 1; faseSonando = -1; sonar(s); parpadeoSonando = 0; PANT.encender(true); }
+// El sonido del aviso: si su rótulo está quieto, parpadea mientras suena; el tiempo del rótulo empieza al terminar la melodía
+void sonarAviso() {
+  if (rotuloDesde) {                               // el rótulo sigue al menos 1,5 s más y en total no menos de ROTULO_SEG
+    uint32_t t0 = millis(); sonarParpadeando(avisoMostrado.son);
+    uint32_t dur = millis() - t0, falta = dur + 1500 >= ROTULO_SEG * 1000UL ? 1500 : ROTULO_SEG * 1000UL - dur;
+    rotuloDesde = (millis() - (ROTULO_SEG * 1000UL - falta)) | 1;
+  }
+  else sonar(avisoMostrado.son);
+}
 void pasarAviso() {
-  if (avisoMostrado.rot[0]) {
+  if (avisoMostrado.rot[0] && (!avisoMostrado.rotAuto || avisoVeces == 0)) {   // 2.0.28: el rótulo automático solo en la primera pasada
     PANT.fijo(avisoMostrado.rot); rotuloDesde = millis() | 1;
-    if (avisoVeces > 0 && (!deNoche() || avisoMostrado.urgente)) sonar(avisoMostrado.son);
+    if (avisoVeces > 0 && (!deNoche() || avisoMostrado.urgente)) sonarAviso();
   }
   else PANT.mostrar(avisoMostrado.t, EF_CORRER, EF_CORRER, 0, AJ.velocidad);
 }
@@ -2677,7 +2718,22 @@ bool avisoAlMomento() {
   }
   parpadeoDesde = 0; fechaParpadeo = 0; fechaCorre = false; rotuloDesde = 0; PANT.encender(true);
   estado = E_AVISO; avisoVeces = 0; avisoActual = 0; pasarAviso();
-  if (!noche || avisoMostrado.urgente) sonar(avisoMostrado.son);
+  if (!noche || avisoMostrado.urgente) sonarAviso();   // 2.0.28: parpadea mientras suena
+  return true;
+}
+// 2.0.28 (26-dic, pedido suyo): en la hora en punto (villancico de diciembre a Reyes) se corta lo que esté
+// pasando, la hora parpadea mientras suena la melodía y luego sigue exactamente lo que iba: la misma parte
+// del mensaje (desde su comienzo) o la hora. Antes esperaba a que la matriz volviera a la hora.
+bool horaEnPunto() {
+  if (estado == E_AVISO || deNoche() || !villancicoToca()) return false;
+  bool enTexto = estado == E_TEXTO && parteActual < nPartes;
+  char hf[16]; horaFija(hf, sizeof(hf)); PANT.encender(true); PANT.fijo(hf);
+  parpadeoSonando = millis() | 1; faseSonando = -1;
+  if (!zumbadorActivo) tocarVillancico(villancicoTurno++, PIN_ZUMBADOR);   // 2.0.15: el activo no hace melodías
+  else { zOn(0); pausaZ(120); zOff(); pausaZ(1500); }
+  parpadeoSonando = 0; PANT.encender(true);
+  if (enTexto) { parpadeoDesde = 0; mostrarParte(); }                     // la misma parte, desde su comienzo
+  else entrarHora();
   return true;
 }
 void entrarHora() { if (rotuloDesde) { rotuloDesde = 0; PANT.encender(true); }   // 2.0.6
@@ -3077,6 +3133,7 @@ void loop() {
   } else if (!prendida) { prendida = true; PANT.encender(true); }
 
   avisoAlMomento();                                // 2.0.18: los avisos no esperan
+  if (!horaEnPunto())                              // 2.0.28: la melodía de la hora también interrumpe y luego sigue
   switch (estado) {
     case E_HORA: {
       if (fechaParpadeo) {                             // 1.7: "¡Festivo!" parpadea 3 s
@@ -3091,13 +3148,7 @@ void loop() {
       // 1.4: las descargas van por detrás (tarea propia); la hora no espera
       if (!PANT.termino()) break;
       bool noche = deNoche();
-      // 1.7: en la hora en punto de diciembre (hasta Reyes), un villancico con la hora quieta
-      if (!noche && villancicoToca()) {
-        char hf[16]; horaFija(hf, sizeof(hf)); PANT.fijo(hf);
-        if (!zumbadorActivo) tocarVillancico(villancicoTurno++, PIN_ZUMBADOR);   // 2.0.15: el activo no hace melodías
-        else { zOn(0); delay(120); zOff(); }
-        break;
-      }
+      // 2.0.28: el villancico de la hora en punto va antes del switch: interrumpe lo que esté pasando
       // 1.7: la fecha con el día de la semana ("Lunes 21 de diciembre"); si es festivo en Colombia,
       // antes parpadea "¡Festivo!" y la fecha lleva su nombre
       if (!noche && fechaPaso < 2) {
@@ -3157,7 +3208,7 @@ void loop() {
       }
       if (avisoActual >= 0) {
         estado = E_AVISO; avisoVeces = 0; pasarAviso();
-        if (!noche || avisoMostrado.urgente) sonar(avisoMostrado.son);   // antes de que pase el texto
+        if (!noche || avisoMostrado.urgente) sonarAviso();   // antes de que pase el texto (2.0.28: el rótulo parpadea mientras suena)
         break;
       }
       // 1.9.2: de noche: hora, clima de Tumaco y un titular relevante (sin sonido); luego otra vez la hora

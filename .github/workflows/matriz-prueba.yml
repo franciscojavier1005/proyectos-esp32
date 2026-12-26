@@ -1,0 +1,54 @@
+# 26-dic: PRUEBA de actualización por GitHub, solo para la matriz y en carpeta aparte (matriz/prueba-ota).
+# Compila igual que la carga por cable de Francisco: Flash Mode DIO (el núcleo 3.3.12 pone QIO de fábrica
+# en el ESP32-C3), Minimal SPIFFS, 4 MB. matriz/binarios sigue frenada en 0.0.0.
+name: Matriz - prueba OTA (DIO)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/matriz-prueba.yml']
+permissions:
+  contents: write
+concurrency: { group: matriz, cancel-in-progress: false }
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Placa y librerías
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.12
+          arduino-cli lib install "MD_Parola@3.7.7" "MD_MAX72XX@3.5.1" "ArduinoJson@7.4.2"
+      - name: Compilar en DIO
+        run: |
+          set -e
+          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs,FlashSize=4M,FlashMode=dio"
+          mkdir -p salida
+          arduino-cli compile --fqbn "$FQBN" --output-dir build/MatrizESP32 matriz/MatrizESP32
+          cp build/MatrizESP32/MatrizESP32.ino.bin salida/matriz_MAX7219_8x32.bin
+          V=$(grep '#define VERSION ' matriz/MatrizESP32/MatrizESP32.ino | cut -d'"' -f2)
+          echo "$V" > salida/version.txt
+          f=salida/matriz_MAX7219_8x32.bin
+          N=$(arduino-cli core list | awk '$1=="esp32:esp32"{print $2}')
+          echo "MAX7219_8x32 $(stat -c %s $f) $(md5sum $f | cut -d' ' -f1) $N" > salida/manifiesto.txt
+          # el byte 2 de la cabecera es el modo de la memoria: 2 = DIO
+          echo "modo de flash en la cabecera: $(od -An -tu1 -j2 -N1 $f)"
+          test "$(od -An -tu1 -j2 -N1 $f | tr -d ' ')" = "2"
+          cat salida/version.txt salida/manifiesto.txt
+      - name: Publicar en matriz/prueba-ota
+        run: |
+          cp salida/* matriz/prueba-ota/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add matriz/prueba-ota
+          git diff --cached --quiet && exit 0
+          git commit -m "Matriz: prueba OTA en DIO, versión $(cat salida/version.txt) [skip ci]"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs origin main && git push && exit 0
+            sleep $((i * 10))
+          done
+          exit 1

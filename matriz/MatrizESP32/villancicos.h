@@ -11,6 +11,10 @@
 //  Para agregar uno: una lista { {nota, ms}, ... } (0 = silencio) y una línea en VILLANCICOS[].
 // =====================================================================
 #pragma once
+// 2.0.28: la pausa entre notas se puede cambiar (la matriz hace parpadear la hora mientras suena)
+#ifndef VILLANCICO_PAUSA
+#define VILLANCICO_PAUSA delay
+#endif
 #include <math.h>
 
 struct NotaV { uint8_t midi; uint16_t ms; };
@@ -163,7 +167,7 @@ static void tocarVillancico(int i, int pin) {
   for (uint16_t k = 0; k < v.n; k++) {
     uint32_t d = v.notas[k].ms; uint16_t f = hzMidi(v.notas[k].midi);
     if (f) tone(pin, f); else noTone(pin);
-    delay(d * 9 / 10); noTone(pin); delay(d - d * 9 / 10);
+    VILLANCICO_PAUSA(d * 9 / 10); noTone(pin); VILLANCICO_PAUSA(d - d * 9 / 10);
   }
   noTone(pin);
 }

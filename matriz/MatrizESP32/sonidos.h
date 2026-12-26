@@ -36,6 +36,9 @@ void luzDeSonido(Sonido s);   // 2.0.21: luz.h (LED RGB de 4 patas)
 // así que las melodías salen como pitidos con su ritmo). Se elige en config.h (ZUMBADOR_ACTIVO) o en Ajustes.
 extern bool zumbadorActivo;
 extern int zumbadorModo;   // 2.0.25: 0 pasivo, 1 activo, 2 los dos (pasivo GPIO 10 y activo PIN_ZUMBADOR2)
+// 2.0.28: mientras suena una melodía, cada pausa llama a mientrasSuena (la matriz hace parpadear el aviso)
+extern void (*mientrasSuena)();
+static void pausaZ(uint32_t ms) { uint32_t t0 = millis(); while (millis() - t0 < ms) { if (mientrasSuena) mientrasSuena(); delay(1); } }
 static inline void zOn(unsigned f) { if (PIN_ZUMBADOR < 0) return; if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, HIGH); else tone(PIN_ZUMBADOR, f); }
 static inline void zOff() { if (PIN_ZUMBADOR < 0) return; if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, LOW); else noTone(PIN_ZUMBADOR); }
 // 2.0.25: alarmas fuertes: también el segundo zumbador (activo), si está elegido "los dos"
@@ -50,7 +53,7 @@ static void notasPiezo(const Nota* m, int n) {
   for (int i = 0; i < n; i++) {
     uint32_t d = m[i].ms;
     if (m[i].f) zOn(m[i].f); else zOff();
-    delay(d * 9 / 10); zOff(); delay(d - d * 9 / 10);
+    pausaZ(d * 9 / 10); zOff(); pausaZ(d - d * 9 / 10);
   }
   zOff();
 }
@@ -60,13 +63,13 @@ static void notasLigadas(const Nota* m, int n) {
   for (int i = 0; i < n; i++) {
     uint32_t d = m[i].ms, s = d > 60 ? 25 : 0;
     if (m[i].f) zOn(m[i].f); else zOff();
-    delay(d - s); zOff(); delay(s);
+    pausaZ(d - s); zOff(); pausaZ(s);
   }
   zOff();
 }
 static void barridoPiezo(int desde, int hasta, int ms) {
   int pasos = ms / 8; if (pasos < 1) pasos = 1;
-  for (int i = 0; i <= pasos; i++) { zOn(desde + (long)(hasta - desde) * i / pasos); delay(8); }
+  for (int i = 0; i <= pasos; i++) { zOn(desde + (long)(hasta - desde) * i / pasos); pausaZ(8); }
   zOff();
 }
 #define N_NOTAS(x) ((int)(sizeof(x) / sizeof((x)[0])))
@@ -163,30 +166,30 @@ static void sLluvia() {            // gotas cortas a destiempo, 6 segundos
   while (millis() - t0 < 6000) {
     uint32_t t = millis() - t0;
     int pausa = (t < 1500 || t > 4500) ? random(120, 300) : random(30, 110);
-    zOn(random(3000, 4500)); delay(random(18, 35));
-    zOff(); delay(pausa);
+    zOn(random(3000, 4500)); pausaZ(random(18, 35));
+    zOff(); pausaZ(pausa);
   }
 }
 static void sTormenta() {          // gotas y un rayo (descarga de agudo a grave) con chisporroteo
   uint32_t t0 = millis();
-  while (millis() - t0 < 3000) { zOn(random(3000, 4500)); delay(random(18, 35)); zOff(); delay(random(30, 120)); }
-  delay(200);
+  while (millis() - t0 < 3000) { zOn(random(3000, 4500)); pausaZ(random(18, 35)); zOff(); pausaZ(random(30, 120)); }
+  pausaZ(200);
   for (int i = 0; i < 40; i++) {
     int base = 4000 - i * 80;
-    zOn(base + random(-400, 400)); delay(random(4, 12));
-    if (random(0, 4) == 0) { zOff(); delay(random(3, 10)); }
+    zOn(base + random(-400, 400)); pausaZ(random(4, 12));
+    if (random(0, 4) == 0) { zOff(); pausaZ(random(3, 10)); }
   }
-  zOff(); delay(60);
-  for (int i = 0; i < 25; i++) { zOn(random(1500, 4500)); delay(random(3, 8)); zOff(); delay(random(15, 60)); }
+  zOff(); pausaZ(60);
+  for (int i = 0; i < 25; i++) { zOn(random(1500, 4500)); pausaZ(random(3, 8)); zOff(); pausaZ(random(15, 60)); }
 }
 static void sMoto() {              // moto de MotoGP que acelera con tres cambios
   int base = 1100;
   for (int marcha = 0; marcha < 3; marcha++) {
     int tope = base + 1400;
-    for (int f = base; f < tope; f += 12) { zOn(f + ((f / 12) % 2 ? 90 : -90)); delay(7); }
-    zOff(); delay(60); base += 500;
+    for (int f = base; f < tope; f += 12) { zOn(f + ((f / 12) % 2 ? 90 : -90)); pausaZ(7); }
+    zOff(); pausaZ(60); base += 500;
   }
-  for (int k = 0; k < 40; k++) { zOn(3300 + (k % 2 ? 120 : -120)); delay(10); }
+  for (int k = 0; k < 40; k++) { zOn(3300 + (k % 2 ? 120 : -120)); pausaZ(10); }
   zOff();
 }
 
@@ -194,13 +197,13 @@ static void sMoto() {              // moto de MotoGP que acelera con tres cambio
 // activo pita al mismo ritmo. Sismo fuerte cercano: sirena de dos tonos rápida (2,0 y 2,7 kHz, como la de
 // una ambulancia), unos 6 s. Tsunami: sirena que sube y baja despacio (1,8 a 4 kHz), tres veces, unos 4,2 s.
 static void sirenaSismo() {
-  for (int i = 0; i < 16; i++) { aPaso(2000, true); delay(190); aPaso(2700, false); delay(190); }   // el activo: pita, calla, pita...
+  for (int i = 0; i < 16; i++) { aPaso(2000, true); pausaZ(190); aPaso(2700, false); pausaZ(190); }   // el activo: pita, calla, pita...
   aOff();
 }
 static void sirenaTsunami() {
   for (int v = 0; v < 3; v++) {
-    for (int k = 0; k <= 87; k++) { aPaso(1800 + 2200L * k / 87, true); delay(8); }    // sube: el activo suena
-    for (int k = 87; k >= 0; k--) { aPaso(1800 + 2200L * k / 87, false); delay(8); }  // baja: el activo calla
+    for (int k = 0; k <= 87; k++) { aPaso(1800 + 2200L * k / 87, true); pausaZ(8); }    // sube: el activo suena
+    for (int k = 87; k >= 0; k--) { aPaso(1800 + 2200L * k / 87, false); pausaZ(8); }  // baja: el activo calla
   }
   aOff();
 }
