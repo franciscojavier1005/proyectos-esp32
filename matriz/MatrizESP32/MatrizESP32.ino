@@ -191,7 +191,7 @@ int zumbadorModo = ZUMBADOR_MODO_DEF;        // 2.0.25: 0 pasivo, 1 activo, 2 lo
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.29"
+#define VERSION "2.0.30"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -1185,7 +1185,8 @@ String vistoLeer(const char* k) {
 void vistoGuardar(const char* k, const String& v) {
   if (esLista(k) && fsListo) {
     char ruta[24], tmp[24]; snprintf(ruta, sizeof(ruta), "/v_%s.txt", k); snprintf(tmp, sizeof(tmp), "/v_%s.tmp", k);
-    File f = LittleFS.open(tmp, "w"); if (!f) return; f.write((const uint8_t*)v.c_str(), v.length()); f.close();
+    File f = LittleFS.open(tmp, "w"); if (!f) return; size_t w = f.write((const uint8_t*)v.c_str(), v.length()); f.close();
+    if (w != v.length()) { LittleFS.remove(tmp); return; }   // 2.0.30: si no cupo, se queda la lista anterior (antes se borraba)
     LittleFS.remove(ruta); LittleFS.rename(tmp, ruta); return;
   }
   visto.begin("mvisto", false); visto.putString(k, v); visto.end();
@@ -1822,7 +1823,7 @@ void buscarActualizacion() {
 // ajustes. Cada arranque deja una línea en /arranques.txt (las últimas 20): número de arranque, versión,
 // núcleo y ESP-IDF, por qué se reinició, cuántas redes había en la memoria de ajustes y cuántos lugares
 // libres le quedan, si hubo que formatear la memoria de archivos y si se restauró la copia de los ajustes.
-bool fsFormateada = false; String ultimoArranque;
+bool fsFormateada = false; String ultimoArranque; bool historialGuardado = false;   // 2.0.30: ¿se pudo escribir la línea de este arranque?
 static const char* motivoTxt(int m) {
   switch (m) { case ESP_RST_POWERON: return "encendido"; case ESP_RST_SW: return "reinicio del programa"; case ESP_RST_PANIC: return "falla del programa";
     case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "se colgó (perro guardián)"; case ESP_RST_BROWNOUT: return "bajón de voltaje";
@@ -1837,12 +1838,32 @@ void anotarArranque() {
     (unsigned long)n, VERSION, NUCLEO_PLACA, esp_app_get_description()->idf_ver, motivoTxt((int)esp_reset_reason()), redes, (unsigned)libres,
     fsFormateada ? "SE FORMATEÓ" : "bien", cop);
   String linea = l;
+  // 2.0.30 (26-dic): tras la 2.0.29 por GitHub el historial no mostró los arranques nuevos; ahora cada línea
+  // dice cuánto ocupa la memoria de archivos, y si no se puede guardar, la página lo avisa (la línea queda en RAM)
+  if (fsListo) { char m[60]; snprintf(m, sizeof m, " | memoria de archivos: %u de %u KB", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024)); linea += m; }
   ultimoArranque = linea; Serial.printf("[Arranque] %s\n", linea.c_str());
+  historialGuardado = false;
   if (!fsListo) return;
   String t = leerArchivoTexto("/arranques.txt") + linea + "\n";
   int lineas = 0; for (unsigned i = 0; i < t.length(); i++) if (t.charAt(i) == '\n') lineas++;
   while (lineas > 20) { int f = t.indexOf('\n'); t = t.substring(f + 1); lineas--; }
-  File f = LittleFS.open("/arranques.txt", "w"); if (f) { f.write((const uint8_t*)t.c_str(), t.length()); f.close(); }
+  File f = LittleFS.open("/arranques.txt", "w");
+  if (f) { historialGuardado = f.write((const uint8_t*)t.c_str(), t.length()) == t.length(); f.close(); }
+  if (historialGuardado) historialGuardado = leerArchivoTexto("/arranques.txt").endsWith((linea + "\n").c_str());   // se lee de vuelta
+  if (!historialGuardado) {                         // no cupo: se dejan solo las líneas más nuevas que quepan en 480 bytes
+    while (t.length() > 480 && t.indexOf('\n') >= 0 && t.indexOf('\n') < (int)t.length() - 1) t = t.substring(t.indexOf('\n') + 1);
+    LittleFS.remove("/arranques.txt");
+    File g = LittleFS.open("/arranques.txt", "w");
+    if (g) { historialGuardado = g.write((const uint8_t*)t.c_str(), t.length()) == t.length(); g.close(); }
+  }
+}
+// 2.0.30: lista de archivos de la memoria de la matriz con su tamaño (para ver qué la llena)
+String listaArchivos() {
+  String o; if (!fsListo) return o;
+  File d = LittleFS.open("/", "r"); if (!d) return o;
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) { o += f.name(); o += ": "; o += String((unsigned)f.size()); o += " bytes\n"; }
+  char m[80]; snprintf(m, sizeof m, "En uso: %u de %u bytes", (unsigned)LittleFS.usedBytes(), (unsigned)LittleFS.totalBytes()); o += m;
+  return o;
 }
 // Al encender: si se intentó instalar una versión y la que corre es otra, esa versión falló y volvió la anterior
 void revisarIntento() {
@@ -2902,10 +2923,21 @@ void paginaInicio() {
   // 2.0.14: actualización por internet
   h += F("<h3>Actualización por internet</h3>");
   h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
-  h += String("<label><input type='checkbox' name='autoact' style='width:auto'") + (AJ.autoAct ? " checked" : "") +
+  h += String("<label style='display:flex;align-items:center;gap:12px'><input type='checkbox' name='autoact' style='width:30px;height:30px;flex:none'") + (AJ.autoAct ? " checked" : "") +   // 2.0.30: casilla grande (pedido suyo)
        "> Actualizarse sola (revisa 3 minutos después de conectarse y luego cada 6 horas). Apagada de fábrica: sin marcar, solo con el botón <b>Buscar versión nueva ahora</b></label>";   // 2.0.23
+  h += "<p style='color:#f0b429'>Este arranque: " + ultimoArranque + (historialGuardado ? String() : String(" <b>(no se pudo guardar en el historial)</b>")) + "</p>";   // 2.0.30
   { String hist = fsListo ? leerArchivoTexto("/arranques.txt") : String(); hist.replace("&", "&amp;"); hist.replace("<", "&lt;");   // 2.0.24
-    h += "<details><summary><small>Historial de arranques (para diagnóstico)</small></summary><pre style='font-size:.75em;white-space:pre-wrap'>" + hist + "</pre></details>"; }
+    String arch = listaArchivos(); arch.replace("&", "&amp;"); arch.replace("<", "&lt;");   // 2.0.30
+    { String inv; int fin = hist.length();   // 2.0.30 (pedido suyo): lo más reciente primero
+      while (fin > 0) { int ini = hist.lastIndexOf('\n', fin - 2); String l = hist.substring(ini + 1, fin); if (!l.endsWith("\n")) l += "\n"; if (l.length() > 1) inv += l; fin = ini + 1; if (ini < 0) break; }
+      hist = inv; }
+    { String hh; int i = 0, k = 0;                  // 2.0.30 (pedido suyo): el más reciente con fondo blanco; los anteriores en gris
+      while (i < (int)hist.length()) { int f = hist.indexOf('\n', i); if (f < 0) f = hist.length(); String l = hist.substring(i, f); i = f + 1;
+        if (!l.length()) continue;
+        hh += k++ == 0 ? "<div style='background:#fff;color:#111;padding:6px 8px;border-radius:6px;margin:4px 0'>" : "<div style='color:#9aa0a6;padding:3px 8px'>";
+        hh += l; hh += "</div>"; }
+      hist = hh; }
+    h += "<details open style='border:1px solid #f0b429;border-radius:8px;padding:6px 10px;margin:8px 0'><summary style='color:#f0b429;font-weight:normal;cursor:pointer'>Historial de arranques (el más reciente arriba)</summary><div style='font-size:.85em;font-family:monospace'>" + hist + "</div><p style='color:#f0b429;margin:6px 0 2px'>Archivos en la memoria de la matriz</p><pre style='font-size:.8em;white-space:pre-wrap;color:#ffe2a6'>" + arch + "</pre></details>"; }
   h += F("<p><small>Antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ") ni con otro ESP-IDF.</small></p>");
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
