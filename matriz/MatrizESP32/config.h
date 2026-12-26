@@ -21,6 +21,12 @@
 // 3,3 V y suena siempre en el mismo tono, así que las melodías salen como pitidos con su ritmo.
 // Se puede cambiar también en Ajustes sin volver a compilar.
 #define ZUMBADOR_ACTIVO_DEF 0
+// 2.0.25 (26-dic, pedido suyo): los dos zumbadores a la vez. El pasivo sigue en el GPIO 10; el activo va
+// en el GPIO 5 (+ al GPIO 5, - a GND). Con "Los dos" en Ajustes, las alarmas fuertes (sismo fuerte cercano
+// y tsunami) suenan en los dos: la sirena en el pasivo y pitidos al mismo ritmo en el activo. Las melodías
+// de los demás avisos siguen solo en el pasivo. -1 = sin segundo zumbador.
+#define PIN_ZUMBADOR2 5
+#define ZUMBADOR_MODO_DEF 0   // 0 = pasivo (GPIO 10) | 1 = activo (GPIO 10) | 2 = los dos (pasivo GPIO 10 y activo GPIO 5)
 // 2.0.21: LED RGB común de 4 patas (no NeoPixel), como el del tablero: se prende con el color de cada
 // aviso. Mismos pines del tablero. Cada color lleva su resistencia en serie (rojo 150 ohm; verde y azul
 // 47 ohm). Se puede cambiar en Ajustes sin volver a compilar. -1 en PIN_LUZ_ROJO = sin LED.

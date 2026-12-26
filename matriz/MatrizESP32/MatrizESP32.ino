@@ -182,13 +182,14 @@
 #include "pantalla.h"
 int luzTipo = LUZ_TIPO_DEF, luzSeg = LUZ_SEG_DEF, luzBrillo = LUZ_BRILLO_DEF;   // 2.0.21 (luz.h las usa)
 bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
+int zumbadorModo = ZUMBADOR_MODO_DEF;        // 2.0.25: 0 pasivo, 1 activo, 2 los dos
 #include "sonidos.h"
 #include "luz.h"           // 2.0.21: LED RGB de 4 patas
 #include "fecha.h"         // 1.7: fecha y festivos de Colombia
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.24"
+#define VERSION "2.0.25"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -287,7 +288,7 @@ static const ClaveR CLAVES_RESPALDO[] = {
   {"inflm",'s'},{"liga1",'s'},{"liga2",'s'},{"urlact",'s'},{"usuram",'s'},{"webclave",'s'},
   {"ahorro",'i'},{"atenm",'i'},{"bnoche",'i'},{"brillo",'i'},{"cacseg",'i'},{"eqv",'i'},{"fichd",'i'},{"nochem",'i'},{"sildm",'i'},
   {"silhm",'i'},{"temasv",'i'},{"vel",'i'},{"wpot",'i'},{"luztipo",'i'},{"luzseg",'i'},{"luzbri",'i'},
-  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},
+  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},
   {"brusco",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"cacsum",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
   {"infl",'f'},{"infla",'f'},{"popcdt",'f'},{"poplib",'f'},{"tbr",'f'},{"usura",'f'}};
 bool respaldoRecuperado = false; int respaldoDatos = 0;
@@ -432,7 +433,9 @@ void cargarAjustes() {
   AJ.liga1 = p.getString("liga1", LIGA1_DEF); AJ.liga2 = p.getString("liga2", LIGA2_DEF); AJ.fichDias = constrain(p.getInt("fichd", FICHAJES_DIAS_DEF), 0, 180);   // 2.0.16
   AJ.saludo = p.getString("nsalu", SALUDO_DEF); AJ.nino = p.getString("nnino", NINO_DEF); AJ.cocina = p.getString("ncoci", COCINA_DEF); AJ.perro = p.getString("nperr", PERRO_DEF);   // 2.0.16
   if (!AJ.saludo.length()) AJ.saludo = SALUDO_DEF; if (!AJ.cocina.length()) AJ.cocina = COCINA_DEF; if (!AJ.perro.length()) AJ.perro = PERRO_DEF;
-  AJ.zumbActivo = p.getBool("zactivo", ZUMBADOR_ACTIVO_DEF); zumbadorActivo = AJ.zumbActivo;   // 2.0.15
+  AJ.zumbActivo = p.getBool("zactivo", ZUMBADOR_ACTIVO_DEF);   // 2.0.15
+  zumbadorModo = constrain(p.getInt("zmodo", AJ.zumbActivo ? 1 : ZUMBADOR_MODO_DEF), 0, 2);   // 2.0.25: sin elegir, lo de antes
+  zumbadorActivo = zumbadorModo == 1; AJ.zumbActivo = zumbadorActivo;
   luzTipo = constrain(p.getInt("luztipo", LUZ_TIPO_DEF), 0, 2); luzSeg = constrain(p.getInt("luzseg", LUZ_SEG_DEF), 3, 120);   // 2.0.21
   luzBrillo = constrain(p.getInt("luzbri", LUZ_BRILLO_DEF), 1, 100);
   p.end();
@@ -2749,8 +2752,10 @@ void paginaInicio() {
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
          (LittleFS.exists("/respaldo.txt") ? "Respaldo de redes y nombres: guardado aparte." : "Respaldo de redes y nombres: todavía no hay (se hace al guardar una red).") + "</small></p>"; }
-  h += String("<label><input type='checkbox' name='zactivo' style='width:auto'") + (AJ.zumbActivo ? " checked" : "") +
-       "> Zumbador activo (pita solo, un solo tono). Sin marcar: pasivo o piezo, el de las melodías</label>";   // 2.0.15
+  { const char* zt[3] = { "Pasivo (piezo) en el GPIO 10: hace las melodías", "Activo en el GPIO 10: pita solo, un solo tono", "Los dos: pasivo en el GPIO 10 y activo en el GPIO 5 (las alarmas fuertes suenan en los dos)" };   // 2.0.25
+    h += F("<label>Zumbador</label><select name='zmodo'>");
+    for (int i = 0; i < 3; i++) h += String("<option value='") + i + "'" + (zumbadorModo == i ? " selected" : "") + ">" + zt[i] + "</option>";
+    h += F("</select>"); }
   { // 2.0.21: LED RGB de 4 patas (rojo GPIO 0, verde GPIO 20, azul GPIO 21)
     const char* tipos[3] = { "Sin LED", "Cátodo común (pata larga a GND)", "Ánodo común (pata larga a 3V3)" };
     h += F("<label>LED RGB de 4 patas: un color por aviso (rojo GPIO 0, verde GPIO 20, azul GPIO 21)</label><select name='luztipo'>");
@@ -2823,7 +2828,7 @@ void guardar() {
   { auto txt = [&](const char* k) { String v = servidor.arg(k); v.trim(); p.putString(k, v); };   // 2.0.16
     txt("nsalu"); txt("nnino"); txt("ncoci"); txt("nperr"); txt("liga1"); txt("liga2");
     p.putInt("fichd", constrain(servidor.arg("fichd").length() ? servidor.arg("fichd").toInt() : AJ.fichDias, 0, 180)); }
-  p.putBool("zactivo", servidor.hasArg("zactivo"));   // 2.0.15
+  if (servidor.hasArg("zmodo")) { int zm = constrain(servidor.arg("zmodo").toInt(), 0, 2); p.putInt("zmodo", zm); p.putBool("zactivo", zm == 1); }   // 2.0.25
   if (servidor.hasArg("luztipo")) { p.putInt("luztipo", constrain(servidor.arg("luztipo").toInt(), 0, 2));   // 2.0.21
     p.putInt("luzseg", constrain(servidor.arg("luzseg").length() ? servidor.arg("luzseg").toInt() : luzSeg, 3, 120));
     p.putInt("luzbri", constrain(servidor.arg("luzbri").length() ? servidor.arg("luzbri").toInt() : luzBrillo, 1, 100)); }
@@ -2930,6 +2935,7 @@ void setup() {
   PANT.iniciar(); PANT.brillo(AJ.brillo);
   randomSeed(esp_random());
   if (PIN_ZUMBADOR >= 0) pinMode(PIN_ZUMBADOR, OUTPUT);
+  if (PIN_ZUMBADOR2 >= 0) { pinMode(PIN_ZUMBADOR2, OUTPUT); digitalWrite(PIN_ZUMBADOR2, LOW); }   // 2.0.25: segundo zumbador (activo)
   if (PIN_PRESENCIA >= 0) pinMode(PIN_PRESENCIA, INPUT_PULLDOWN);
   luzIniciar();                                    // 2.0.21: LED RGB apagado al arrancar
   WiFi.mode(WIFI_STA); WiFi.persistent(false); WiFi.setAutoReconnect(false);

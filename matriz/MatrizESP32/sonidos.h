@@ -35,8 +35,16 @@ void luzDeSonido(Sonido s);   // 2.0.21: luz.h (LED RGB de 4 patas)
 // 2.0.15: zumbador pasivo (piezo: tonos por PWM con tone) o activo (pita solo al darle 3,3 V; sin tonos,
 // así que las melodías salen como pitidos con su ritmo). Se elige en config.h (ZUMBADOR_ACTIVO) o en Ajustes.
 extern bool zumbadorActivo;
+extern int zumbadorModo;   // 2.0.25: 0 pasivo, 1 activo, 2 los dos (pasivo GPIO 10 y activo PIN_ZUMBADOR2)
 static inline void zOn(unsigned f) { if (PIN_ZUMBADOR < 0) return; if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, HIGH); else tone(PIN_ZUMBADOR, f); }
 static inline void zOff() { if (PIN_ZUMBADOR < 0) return; if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, LOW); else noTone(PIN_ZUMBADOR); }
+// 2.0.25: alarmas fuertes: también el segundo zumbador (activo), si está elegido "los dos"
+// aPaso: el pasivo da el tono f; el activo (en el GPIO 10 o el segundo) se prende o se apaga para marcar el ritmo
+static inline void aPaso(unsigned f, bool activoPrendido) {
+  if (PIN_ZUMBADOR >= 0) { if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, activoPrendido ? HIGH : LOW); else tone(PIN_ZUMBADOR, f); }
+  if (zumbadorModo == 2 && PIN_ZUMBADOR2 >= 0) digitalWrite(PIN_ZUMBADOR2, activoPrendido ? HIGH : LOW);
+}
+static inline void aOff() { zOff(); if (zumbadorModo == 2 && PIN_ZUMBADOR2 >= 0) digitalWrite(PIN_ZUMBADOR2, LOW); }
 static void notasPiezo(const Nota* m, int n) {
   if (PIN_ZUMBADOR < 0) return;
   for (int i = 0; i < n; i++) {
@@ -182,6 +190,20 @@ static void sMoto() {              // moto de MotoGP que acelera con tres cambio
   zOff();
 }
 
+// 2.0.25 (26-dic, pedido suyo): las alarmas fuertes suenan como sirena en el pasivo y, con "los dos", el
+// activo pita al mismo ritmo. Sismo fuerte cercano: sirena de dos tonos rápida (2,0 y 2,7 kHz, como la de
+// una ambulancia), unos 6 s. Tsunami: sirena que sube y baja despacio (1,8 a 4 kHz), tres veces, unos 4,2 s.
+static void sirenaSismo() {
+  for (int i = 0; i < 16; i++) { aPaso(2000, true); delay(190); aPaso(2700, false); delay(190); }   // el activo: pita, calla, pita...
+  aOff();
+}
+static void sirenaTsunami() {
+  for (int v = 0; v < 3; v++) {
+    for (int k = 0; k <= 87; k++) { aPaso(1800 + 2200L * k / 87, true); delay(8); }    // sube: el activo suena
+    for (int k = 87; k >= 0; k--) { aPaso(1800 + 2200L * k / 87, false); delay(8); }  // baja: el activo calla
+  }
+  aOff();
+}
 // Qué suena con cada evento de la matriz
 void sonar(Sonido s) {
   luzDeSonido(s);                                  // 2.0.21: el LED RGB toma el color del aviso
@@ -192,9 +214,9 @@ void sonar(Sonido s) {
     case SON_GOL_OTRO:                                                                     // clubes de colombianos: triunfo colombiano
     case SON_COLOMBIA:    notasPiezo(S_TADA, N_NOTAS(S_TADA)); notasPiezo(S_VICTORIA, N_NOTAS(S_VICTORIA)); break;   // tadá + fanfarria de victoria
     case SON_HIMNO:       notasPiezo(S_HIMNO, N_NOTAS(S_HIMNO)); break;
-    case SON_SISMO:       for (int i = 0; i < 20; i++) { zOn(A6); delay(80); zOff(); delay(70); } break;   // sismo fuerte cercano
+    case SON_SISMO:       sirenaSismo(); break;                                                      // 2.0.25: sirena (antes pitidos de un tono)
     case SON_SISMO_LEJANO: notasPiezo(S_SISMO_AVISO, N_NOTAS(S_SISMO_AVISO)); break;
-    case SON_TSUNAMI:     for (int v = 0; v < 3; v++) { barridoPiezo(1800, 4000, 700); barridoPiezo(4000, 1800, 700); } break;
+    case SON_TSUNAMI:     sirenaTsunami(); break;                                                    // 2.0.25: también en el activo
     case SON_LUZ:         notasPiezo(S_ENERGIA, N_NOTAS(S_ENERGIA)); break;                // Cedenar: din-don grave
     case SON_AGUA:        notasPiezo(S_AGUA, N_NOTAS(S_AGUA)); break;                      // Aguas de Tumaco: din-don agudo doble
     case SON_WIFI:        notasPiezo(S_WIFI_SI, N_NOTAS(S_WIFI_SI)); break;
