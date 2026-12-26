@@ -188,7 +188,7 @@ bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.23"
+#define VERSION "2.0.24"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -1792,6 +1792,32 @@ void buscarActualizacion() {
   Serial.println("[Actualización] instalada y verificada; reinicio");
   delay(500); ESP.restart();
 }
+// 2.0.24 (26-dic): historial de arranques, para entender la próxima vez qué pasó si una placa amanece sin
+// ajustes. Cada arranque deja una línea en /arranques.txt (las últimas 20): número de arranque, versión,
+// núcleo y ESP-IDF, por qué se reinició, cuántas redes había en la memoria de ajustes y cuántos lugares
+// libres le quedan, si hubo que formatear la memoria de archivos y si se restauró la copia de los ajustes.
+bool fsFormateada = false; String ultimoArranque;
+static const char* motivoTxt(int m) {
+  switch (m) { case ESP_RST_POWERON: return "encendido"; case ESP_RST_SW: return "reinicio del programa"; case ESP_RST_PANIC: return "falla del programa";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "se colgó (perro guardián)"; case ESP_RST_BROWNOUT: return "bajón de voltaje";
+    case ESP_RST_EXT: return "botón de reinicio"; default: return "otro"; }
+}
+void anotarArranque() {
+  int redes = 0; size_t libres = 0; uint32_t n = 0;
+  { Preferences q; q.begin("matriz", true); for (int i = 0; i < 4; i++) { char k[8]; snprintf(k, sizeof k, "ssid%d", i); if (q.getString(k, "").length()) redes++; } libres = q.freeEntries(); q.end(); }
+  { Preferences q; q.begin("diag", false); n = q.getUInt("arranques", 0) + 1; q.putUInt("arranques", n); q.end(); }
+  char cop[40]; if (respaldoRecuperado) snprintf(cop, sizeof cop, "RESTAURADA (%d ajustes)", respaldoDatos); else snprintf(cop, sizeof cop, "no hizo falta");
+  char l[240]; snprintf(l, sizeof l, "#%lu v%s núcleo %s ESP-IDF %s | %s | redes en memoria: %d, lugares libres: %u | archivos: %s | copia: %s",
+    (unsigned long)n, VERSION, NUCLEO_PLACA, esp_app_get_description()->idf_ver, motivoTxt((int)esp_reset_reason()), redes, (unsigned)libres,
+    fsFormateada ? "SE FORMATEÓ" : "bien", cop);
+  String linea = l;
+  ultimoArranque = linea; Serial.printf("[Arranque] %s\n", linea.c_str());
+  if (!fsListo) return;
+  String t = leerArchivoTexto("/arranques.txt") + linea + "\n";
+  int lineas = 0; for (unsigned i = 0; i < t.length(); i++) if (t.charAt(i) == '\n') lineas++;
+  while (lineas > 20) { int f = t.indexOf('\n'); t = t.substring(f + 1); lineas--; }
+  File f = LittleFS.open("/arranques.txt", "w"); if (f) { f.write((const uint8_t*)t.c_str(), t.length()); f.close(); }
+}
 // Al encender: si se intentó instalar una versión y la que corre es otra, esa versión falló y volvió la anterior
 void revisarIntento() {
   Preferences p; p.begin("ota", false); String intento = p.getString("intento", "");
@@ -2717,6 +2743,8 @@ void paginaInicio() {
   h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
   h += String("<label><input type='checkbox' name='autoact' style='width:auto'") + (AJ.autoAct ? " checked" : "") +
        "> Actualizarse sola (revisa 3 minutos después de conectarse y luego cada 6 horas). Apagada de fábrica: sin marcar, solo con el botón <b>Buscar versión nueva ahora</b></label>";   // 2.0.23
+  { String hist = fsListo ? leerArchivoTexto("/arranques.txt") : String(); hist.replace("&", "&amp;"); hist.replace("<", "&lt;");   // 2.0.24
+    h += "<details><summary><small>Historial de arranques (para diagnóstico)</small></summary><pre style='font-size:.75em;white-space:pre-wrap'>" + hist + "</pre></details>"; }
   h += F("<p><small>Antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ") ni con otro ESP-IDF.</small></p>");
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
@@ -2893,9 +2921,11 @@ void alConectar() {
 
 void setup() {
   Serial.begin(115200);
-  fsListo = LittleFS.begin(true);                  // 1.6: memoria de archivos (2.0.19: antes de los ajustes: los temas están ahí)
+  fsListo = LittleFS.begin(false);                 // 1.6: memoria de archivos (2.0.19: antes de los ajustes: los temas están ahí)
+  if (!fsListo) { fsFormateada = true; fsListo = LittleFS.begin(true); }   // 2.0.24: si hubo que formatearla, queda anotado
   cargarAjustes();
   revisarIntento();                                // 2.0.17: ¿falló una versión que se intentó instalar?
+  anotarArranque();                                // 2.0.24: historial de arranques para diagnóstico
   cargarCopia();                                   // 1.4: lo último guardado, con la hora del dato
   PANT.iniciar(); PANT.brillo(AJ.brillo);
   randomSeed(esp_random());
@@ -2910,6 +2940,7 @@ void setup() {
   servidor.on("/actualizar", HTTP_POST, paginaActualizar);   // 2.0.14
   servidor.on("/redes.json", HTTP_GET, paginaRedes);         // 2.0.20
   servidor.on("/cargar-ajustes", HTTP_POST, paginaCargarAjustes);   // 2.0.21: ajustes_placas.txt
+  servidor.on("/arranques.txt", HTTP_GET, [] { servidor.send(200, "text/plain; charset=utf-8", fsListo ? leerArchivoTexto("/arranques.txt") : String("sin memoria de archivos")); });   // 2.0.24
   servidor.begin();
   // 2.0.6: la bienvenida de una vez; el Wi-Fi se busca por detrás (gestorRed, en el loop)
   bienvenida();
