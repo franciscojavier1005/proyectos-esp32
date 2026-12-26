@@ -432,8 +432,13 @@ int cabecera(const char* titulo, uint16_t color, const char* hora) {
   // 1.9.8: con todo en negrita, antes de quitar la hora se quita el indicador de señal
   if (ancho(t) > xh - 6) { sinRed = true; xh = W - 3 - ancho(hora) - 2; }
   // y si aún no cabe, solo ese título va en la letra angosta de antes, para no perder la hora
-  if (ancho(t) > xh - 4) { fuente(u8g2_font_helvR08_tf); if (ancho(t) <= xh - 4) tituloDelgado++; }
+  // 2.0.29 (pedido suyo): en la OLED 1,3 y la LCD 12864 el título no se achica a letra delgada
+  if (ancho(t) > xh - 4 && (TAM > 0 || LETRA_PARRAFO_DELGADA)) { fuente(u8g2_font_helvR08_tf); if (ancho(t) <= xh - 4) tituloDelgado++; }
   if (ancho(t) > xh - 4) { sinHora = true; xh = W - 3; fuente(F_TIT); }   // título muy largo: se quita también la hora
+#ifdef VER_TITULOS
+  if (ancho(t) > xh - (sinRed && !sinHora ? 4 : 6)) fprintf(stderr, "TITULO RECORTADO: %s\n", t);
+  if (sinHora) fprintf(stderr, "TITULO SIN HORA: %s\n", t);
+#endif
   while (ancho(t) > xh - (sinRed && !sinHora ? 4 : 6) && strlen(t) > 1) { size_t L = strlen(t) - 1; while (L > 0 && ((unsigned char)t[L] & 0xC0) == 0x80) L--; t[L] = 0; }
   texto(3, base, t, ct);
   if (!sinHora) {
@@ -682,7 +687,7 @@ bool linea(int& y, const char* s, uint16_t c = COL.texto, const uint8_t* f = nul
 }
 // Párrafo envuelto en varias líneas; devuelve cuántas usó
 int parrafo(int& y, const char* s, int maxLineas, uint16_t c = COL.texto, const uint8_t* f = nullptr, int x = 2) {
-  fuente(f ? f : F_TXT);
+  fuente(f ? f : ((TAM == 0 && LETRA_PARRAFO_DELGADA) ? u8g2_font_helvR08_tf : F_TXT));   // 2.0.29: 0,96 delgada
   char l[8][96]; if (maxLineas > 8) maxLineas = 8;
   int n = partirLineas(s, W - x - 2, medirUtf8, l, maxLineas);
   for (int i = 0; i < n; i++) { texto(x, y, l[i], c); y += altoLinea; }
