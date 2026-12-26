@@ -1138,8 +1138,8 @@ void quitarAviso(int i) { for (int j = i + 1; j < nAvisos; j++) avisos[j - 1] = 
 // mientras suena la melodía y después pasa el texto completo. Los avisos sin melodía no llevan.
 const char* rotuloDeSonido(Sonido s) {
   switch (s) {
-    case SON_GOL_AMERICA: case SON_GOL_BAYERN: return "¡GOL!";          // 21 columnas
-    case SON_GOL_OTRO: case SON_COLOMBIA: case SON_VICTORIA: return "¡GANA!";   // 27
+    case SON_GOL_AMERICA: case SON_GOL_BAYERN: case SON_GOL_OTRO: return "¡GOL!";   // 21 columnas (2.0.29: el gol de los otros equipos también)
+    case SON_COLOMBIA: case SON_VICTORIA: return "¡GANA!";               // 27
     case SON_SISMO: return "¡SISMO!";                                      // 31
     case SON_SISMO_LEJANO: return "SISMO";                                 // 27
     case SON_TSUNAMI: return "¡OLA!";                                      // 21 (¡TSUNAMI! ocupa 43)
@@ -2677,7 +2677,7 @@ uint8_t fuerzaLluvia() {
 Animacion animacionDeAviso(Sonido son, bool rotAuto) {
   if (son == SON_LLUVIA) return AN_LLUVIA;
   if (son == SON_TORMENTA) return AN_TORMENTA;
-  if ((son == SON_COLOMBIA || son == SON_VICTORIA || son == SON_GOL_OTRO) && rotAuto) return AN_CONFETI;   // no en el fichaje (¡FICHA!)
+  if ((son == SON_COLOMBIA || son == SON_VICTORIA) && rotAuto) return AN_CONFETI;   // no en el fichaje (¡FICHA!)
   return AN_NADA;
 }
 void sonarAviso() {
