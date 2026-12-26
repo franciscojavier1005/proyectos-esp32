@@ -224,6 +224,12 @@ static const char* TEMAS_DEF =
 // automática del repositorio (mismo esquema que el tablero). Se puede cambiar en la página de Ajustes.
 #define URL_ACTUALIZA_DEF "https://raw.githubusercontent.com/franciscojavier1005/proyectos-esp32/main/matriz/binarios/"
 #define ACT_ARCHIVO_VERSION    "version.txt"
+// 2.0.23 (26-dic): solo se instala una versión compilada con el mismo núcleo que esta (el manifiesto lo dice
+// al final de la línea) y con la misma versión de ESP-IDF (se lee de la imagen bajada, antes de instalarla).
+// Un núcleo distinto puede dejar la memoria de ajustes en otro formato y el siguiente arranque la borra.
+#define NUCLEO_TXT_(a, b, c) #a "." #b "." #c
+#define NUCLEO_TXT(a, b, c)  NUCLEO_TXT_(a, b, c)
+#define NUCLEO_PLACA NUCLEO_TXT(ESP_ARDUINO_VERSION_MAJOR, ESP_ARDUINO_VERSION_MINOR, ESP_ARDUINO_VERSION_PATCH)
 #define ACT_ARCHIVO_MANIFIESTO "manifiesto.txt"
 #define ACT_ARCHIVO_BIN        "matriz_MAX7219_8x32.bin"
 #define ACT_MIN_TRAS_ARRANQUE 3       // revisa 3 minutos después de conectarse...

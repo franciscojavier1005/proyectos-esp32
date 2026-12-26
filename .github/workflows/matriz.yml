@@ -33,7 +33,8 @@ jobs:
           V=$(grep '#define VERSION ' matriz/MatrizESP32/MatrizESP32.ino | cut -d'"' -f2)
           echo "$V" > salida/version.txt
           f=salida/matriz_MAX7219_8x32.bin
-          echo "MAX7219_8x32 $(stat -c %s $f) $(md5sum $f | cut -d' ' -f1)" > salida/manifiesto.txt
+          N=$(arduino-cli core list | awk '$1=="esp32:esp32"{print $2}')   # 2.0.23: la placa solo instala si es su mismo núcleo
+          echo "MAX7219_8x32 $(stat -c %s $f) $(md5sum $f | cut -d' ' -f1) $N" > salida/manifiesto.txt
           cat salida/version.txt salida/manifiesto.txt
       - name: Publicar en matriz/binarios
         run: |

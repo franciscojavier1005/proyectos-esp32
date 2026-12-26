@@ -1199,7 +1199,8 @@ static inline bool enPretemporada(int a, int m, int d, const char* liga1, const 
 }
 // 2.0.17: una línea del manifiesto publicado en GitHub: "MAX7219_8x32 1234567 0123abcd...(32)". Busca la
 // de esta placa y devuelve su tamaño y su MD5 (para verificar la descarga antes de instalarla). Igual que el tablero.
-static inline bool buscarEnManifiesto(const char* man, const char* id, long* tam, char* md5, size_t nmd5) {
+// 2.0.23: la línea puede traer al final el núcleo con que se compiló ("MAX7219_8x32 tamaño md5 3.3.12"): va en nucleo
+static inline bool buscarEnManifiesto(const char* man, const char* id, long* tam, char* md5, size_t nmd5, char* nucleo = nullptr, size_t nnuc = 0) {
   size_t lp = strlen(id);
   for (const char* l = man; l && *l; ) {
     while (*l == '\n' || *l == '\r' || *l == ' ') l++;
@@ -1208,6 +1209,8 @@ static inline bool buscarEnManifiesto(const char* man, const char* id, long* tam
       while (*f == ' ') f++;
       size_t k = 0; while (k + 1 < nmd5 && isxdigit((unsigned char)f[k])) { md5[k] = (char)tolower((unsigned char)f[k]); k++; }
       md5[k] = 0;
+      if (nucleo && nnuc) { const char* q = f + k; while (*q == ' ') q++; size_t j = 0;
+        while (j + 1 < nnuc && q[j] && q[j] != '\n' && q[j] != '\r' && q[j] != ' ') { nucleo[j] = q[j]; j++; } nucleo[j] = 0; }
       if (t > 0 && k == 32) { *tam = t; return true; }
       return false;
     }

@@ -188,7 +188,7 @@ bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.22"
+#define VERSION "2.0.23"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -277,30 +277,54 @@ bool guardarTemasArchivo(const String& t) {
 // (/respaldo.txt, en la memoria de archivos, no en la NVS). Si un día la memoria de ajustes amanece sin
 // ninguna red (borrada o dañada), la matriz las vuelve a poner sola desde la copia. Si usted borra las
 // redes a propósito en Ajustes (quedan vacías), no se restauran y la copia se borra.
-static const char* const CLAVES_RESPALDO[] = {"ssid0", "clave0", "ssid1", "clave1", "ssid2", "clave2", "ssid3", "clave3", "nsalu", "nnino", "ncoci", "nperr"};
-bool respaldoRecuperado = false;
+// 2.0.23 (26-dic): la copia lleva TODOS los ajustes (no solo redes y nombres), con su tipo, y se hace también
+// justo antes de instalar una versión. Cada línea: tipo:clave=valor (s texto, i entero, b sí/no, f decimal).
+// Lee también la copia de la 2.0.22 (líneas clave=valor, todas de texto).
+struct ClaveR { const char* k; char t; };
+static const ClaveR CLAVES_RESPALDO[] = {
+  {"ssid0",'s'},{"clave0",'s'},{"ssid1",'s'},{"clave1",'s'},{"ssid2",'s'},{"clave2",'s'},{"ssid3",'s'},{"clave3",'s'},
+  {"nsalu",'s'},{"nnino",'s'},{"ncoci",'s'},{"nperr",'s'},{"bagua",'s'},{"bluz",'s'},{"cacrefm",'s'},{"desemm",'s'},{"equipos",'s'},
+  {"inflm",'s'},{"liga1",'s'},{"liga2",'s'},{"urlact",'s'},{"usuram",'s'},{"webclave",'s'},
+  {"ahorro",'i'},{"atenm",'i'},{"bnoche",'i'},{"brillo",'i'},{"cacseg",'i'},{"eqv",'i'},{"fichd",'i'},{"nochem",'i'},{"sildm",'i'},
+  {"silhm",'i'},{"temasv",'i'},{"vel",'i'},{"wpot",'i'},{"luztipo",'i'},{"luzseg",'i'},{"luzbri",'i'},
+  {"famil",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},
+  {"brusco",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"cacsum",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
+  {"infl",'f'},{"infla",'f'},{"popcdt",'f'},{"poplib",'f'},{"tbr",'f'},{"usura",'f'}};
+bool respaldoRecuperado = false; int respaldoDatos = 0;
 static String leerArchivoTexto(const char* ruta) {
   String t; File f = LittleFS.open(ruta, "r"); if (!f) return t;
   uint8_t b[128]; size_t n; while ((n = f.read(b, sizeof b)) > 0) for (size_t i = 0; i < n; i++) t += (char)b[i];
   f.close(); return t;
 }
-void respaldarAjustes() {
-  if (!fsListo) return;
+static String escaparR(const String& v) { String o; for (unsigned i = 0; i < v.length(); i++) { char c = v.charAt(i);
+  if (c == '\\') o += "\\\\"; else if (c == '\n') o += "\\n"; else if (c == '\r') o += "\\r"; else o += c; } return o; }
+static String desescaparR(const String& v) { String o; for (unsigned i = 0; i < v.length(); i++) { char c = v.charAt(i);
+  if (c == '\\' && i + 1 < v.length()) { char d = v.charAt(++i); o += d == 'n' ? '\n' : d == 'r' ? '\r' : d; } else o += c; } return o; }
+// Devuelve cuántos datos copió (0 = no hay redes: no hay copia)
+int respaldarAjustes() {
+  if (!fsListo) return 0;
   Preferences q; q.begin("matriz", true);
-  String t = "# respaldo de la matriz: redes, claves y nombres (se restaura solo)\n"; bool hayRed = false;
-  for (const char* k : CLAVES_RESPALDO) {
-    if (!q.isKey(k)) continue;
-    String v = q.getString(k, ""); if (!strncmp(k, "ssid", 4) && v.length()) hayRed = true;
-    t += k; t += '='; t += v; t += '\n';
+  String t = "# respaldo de la matriz: todos los ajustes (se restaura solo si la memoria amanece sin redes)\n"; bool hayRed = false; int n = 0;
+  for (const ClaveR& c : CLAVES_RESPALDO) {
+    if (!q.isKey(c.k)) continue;
+    String v;
+    switch (c.t) {
+      case 'i': v = String(q.getInt(c.k, 0)); break;
+      case 'b': v = q.getBool(c.k, false) ? "1" : "0"; break;
+      case 'f': { char b[24]; snprintf(b, sizeof b, "%.6g", q.getFloat(c.k, 0)); v = b; } break;
+      default:  v = q.getString(c.k, ""); if (!strncmp(c.k, "ssid", 4) && v.length()) hayRed = true;
+    }
+    t += c.t; t += ':'; t += c.k; t += '='; t += escaparR(v); t += '\n'; n++;
   }
   q.end();
-  if (!hayRed) { LittleFS.remove("/respaldo.txt"); return; }
-  if (leerArchivoTexto("/respaldo.txt") == t) return;          // igual que antes: no gasta la memoria
-  File f = LittleFS.open("/respaldo.tmp", "w"); if (!f) return;
-  size_t n = f.write((const uint8_t*)t.c_str(), t.length()); f.close();
-  if (n != t.length()) { LittleFS.remove("/respaldo.tmp"); return; }
+  if (!hayRed) { LittleFS.remove("/respaldo.txt"); return 0; }
+  if (leerArchivoTexto("/respaldo.txt") == t) return n;      // igual que antes: no gasta la memoria
+  File f = LittleFS.open("/respaldo.tmp", "w"); if (!f) return 0;
+  size_t w = f.write((const uint8_t*)t.c_str(), t.length()); f.close();
+  if (w != t.length()) { LittleFS.remove("/respaldo.tmp"); return 0; }
   LittleFS.remove("/respaldo.txt"); LittleFS.rename("/respaldo.tmp", "/respaldo.txt");
-  Serial.println("[Ajustes] respaldo de redes y nombres actualizado");
+  Serial.printf("[Ajustes] respaldo de %d ajustes actualizado\n", n);
+  return n;
 }
 bool restaurarRespaldo() {
   if (!fsListo || !LittleFS.exists("/respaldo.txt")) return false;
@@ -312,11 +336,22 @@ bool restaurarRespaldo() {
     String l = t.substring(i, f); i = f + 1;
     if (!l.length() || l.charAt(0) == '#') continue;
     int e = l.indexOf('='); if (e <= 0) continue;
-    String k = l.substring(0, e), v = l.substring(e + 1);
-    for (const char* c : CLAVES_RESPALDO) if (k == c) { q.putString(c, v); if (q.getString(c, "\x01") == v) n++; }
+    String k = l.substring(0, e), v = desescaparR(l.substring(e + 1));
+    char tipo = 's'; if (k.length() > 2 && k.charAt(1) == ':') { tipo = k.charAt(0); k = k.substring(2); }   // 2.0.22: sin tipo = texto
+    for (const ClaveR& c : CLAVES_RESPALDO) if (k == c.k) {
+      bool bien = false;
+      switch (tipo) {
+        case 'i': q.putInt(c.k, v.toInt()); bien = q.getInt(c.k, -999999) == v.toInt(); break;
+        case 'b': q.putBool(c.k, v == "1"); bien = q.isKey(c.k); break;
+        case 'f': q.putFloat(c.k, v.toFloat()); bien = q.isKey(c.k); break;
+        default:  q.putString(c.k, v); bien = q.getString(c.k, "\x01") == v;
+      }
+      if (bien) n++;
+    }
   }
   q.end();
-  if (n) Serial.printf("[Ajustes] la memoria no tenía redes: se restauraron %d datos del respaldo\n", n);
+  if (n) Serial.printf("[Ajustes] la memoria no tenía redes: se restauraron %d ajustes del respaldo\n", n);
+  respaldoDatos = n;
   return n > 0;
 }
 void cargarAjustes() {
@@ -1708,6 +1743,7 @@ static String leerCorto(const String& url, size_t maxLargo = 16) {
 }
 bool tocaActualizar() {
   if (pedirActualiza) return true;
+  if (true) return false;                          // 2.0.23 (26-dic): ya no revisa sola: solo con el botón de Ajustes
   if (!AJ.autoAct || !AJ.urlAct.length() || !tConectada) return false;
   static uint32_t ultimaRevision = 0;              // 0 = todavía no ha revisado desde que encendió
   if (!ultimaRevision) {
@@ -1727,8 +1763,12 @@ void buscarActualizacion() {
   { Preferences p; p.begin("ota", true); String malo = p.getString("malo", ""); p.end();
     if (malo == v) { estadoActualiza = "La " + v + " no logró funcionar en esta placa; se espera una más nueva."; return; } }
   String man = leerCorto(base + ACT_ARCHIVO_MANIFIESTO, 2048);
-  long tam = 0; char md5[40];
-  if (!man.length() || !buscarEnManifiesto(man.c_str(), MATRIZ_ID, &tam, md5, sizeof md5)) { estadoActualiza = "La " + v + " no trae binario para la matriz."; return; }
+  long tam = 0; char md5[40], nucleo[16] = "";
+  if (!man.length() || !buscarEnManifiesto(man.c_str(), MATRIZ_ID, &tam, md5, sizeof md5, nucleo, sizeof nucleo)) { estadoActualiza = "La " + v + " no trae binario para la matriz."; return; }
+  if (strcmp(nucleo, NUCLEO_PLACA)) {              // 2.0.23: otro núcleo: no se instala
+    estadoActualiza = "La " + v + " fue compilada con " + (nucleo[0] ? String("el núcleo ") + nucleo : String("un núcleo que no dice")) + " y esta usa el " NUCLEO_PLACA ": no se instala (protege los ajustes).";
+    Serial.printf("[Actualización] %s\n", estadoActualiza.c_str()); return; }
+  if (!respaldarAjustes() && redesConfiguradas()) { estadoActualiza = "No se pudo guardar la copia de los ajustes; no se instaló la " + v + "."; return; }   // 2.0.23
   Serial.printf("[Actualización] %s -> %s, %ld bytes\n", VERSION, v.c_str(), tam);
   snprintf(actualizandoA, sizeof(actualizandoA), "%s", v.c_str());
   delay(1500);                                     // que el loop alcance a mostrarlo
@@ -1741,6 +1781,12 @@ void buscarActualizacion() {
   size_t escritos = Update.writeStream(http.getStream());
   http.end();
   if ((long)escritos != tam) { Update.abort(); actualizandoA[0] = 0; estadoActualiza = "Se cortó la descarga de la " + v + "; sigue la " VERSION "."; return; }
+  { esp_app_desc_t nueva; const esp_partition_t* sig = esp_ota_get_next_update_partition(nullptr);   // 2.0.23: mismo ESP-IDF
+    const char* idfCorre = esp_app_get_description()->idf_ver;
+    if (!sig || esp_ota_get_partition_description(sig, &nueva) != ESP_OK || strcmp(nueva.idf_ver, idfCorre)) {
+      Update.abort(); actualizandoA[0] = 0;
+      estadoActualiza = "La " + v + " trae otro ESP-IDF (" + String(sig ? nueva.idf_ver : "?") + "; esta, " + idfCorre + "): no se instala (protege los ajustes).";
+      Serial.printf("[Actualización] %s\n", estadoActualiza.c_str()); return; } }
   if (!Update.end()) { actualizandoA[0] = 0; estadoActualiza = "La " + v + " llegó dañada (" + String(Update.errorString()) + "); sigue la " VERSION "."; return; }
   { Preferences p; p.begin("ota", false); p.putString("intento", v); p.end(); }
   estadoActualiza = "Instalada la " + v + ". Reiniciando...";
@@ -2670,8 +2716,8 @@ void paginaInicio() {
   // 2.0.14: actualización por internet
   h += F("<h3>Actualización por internet</h3>");
   h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
-  h += String("<label><input type='checkbox' name='autoact' style='width:auto'") + (AJ.autoAct ? " checked" : "") +
-       "> Revisar sola si hay versión nueva (3 minutos después de conectarse y luego cada 6 horas)</label>";
+  h += F("<p><small>Las versiones nuevas se instalan solo cuando usted toca <b>Buscar versión nueva ahora</b> (al final de esta página): "
+         "antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ").</small></p>");   // 2.0.23
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
          (LittleFS.exists("/respaldo.txt") ? "Respaldo de redes y nombres: guardado aparte." : "Respaldo de redes y nombres: todavía no hay (se hace al guardar una red).") + "</small></p>"; }
@@ -2867,7 +2913,7 @@ void setup() {
   servidor.begin();
   // 2.0.6: la bienvenida de una vez; el Wi-Fi se busca por detrás (gestorRed, en el loop)
   bienvenida();
-  if (respaldoRecuperado) nuevoAviso("La memoria de ajustes estaba sin redes: se recuperaron las redes y los nombres del respaldo", false, SON_NADA);   // 2.0.22
+  if (respaldoRecuperado) nuevoAviso("La memoria de ajustes estaba vacía: se recuperaron las redes y los ajustes del respaldo", false, SON_NADA);   // 2.0.22/2.0.23
   if (!redesConfiguradas()) abrirRedAjustes(true);  // sin redes guardadas: cómo entrar a los Ajustes
   xTaskCreate(tareaDescargas, "descargas", 16384, nullptr, 1, nullptr);   // 1.4: descargas por detrás
   entrarHora();
