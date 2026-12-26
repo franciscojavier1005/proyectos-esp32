@@ -253,4 +253,13 @@ static const char* TEMAS_DEF =
 #define ROTULO_AMERICA "¡FICHA!"          // cabe quieto (31 columnas); "¡AMÉRICA!" ocupa 43 y no cabe
 
 // La imagen nueva queda "por verificar" hasta que confirmarVersion() (en el .ino) la apruebe o la devuelva.
+// 2.0.26: estilo oscuro de las páginas de Ajustes
+#define CSS_AJ "<style>body{font-family:sans-serif;max-width:560px;margin:auto;padding:12px;background:#15171c;color:#e4e6eb}" \
+  "h1{color:#9ec5ff;margin-bottom:2px}h2,h3{color:#c9b6f2}a{color:#9ec5ff}small,.sub{color:#a3a9b5}" \
+  "label{display:block;margin-top:10px;font-size:.9em}input,textarea,select{width:100%;padding:8px;border:1px solid #3a3f4a;border-radius:8px;box-sizing:border-box;background:#23262d;color:#eef0f3}" \
+  "button{margin-top:14px;padding:10px 18px;border:0;border-radius:10px;background:#9ec5ff;color:#11151c;font-weight:bold}" \
+  ".ok{color:#8fe3a1;font-size:.85em;margin:3px 0 0}.av{color:#ffd27a;font-size:.85em;margin:3px 0 0}" \
+  ".caja{background:#1d2027;border:1px solid #2e333d;border-radius:12px;padding:10px 12px;margin:12px 0}" \
+  ".pr button{width:auto;margin:6px 6px 0 0;padding:8px 12px;background:#2b3a55;color:#e4e6eb;font-weight:normal}</style>"
+
 extern "C" bool verifyRollbackLater() { return true; }

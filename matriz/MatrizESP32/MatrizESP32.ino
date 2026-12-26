@@ -189,7 +189,7 @@ int zumbadorModo = ZUMBADOR_MODO_DEF;        // 2.0.25: 0 pasivo, 1 activo, 2 lo
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.25"
+#define VERSION "2.0.26"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -1945,7 +1945,7 @@ void paginaCargarAjustes() {
     servidor.send(200, "application/json; charset=utf-8", String("{\"version\":\"") + VERSION + "\",\"placa\":\"matriz\",\"guardados\":" + n + ",\"fallos\":" + fallos +
       ",\"no_guardados\":" + jtxt(noG) + ",\"desconocidos\":" + jtxt(desc) + ",\"redes\":[" + redes + "],\"reinicia\":" + (reiniciar ? "true" : "false") + "}");
   } else {
-    String h = "<meta charset='utf-8'><meta name='viewport' content='width=device-width'><body style='font-family:sans-serif;max-width:560px;margin:auto;padding:12px'>";
+    String h = "<meta charset='utf-8'><meta name='viewport' content='width=device-width'>" CSS_AJ "<body>";   // 2.0.26: fondo oscuro
     if (fallos) h += "<h1>No se guardó todo</h1><p>No se guardaron: " + htxt(noG) + ". Apague y prenda la matriz y cárguelo otra vez.</p>";
     else if (!n) h += "<h1>No había nada que guardar</h1><p>El archivo no trae datos (¿quedaron vacíos?).</p>";
     else h += "<h1>Ajustes cargados</h1><p>Se guardaron " + String(n) + " datos." + (reiniciar ? " La matriz se reinicia en 2 segundos." : "") + "</p>";
@@ -1960,7 +1960,7 @@ void paginaCargarAjustes() {
 }
 void paginaActualizar() {
   pedirActualiza = true;
-  servidor.send(200, "text/html; charset=utf-8", "<meta charset='utf-8'><meta http-equiv='refresh' content='20;url=/'>"
+  servidor.send(200, "text/html; charset=utf-8", "<meta charset='utf-8'>" CSS_AJ "<meta http-equiv='refresh' content='20;url=/'>"
                 "Buscando versión nueva en GitHub... Si hay una, la matriz la baja y se reinicia sola.");
 }
 
@@ -2683,17 +2683,93 @@ bool avisoAlMomento() {
 void entrarHora() { if (rotuloDesde) { rotuloDesde = 0; PANT.encender(true); }   // 2.0.6
   formato12 = AJ.alternar ? !formato12 : AJ.hora12; estado = E_HORA; tEstado = millis(); bajado = false; climaHora = 0; fechaPaso = 0; mensajesSinHora = 0; textoHora(hora, sizeof(hora)); mostrarHora(SEG_HORA * 1000UL); }
 
+// 2.0.26 (26-dic, pedidos suyos): Ajustes con fondo oscuro, el nombre de la placa a la vista, palomitas de lo
+// que quedó guardado (leído de la memoria), un formulario corto solo para la red (guarda rápido desde el
+// celular) y botones de prueba de los avisos (gol, sismo, tsunami...), como los tableros.
+static String nombrePlaca() { return String("Matriz MAX7219 8x") + String(N_MODULOS * 8); }
+static String escH(const String& v) { String o = v; o.replace("&", "&amp;"); o.replace("'", "&#39;"); o.replace("\"", "&quot;"); o.replace("<", "&lt;"); return o; }
+static String cabezaAj(const char* titulo) {
+  String h = F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>");
+  h += nombrePlaca(); h += F("</title>" CSS_AJ "</head><body>");
+  h += "<h1>" + nombrePlaca() + "</h1><p class='sub'>" + String(titulo) + " · versión " VERSION + (WiFi.status() == WL_CONNECTED ? " · matriz.local · " + WiFi.localIP().toString() : String(" · red propia Matriz-Config, 192.168.4.1")) + "</p>";
+  return h;
+}
+// ✓ o ⚠ de cada red, leída de la memoria (no del programa)
+static String estadoRedAj(int i) {
+  Preferences q; q.begin("matriz", true); char k1[8], k2[8]; snprintf(k1, 8, "ssid%d", i); snprintf(k2, 8, "clave%d", i);
+  String n = q.getString(k1, "\x01"); bool clave = q.getString(k2, "").length() > 0; q.end();
+  if (n != "\x01" && n.length() && n == AJ.ssid[i]) return String("<p class='ok'>✓ Guardada en la matriz") + (clave ? ", con su clave" : ", sin clave") + "</p>";
+  if (AJ.ssid[i].length()) return F("<p class='av'>⚠ Solo está en el programa cargado por cable: toque Guardar para que quede en la matriz</p>");
+  return String();
+}
+static String estadoDatoAj(const char* k, const String& v) {
+  Preferences q; q.begin("matriz", true); String n = q.getString(k, "\x01"); q.end();
+  if (n != "\x01" && n == v && v.length()) return F("<p class='ok'>✓ Leído de la memoria</p>");
+  return String();
+}
+// Formulario corto: solo la red 1 (lo que hace falta para conectarla). POST pequeño, rápido desde el celular.
+void guardarRed() {
+  if (AJ.webClave.length() && servidor.arg("wc") != AJ.webClave) { servidor.send(403, "text/plain", "Clave equivocada"); return; }
+  String s = servidor.arg("s0"), c = servidor.arg("c0"); s.trim();
+  String h = cabezaAj("Red Wi-Fi");
+  if (!s.length()) { h += F("<p class='av'>⚠ Escriba el nombre de la red.</p><p><a href='/'>Volver</a></p>"); servidor.send(200, "text/html; charset=utf-8", h); return; }
+  bool bien = false;
+  { Preferences p; p.begin("matriz", false);
+    for (int k = 0; k < 2 && !bien; k++) { p.putString("ssid0", s); if (c.length()) p.putString("clave0", c);
+      bien = p.getString("ssid0", "\x01") == s && (!c.length() || p.getString("clave0", "\x01") == c); }
+    p.end(); }
+  if (!bien) { h += F("<p class='av'>⚠ La memoria de ajustes no aceptó la red. Apague y prenda la matriz y repita.</p><p><a href='/'>Volver</a></p>"); servidor.send(500, "text/html; charset=utf-8", h); return; }
+  AJ.ssid[0] = s; if (c.length()) AJ.clave[0] = c; respaldarAjustes();
+  h += "<p class='ok' style='font-size:1.1em'>✓ Red 1 guardada en la matriz: <b>" + escH(s) + "</b>" + (c.length() ? " (con su clave)" : " (clave sin cambio)") + "</p>"
+       "<p>Leída de vuelta de la memoria. La matriz se reinicia en 3 segundos y se conecta sola cuando la red esté prendida.</p>";
+  servidor.send(200, "text/html; charset=utf-8", h);
+  delay(3000); ESP.restart();
+}
+// Botones de prueba: cada uno pasa su aviso con su sonido y su luz, a cualquier hora
+struct PruebaAj { const char* id; const char* boton; const char* texto; Sonido son; const char* rot; };
+static const PruebaAj PRUEBAS_AJ[] = {
+  {"gol", "Gol del América", "PRUEBA: ¡GOL de América de Cali! América 1 - 0 Rival", SON_GOL_AMERICA, nullptr},
+  {"bayern", "Gol del Bayern", "PRUEBA: ¡GOL del Bayern Múnich! Bayern 1 - 0 Rival", SON_GOL_BAYERN, nullptr},
+  {"colombia", "Triunfo colombiano", "PRUEBA: ¡Colombia gana!", SON_COLOMBIA, nullptr},
+  {"ficha", "Fichaje del América", "PRUEBA: América de Cali anuncia un refuerzo", SON_COLOMBIA, "¡FICHA!"},
+  {"sismo", "Sismo fuerte", "PRUEBA: SISMO FUERTE cerca de Tumaco", SON_SISMO, nullptr},
+  {"sismol", "Sismo lejano", "PRUEBA: sismo lejano", SON_SISMO_LEJANO, nullptr},
+  {"tsunami", "Tsunami", "PRUEBA: ALERTA DE TSUNAMI: aléjese de la playa", SON_TSUNAMI, nullptr},
+  {"dsube", "Dólar sube", "PRUEBA: el dólar sube fuerte", SON_DOLAR_SUBE, nullptr},
+  {"dbaja", "Dólar baja", "PRUEBA: el dólar baja fuerte", SON_DOLAR_BAJA, nullptr},
+  {"cacao", "Cacao", "PRUEBA: el cacao se mueve fuerte", SON_CACAO, nullptr},
+  {"puja", "Puja", "PRUEBA: puja en Tumaco", SON_PUJA, "¡PUJA!"},
+  {"lluvia", "Lluvia", "PRUEBA: lluvia fuerte en Tumaco", SON_LLUVIA, nullptr},
+  {"f1", "Fórmula 1", "PRUEBA: arranca la Fórmula 1", SON_F1, nullptr},
+  {"ultima", "Última hora", "PRUEBA: última hora", SON_ULTIMA, nullptr},
+  {"luz", "Corte de luz", "PRUEBA: corte de luz (Cedenar)", SON_LUZ, nullptr},
+  {"agua", "Corte de agua", "PRUEBA: corte de agua (Aguas de Tumaco)", SON_AGUA, nullptr}};
+String ultimaPrueba;
+void probarAviso() {
+  if (AJ.webClave.length() && servidor.arg("wc") != AJ.webClave) { servidor.send(403, "text/plain", "Clave equivocada"); return; }
+  String id = servidor.arg("p"); ultimaPrueba = "";
+  for (const PruebaAj& x : PRUEBAS_AJ) if (id == x.id) { nuevoAviso(x.texto, true, x.son, x.rot); ultimaPrueba = x.boton; }   // urgente: también de noche
+  servidor.sendHeader("Location", "/#pruebas"); servidor.send(303, "text/plain", "");
+}
 void paginaInicio() {
   auto campo = [](const char* n, const char* et, const String& v, bool clave = false) {
-    String h = String("<label>") + et + "</label><input name='" + n + "' value='" + (clave ? "" : v) + "'";
+    String h = String("<label>") + et + "</label><input name='" + n + "' value='" + (clave ? String() : escH(v)) + "'";   // 2.0.26: con comillas escapadas
     if (clave) h += " type='password' placeholder='(sin cambio)'";
     return h + ">";
   };
-  String h = F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'>"
-               "<title>Matriz</title><style>body{font-family:sans-serif;max-width:560px;margin:auto;padding:12px;background:#f6f7fb;color:#333}"
-               "label{display:block;margin-top:10px;font-size:.9em}input,textarea{width:100%;padding:8px;border:1px solid #ccd;border-radius:8px;box-sizing:border-box}"
-               "button{margin-top:14px;padding:10px 18px;border:0;border-radius:10px;background:#a9c7f5}</style></head><body>");
-  h += F("<h1>Matriz LED</h1><p>Versión " VERSION "</p>");
+  String h = cabezaAj("Ajustes");   // 2.0.26: fondo oscuro y el nombre de la placa
+  // 2.0.26: red rápida (formulario corto) y pruebas
+  h += F("<div class='caja'><h2 style='margin-top:4px'>Red Wi-Fi (rápido)</h2><form method='post' action='/guardar-red'>");
+  if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
+  h += campo("s0", "Red 1 (nombre exacto de la red del celular)", AJ.ssid[0]); h += estadoRedAj(0);
+  h += campo("c0", "Clave", "", true);
+  h += F("<button>Guardar la red y reiniciar</button></form></div>");
+  h += F("<div class='caja pr' id='pruebas'><h2 style='margin-top:4px'>Pruebas</h2><small>Cada botón pasa su aviso con su sonido y la luz, a cualquier hora.</small><form method='post' action='/probar'>");
+  if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
+  for (const PruebaAj& x : PRUEBAS_AJ) h += String("<button name='p' value='") + x.id + "'>" + x.boton + "</button>";
+  h += F("</form>");
+  if (ultimaPrueba.length()) h += "<p class='ok'>✓ Prueba enviada: " + ultimaPrueba + "</p>";
+  h += F("</div>");
   // 2.0.21: el mismo archivo de los tableros (ajustes_placas.txt): redes y nombres de una vez
   h += F("<h2>Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la matriz se reinicia.</p>"
          "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt,text/plain' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>");
@@ -2704,7 +2780,7 @@ void paginaInicio() {
   h += F("<h2>Wi-Fi (se prueban en orden)</h2>");
   for (int i = 0; i < 4; i++) {
     char n1[8], n2[8], e1[24]; snprintf(n1, 8, "s%d", i); snprintf(n2, 8, "c%d", i); snprintf(e1, 24, "Red %d", i + 1);
-    h += campo(n1, e1, AJ.ssid[i]); h += campo(n2, "Clave", "", true);
+    h += campo(n1, e1, AJ.ssid[i]); h += estadoRedAj(i); h += campo(n2, "Clave", "", true);   // 2.0.26: ✓
   }
   // 2.0.3: potencia del Wi-Fi
   h += F("<label>Potencia del Wi-Fi (de fábrica 8,5 dBm: en la Super Mini suele conectar mejor que a toda potencia)</label><select name='wpot'>");
@@ -2765,10 +2841,10 @@ void paginaInicio() {
     h += campo("luzbri", "Brillo del LED (1 a 100 %)", String(luzBrillo)); }
   // 2.0.16: nombres de la casa (quedan en la placa; el programa publicado en GitHub no los lleva)
   h += F("<h3>Nombres de la casa</h3>");
-  h += campo("nsalu", "A quién saluda: ¡Buenas noches, ...! (de fábrica: familia)", AJ.saludo);
-  h += campo("nnino", "Nombre del niño de los retos (vacío: Reto de matemáticas)", AJ.nino);
-  h += campo("ncoci", "Quién cocina el arroz en los retos", AJ.cocina);
-  h += campo("nperr", "Nombre del perro (de fábrica: el perro)", AJ.perro);
+  h += campo("nsalu", "A quién saluda: ¡Buenas noches, ...! (de fábrica: familia)", AJ.saludo); h += estadoDatoAj("nsalu", AJ.saludo);
+  h += campo("nnino", "Nombre del niño de los retos (vacío: Reto de matemáticas)", AJ.nino); h += estadoDatoAj("nnino", AJ.nino);
+  h += campo("ncoci", "Quién cocina el arroz en los retos", AJ.cocina); h += estadoDatoAj("ncoci", AJ.cocina);
+  h += campo("nperr", "Nombre del perro (de fábrica: el perro)", AJ.perro); h += estadoDatoAj("nperr", AJ.perro);
   h += F("<h3>Fichajes del América de Cali</h3>");
   h += campo("liga1", "Arranque de la Liga I (MM-DD; 2027: 01-23)", AJ.liga1);
   h += campo("liga2", "Arranque de la Liga II (MM-DD)", AJ.liga2);
@@ -2845,12 +2921,20 @@ void guardar() {
     for (const char* k : {"nsalu", "nnino", "ncoci", "nperr"}) { String v = servidor.arg(k); v.trim(); if (q.getString(k, "\x01") != v) ok = false; }
     q.end(); }
   if (!ok) {
-    servidor.send(500, "text/html; charset=utf-8", "<meta charset='utf-8'><p><b>No se pudo guardar todo.</b> La memoria de ajustes de la placa no aceptó los cambios. "
+    servidor.send(500, "text/html; charset=utf-8", "<meta charset='utf-8'>" CSS_AJ "<p><b>⚠ No se pudo guardar todo.</b> La memoria de ajustes de la placa no aceptó los cambios. "
                   "Vuelva atrás y guarde otra vez; si sigue igual, apague y prenda la matriz y repita.</p><p><a href='/'>Volver a Ajustes</a></p>");
     Serial.println("[Ajustes] el guardado falló"); return;
   }
-  servidor.send(200, "text/html; charset=utf-8", "<meta charset='utf-8'><p>Guardado. La matriz se reinicia.</p>");
-  delay(800); ESP.restart();
+  { String h = cabezaAj("Guardado"); Preferences q; q.begin("matriz", true);   // 2.0.26: lo guardado, leído de la memoria
+    h += F("<p class='ok' style='font-size:1.1em'>✓ Guardado. Esto quedó en la memoria de la matriz:</p><ul>");
+    for (int i = 0; i < 4; i++) { char k1[8], k2[8]; snprintf(k1, 8, "ssid%d", i); snprintf(k2, 8, "clave%d", i); String n = q.getString(k1, "");
+      if (n.length()) h += "<li class='ok'>✓ Red " + String(i + 1) + ": " + escH(n) + (q.getString(k2, "").length() ? " (con su clave)" : " (sin clave)") + "</li>"; }
+    const char* nk[4] = {"nsalu", "nnino", "ncoci", "nperr"}; const char* nt[4] = {"Saludo", "Niño", "Quién cocina", "Perro"};
+    for (int i = 0; i < 4; i++) { String v = q.getString(nk[i], ""); if (v.length()) h += String("<li class='ok'>✓ ") + nt[i] + ": " + escH(v) + "</li>"; }
+    q.end(); h += F("</ul><p>La matriz se reinicia en 3 segundos.</p>");
+    servidor.send(200, "text/html; charset=utf-8", h); }
+  respaldarAjustes();
+  delay(3000); ESP.restart();
 }
 
 // 1.4: bienvenida al encender. El saludo según la hora sale como primer mensaje cuando el reloj se
@@ -2946,6 +3030,8 @@ void setup() {
   servidor.on("/actualizar", HTTP_POST, paginaActualizar);   // 2.0.14
   servidor.on("/redes.json", HTTP_GET, paginaRedes);         // 2.0.20
   servidor.on("/cargar-ajustes", HTTP_POST, paginaCargarAjustes);   // 2.0.21: ajustes_placas.txt
+  servidor.on("/guardar-red", HTTP_POST, guardarRed);        // 2.0.26: formulario corto de la red
+  servidor.on("/probar", HTTP_POST, probarAviso);            // 2.0.26: botones de prueba
   servidor.on("/arranques.txt", HTTP_GET, [] { servidor.send(200, "text/plain; charset=utf-8", fsListo ? leerArchivoTexto("/arranques.txt") : String("sin memoria de archivos")); });   // 2.0.24
   servidor.begin();
   // 2.0.6: la bienvenida de una vez; el Wi-Fi se busca por detrás (gestorRed, en el loop)
