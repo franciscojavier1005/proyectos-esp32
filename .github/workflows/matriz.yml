@@ -1,10 +1,9 @@
 # Compila la matriz de LED MAX7219 (ESP32-C3) y deja el binario en matriz/binarios,
 # de donde la placa se actualiza sola. Corre cuando cambia el código de la matriz.
 name: Matriz - compilar y publicar
+# 26-dic: ACTUALIZACIONES FRENADAS. La 2.0.22 (núcleo 3.3.12) dejó la matriz sin red ni datos.
+# version.txt = 0.0.0: ninguna matriz baja nada. Ya no publica sola al cambiar el código; solo a mano.
 on:
-  push:
-    branches: [main]
-    paths: ['matriz/**', '!matriz/binarios/**', '.github/workflows/matriz.yml']
   workflow_dispatch:
 permissions:
   contents: write
