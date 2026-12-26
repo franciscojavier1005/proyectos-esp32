@@ -183,15 +183,18 @@
 int luzTipo = LUZ_TIPO_DEF, luzSeg = LUZ_SEG_DEF, luzBrillo = LUZ_BRILLO_DEF;   // 2.0.21 (luz.h las usa)
 bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 int zumbadorModo = ZUMBADOR_MODO_DEF;        // 2.0.25: 0 pasivo, 1 activo, 2 los dos
+int volumenZ = 100; bool sonandoUrgente = false;   // 2.0.31: volumen de melodías y avisos (sismo y tsunami, siempre 100 %)
 #include "sonidos.h"
 #include "luz.h"           // 2.0.21: LED RGB de 4 patas
 #include "fecha.h"         // 1.7: fecha y festivos de Colombia
 #define VILLANCICO_PAUSA pausaZ   // 2.0.28
+#define VILLANCICO_TONO zTono      // 2.0.31: con el volumen de Ajustes
+#define VILLANCICO_SILENCIO zSilencio
 #include "animaciones.h"   // 2.0.29
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.30"
+#define VERSION "2.0.31"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -290,10 +293,10 @@ static const ClaveR CLAVES_RESPALDO[] = {
   {"inflm",'s'},{"liga1",'s'},{"liga2",'s'},{"urlact",'s'},{"usuram",'s'},{"webclave",'s'},
   {"ahorro",'i'},{"atenm",'i'},{"bnoche",'i'},{"brillo",'i'},{"cacseg",'i'},{"eqv",'i'},{"fichd",'i'},{"nochem",'i'},{"sildm",'i'},
   {"silhm",'i'},{"temasv",'i'},{"vel",'i'},{"wpot",'i'},{"luztipo",'i'},{"luzseg",'i'},{"luzbri",'i'},
-  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},
+  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},{"vol",'i'},
   {"brusco",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"cacsum",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
   {"infl",'f'},{"infla",'f'},{"popcdt",'f'},{"poplib",'f'},{"tbr",'f'},{"usura",'f'}};
-bool respaldoRecuperado = false; int respaldoDatos = 0;
+bool respaldoRecuperado = false; int respaldoDatos = 0; bool urlCambiada = false;   // 2.0.31
 static String leerArchivoTexto(const char* ruta) {
   String t; File f = LittleFS.open(ruta, "r"); if (!f) return t;
   uint8_t b[128]; size_t n; while ((n = f.read(b, sizeof b)) > 0) for (size_t i = 0; i < n; i++) t += (char)b[i];
@@ -431,12 +434,20 @@ void cargarAjustes() {
   AJ.popLib    = p.getFloat("poplib", POP_LIBRANZA_DEF); AJ.popCdt = p.getFloat("popcdt", POP_CDT_DEF);
   AJ.umbral    = constrain(p.getFloat("brusco", UMBRAL_BRUSCO_DEF), 0.5f, 50.0f);   // 2.0
   AJ.verTasas  = p.getBool("vtasas", false); AJ.familia = p.getBool("famil", true);  // 2.0
-  AJ.urlAct = p.getString("urlact", URL_ACTUALIZA_DEF); AJ.urlAct.trim(); AJ.autoAct = p.getBool("autoact2", false);   // 2.0.14; 2.0.23: casilla nueva, apagada de fábrica hasta probar que los ajustes se conservan
+  AJ.urlAct = p.getString("urlact", URL_ACTUALIZA_DEF); AJ.urlAct.trim();
+  // 2.0.31 (26-dic, pedido suyo): la prueba por GitHub salió bien dos veces; si quedó la carpeta de prueba
+  // (o vacía), se cambia sola a la normal, sin pegar nada
+  if (!AJ.urlAct.length() || AJ.urlAct.indexOf("/matriz/prueba-ota") >= 0) {
+    AJ.urlAct = URL_ACTUALIZA_DEF; urlCambiada = true;
+    Preferences q; q.begin("matriz", false); q.putString("urlact", AJ.urlAct); q.end();
+  }
+  AJ.autoAct = p.getBool("autoact2", false);   // 2.0.14; 2.0.23: casilla nueva, apagada de fábrica hasta probar que los ajustes se conservan
   AJ.liga1 = p.getString("liga1", LIGA1_DEF); AJ.liga2 = p.getString("liga2", LIGA2_DEF); AJ.fichDias = constrain(p.getInt("fichd", FICHAJES_DIAS_DEF), 0, 180);   // 2.0.16
   AJ.saludo = p.getString("nsalu", SALUDO_DEF); AJ.nino = p.getString("nnino", NINO_DEF); AJ.cocina = p.getString("ncoci", COCINA_DEF); AJ.perro = p.getString("nperr", PERRO_DEF);   // 2.0.16
   if (!AJ.saludo.length()) AJ.saludo = SALUDO_DEF; if (!AJ.cocina.length()) AJ.cocina = COCINA_DEF; if (!AJ.perro.length()) AJ.perro = PERRO_DEF;
   AJ.zumbActivo = p.getBool("zactivo", ZUMBADOR_ACTIVO_DEF);   // 2.0.15
-  zumbadorModo = constrain(p.getInt("zmodo", AJ.zumbActivo ? 1 : ZUMBADOR_MODO_DEF), 0, 2);   // 2.0.25: sin elegir, lo de antes
+  zumbadorModo = constrain(p.getInt("zmodo", AJ.zumbActivo ? 1 : ZUMBADOR_MODO_DEF), 0, 2);
+  volumenZ = constrain(p.getInt("vol", 100), 10, 100);   // 2.0.31   // 2.0.25: sin elegir, lo de antes
   zumbadorActivo = zumbadorModo == 1; AJ.zumbActivo = zumbadorActivo;
   luzTipo = constrain(p.getInt("luztipo", LUZ_TIPO_DEF), 0, 2); luzSeg = constrain(p.getInt("luzseg", LUZ_SEG_DEF), 3, 120);   // 2.0.21
   luzBrillo = constrain(p.getInt("luzbri", LUZ_BRILLO_DEF), 1, 100);
@@ -1448,7 +1459,7 @@ void revisarUmbrales() {
     int8_t e = (AJ.dolarMin > 0 && dolarMerc < AJ.dolarMin) ? -1 : (AJ.dolarMax > 0 && dolarMerc > AJ.dolarMax) ? 1 : 0;
     if (e && e != edoDolar) {
       fmtNum(dolarMerc, 2, v, sizeof(v)); fmtNum(e < 0 ? AJ.dolarMin : AJ.dolarMax, 0, r, sizeof(r));
-      snprintf(t, sizeof(t), "DOLAR %s de %s: %s COP *", e < 0 ? "por debajo" : "por encima", r, v);
+      snprintf(t, sizeof(t), "DÓLAR %s de $%s: $%s *", e < 0 ? "por debajo" : "por encima", r, v);
       nuevoAviso(t, false, e < 0 ? SON_DOLAR_BAJA : SON_DOLAR_SUBE);
     }
     edoDolar = e;
@@ -1463,7 +1474,7 @@ void revisarUmbrales() {
     int8_t e = (AJ.cacaoPct > 0 && pct <= -AJ.cacaoPct) ? -1 : (AJ.cacaoPct > 0 && pct >= AJ.cacaoPct) ? 1 : 0;
     if (e && e != edoCacao) {
       char pc[16]; fmtNum(c, 0, v, sizeof(v)); fmtNum(AJ.cacaoBase, 0, r, sizeof(r)); fmtPct(pct, pc, sizeof(pc));
-      snprintf(t, sizeof(t), "CACAO %s: %s COP/kg, %s frente a %s *", e < 0 ? "bajo" : "alto", v, pc, r);
+      snprintf(t, sizeof(t), "CACAO %s: $%s/kg, %s frente a $%s *", e < 0 ? "bajo" : "alto", v, pc, r);
       nuevoAviso(t, false, SON_CACAO);
     }
     edoCacao = e;
@@ -1783,6 +1794,7 @@ void buscarActualizacion() {
   pedirActualiza = false;
   if (!AJ.urlAct.length()) { estadoActualiza = "Falta la carpeta de descargas de GitHub en Ajustes."; return; }
   String base = AJ.urlAct; if (!base.endsWith("/")) base += "/";
+  estadoActualiza = "Buscando versión nueva en GitHub...";   // 2.0.31: que se sepa que está en eso
   String v = leerCorto(base + ACT_ARCHIVO_VERSION);
   if (!versionValida(v.c_str())) { estadoActualiza = "No se pudo leer " ACT_ARCHIVO_VERSION " en GitHub."; return; }
   if (compararVersion(v.c_str(), VERSION) <= 0) { estadoActualiza = "Ya tiene la última versión (" VERSION ")."; return; }
@@ -1797,6 +1809,7 @@ void buscarActualizacion() {
   if (!respaldarAjustes() && redesConfiguradas()) { estadoActualiza = "No se pudo guardar la copia de los ajustes; no se instaló la " + v + "."; return; }   // 2.0.23
   Serial.printf("[Actualización] %s -> %s, %ld bytes\n", VERSION, v.c_str(), tam);
   snprintf(actualizandoA, sizeof(actualizandoA), "%s", v.c_str());
+  estadoActualiza = "Bajando la " + v + " (1,5 MB; con señal débil puede tardar unos minutos)...";   // 2.0.31
   delay(1500);                                     // que el loop alcance a mostrarlo
   WiFiClientSecure cli; HTTPClient http;
   if (!abrir(http, cli, base + ACT_ARCHIVO_BIN)) { actualizandoA[0] = 0; estadoActualiza = "No se pudo bajar el binario de la " + v + "."; return; }
@@ -2270,10 +2283,10 @@ bool armarMensajeBase(int k) {
     case M_TEC:   if (!lineaGrupo(G_TEC, "Tecnológicas", tx, sizeof(tx), 0, 4, it, &nit)) return false; return armarGrupo("Tecnológicas", it, nit);
     case M_TEC2:  if (!lineaGrupo(G_TEC, "Tecnológicas", tx, sizeof(tx), 4, 99, it, &nit)) return false; return armarGrupo("Tecnológicas", it, nit);
     case M_COLOMB: if (!lineaGrupo(G_COL, "Colombianas en NY", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Colombianas en NY", it, nit);
-    case M_ENERGIA: if (!lineaGrupo(G_ENERGIA, "Energía USD", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Energía USD", it, nit);
-    case M_METALES: if (!lineaGrupo(G_METAL, "Metales USD", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Metales USD", it, nit);
-    case M_AGRO:  if (!lineaGrupo(G_AGRO, "Agro COP/kg", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Agro COP/kg", it, nit);
-    case M_GRANOS: if (!lineaGrupo(G_GRANO, "Granos y gas COP/kg", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Granos y gas COP/kg", it, nit);
+    case M_ENERGIA: if (!lineaGrupo(G_ENERGIA, "Energía US$", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Energía US$", it, nit);
+    case M_METALES: if (!lineaGrupo(G_METAL, "Metales US$", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Metales US$", it, nit);
+    case M_AGRO:  if (!lineaGrupo(G_AGRO, "Agro $/kg", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Agro $/kg", it, nit);
+    case M_GRANOS: if (!lineaGrupo(G_GRANO, "Granos y gas $/kg", tx, sizeof(tx), 0, 99, it, &nit)) return false; return armarGrupo("Granos y gas $/kg", it, nit);
     case M_BRENT: {                                           // Brent: la referencia del crudo colombiano
       Cotiz& c = cotiz[COT_BRENT]; if (isnan(c.precio)) return false;
       fmtNum(c.precio, 2, a, sizeof(a)); textoVar(c.var, c.t, b, sizeof(b)); indicador("BRENT*", a, b, true, c.precio); return true;   // 2.0: siempre se detiene
@@ -2286,18 +2299,18 @@ bool armarMensajeBase(int k) {
         // 2.0.9: y se sube al siguiente múltiplo de CACAO_REDONDEO (500): 16.428 -> 16.500; 16.500 queda igual
         float kilo = redondearArriba(AJ.cacaoRef + AJ.cacaoSuma, CACAO_REDONDEO); char v[20], rot[80], sm[16] = ""; fmtNum(kilo, 0, v, sizeof(v));
         if (AJ.cacaoSuma > 0) { char q[12]; fmtNum(AJ.cacaoSuma, 0, q, sizeof(q)); snprintf(sm, sizeof(sm), " + %s", q); }
-        snprintf(rot, sizeof(rot), "Cacao en Colombia COP/kg (Agronet %s%s)", AJ.cacaoRefMes.c_str(), sm);
+        snprintf(rot, sizeof(rot), "Cacao en Colombia $/kg (Agronet %s%s)", AJ.cacaoRefMes.c_str(), sm);
         parte(rot); parteParpadea(v, (uint16_t)(AJ.cacaoColSeg * 1000), kilo);   // 10 s de fábrica (NY: 5 s)
       }
       // 2.0: la bolsa de Nueva York (y su precio en pesos) solo si cambió más del umbral en el día
       float pcNy = mercadoQuieto((long long)ahora, c.t) ? 0.0f : c.var;
       if (isnan(c.precio) || !cambioBrusco(pcNy, AJ.umbral)) return AJ.cacaoRef > 0;
       fmtNum(c.precio, 0, a, sizeof(a)); textoVar(c.var, c.t, b, sizeof(b));   // USD por tonelada
-      indicador("CACAO NY USD/t*", a, b, false, c.precio);    // 1.8
+      indicador("CACAO NY US$/t*", a, b, false, c.precio);    // 1.8
       float kg = cacaoCopKg();
       if (!isnan(kg)) {                                       // 1.6: el precio en pesos por kilo, quieto y parpadeando
         char v[20], pc[16]; fmtNum(kg, 0, v, sizeof(v)); textoVar(varCompuesta(c.var, tasaPesosVar()), c.t, pc, sizeof(pc));
-        parte("Bolsa NY en pesos, COP/kg *");
+        parte("Bolsa NY en pesos, $/kg *");
         parteParpadea(v, 5000, kg);                           // siempre quieto y parpadeando (1.6)
         if (cambio(pc)) parteParpadea(pc, 3000); else if (pc[0]) parte(pc, 1100);   // 1.8
       }
@@ -2311,7 +2324,7 @@ bool armarMensajeBase(int k) {
         if (!isnan(criptoVar[i])) fmtPct(criptoVar[i], x.var, sizeof(x.var)); else x.var[0] = 0;
         x.pct = criptoVar[i]; x.interes = (i == 0);           // 2.0: el bitcoin siempre
       }
-      return armarGrupo("Cripto USD", it, hay);
+      return armarGrupo("Cripto US$", it, hay);
     }
     case M_ECON: {                                            // oficial: BanRep, DANE (a mano en Ajustes)
       // 2.0: la tasa del Banco de la República y la inflación siempre se detienen y parpadean; el
@@ -2861,12 +2874,12 @@ void paginaInicio() {
   };
   String h = cabezaAj("Ajustes");   // 2.0.26: fondo oscuro y el nombre de la placa
   // 2.0.26: red rápida (formulario corto) y pruebas
-  h += F("<div class='caja'><h2 style='margin-top:4px'>Red Wi-Fi (rápido)</h2><form method='post' action='/guardar-red'>");
+  h += F("<div class='caja'><h2 style='margin-top:4px'>📶 Red Wi-Fi (rápido)</h2><form method='post' action='/guardar-red'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += campo("s0", "Red 1 (nombre exacto de la red del celular)", AJ.ssid[0]); h += estadoRedAj(0);
   h += campo("c0", "Clave", "", true);
-  h += F("<button>Guardar la red y reiniciar</button></form></div>");
-  h += F("<div class='caja pr' id='pruebas'><h2 style='margin-top:4px'>Pruebas</h2><small>Cada botón pasa su aviso con su sonido y la luz, a cualquier hora.</small><form method='post' action='/probar'>");
+  h += F("<button>💾 Guardar la red y reiniciar</button></form></div>");
+  h += F("<div class='caja pr' id='pruebas'><h2 style='margin-top:4px'>🧪 Pruebas</h2><small>Cada botón pasa su aviso con su sonido y la luz, a cualquier hora.</small><form method='post' action='/probar'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   for (const PruebaAj& x : PRUEBAS_AJ) h += String("<button name='p' value='") + x.id + "'>" + x.boton + "</button>";
   h += F("</form>");
@@ -2874,13 +2887,13 @@ void paginaInicio() {
   h += F("</div>");
   // 2.0.21: el mismo archivo de los tableros (ajustes_placas.txt): redes y nombres de una vez
   // 2.0.27 (pedido suyo): el selector muestra solo archivos .txt, y si se elige otro, avisa y no lo manda
-  h += F("<h2>Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la matriz se reinicia.</p>"
+  h += F("<h2>📄 Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la matriz se reinicia.</p>"
          "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt,text/plain' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += F("<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}if(!/\\.txt$/i.test(f.name)){alert('Ese no es un archivo .txt: elija su ajustes_placas.txt');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
   h += F("<form method='post' action='/guardar'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
-  h += F("<h2>Wi-Fi (se prueban en orden)</h2>");
+  h += F("<h2>📶 Wi-Fi (se prueban en orden)</h2>");
   for (int i = 0; i < 4; i++) {
     char n1[8], n2[8], e1[24]; snprintf(n1, 8, "s%d", i); snprintf(n2, 8, "c%d", i); snprintf(e1, 24, "Red %d", i + 1);
     h += campo(n1, e1, AJ.ssid[i]); h += estadoRedAj(i); h += campo(n2, "Clave", "", true);   // 2.0.26: ✓
@@ -2891,7 +2904,7 @@ void paginaInicio() {
     h += "<option value='" + String(POTENCIAS[i].q) + "'" + (AJ.wifiPot == POTENCIAS[i].q ? " selected" : "") + ">" + POTENCIAS[i].txt + "</option>";
   }
   h += F("</select>");
-  h += F("<h2>Pantalla</h2>");
+  h += F("<h2>🖥️ Pantalla</h2>");
   h += campo("brillo", "Brillo (0 a 15; con 2 o 3 basta el USB)", String(AJ.brillo));
   h += campo("vel", "Velocidad del texto (ms por paso; menos = más rápido)", String(AJ.velocidad));
   h += campo("bnoche", "Brillo de noche (0 a 15)", String(AJ.brilloNoche));
@@ -2908,12 +2921,12 @@ void paginaInicio() {
   h += campo("ahorro", "Minutos sin nadie para apagar", String(AJ.ahorroMin));
   h += String("<label><input type='checkbox' name='villa' style='width:auto'") + (AJ.villancicos ? " checked" : "") +
        "> Villancicos en la hora en punto, del 1 de diciembre al 6 de enero (nunca de noche)</label>";   // 1.7
-  h += F("<h2>Avisos</h2><label>Equipos para el gol (liga de ESPN|nombre, uno por línea)</label><textarea name='eq' rows='4'>");
+  h += F("<h2>⚠️ Avisos</h2><label>Equipos para el gol (liga de ESPN|nombre, uno por línea)</label><textarea name='eq' rows='4'>");
   h += AJ.equipos; h += F("</textarea>");
   h += campo("bl", "Búsqueda de cortes de luz (vacía = apagada)", AJ.busqLuz);
   h += campo("ba", "Búsqueda de cortes de agua (vacía = apagada)", AJ.busqAgua);
   // 1.3: umbrales, economía y cacao (como el tablero)
-  h += F("<h2>Umbrales</h2>");
+  h += F("<h2>📊 Umbrales</h2>");
   // 2.0: los ocho de su interés siempre se detienen; los demás, solo con un cambio brusco
   h += campo("brusco", "Los demás indicadores salen solo si cambian más de este % en el día (dólar, euro, bitcoin, Brent, cacao de Colombia, tasa BanRep, inflación y café salen siempre)", String(AJ.umbral, 1));
   h += String("<label><input type='checkbox' name='vtasas' style='width:auto'") + (AJ.verTasas ? " checked" : "") +
@@ -2921,7 +2934,7 @@ void paginaInicio() {
   h += String("<label><input type='checkbox' name='famil' style='width:auto'") + (AJ.familia ? " checked" : "") +
        "> Mensajes para la familia (dato curioso, reto, consejos, el perro, versículo, recordatorio de la noche)</label>";
   // 2.0.14: actualización por internet
-  h += F("<h3>Actualización por internet</h3>");
+  h += F("<h3>⬇️ Actualización por internet</h3>");
   h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
   h += String("<label style='display:flex;align-items:center;gap:12px'><input type='checkbox' name='autoact' style='width:30px;height:30px;flex:none'") + (AJ.autoAct ? " checked" : "") +   // 2.0.30: casilla grande (pedido suyo)
        "> Actualizarse sola (revisa 3 minutos después de conectarse y luego cada 6 horas). Apagada de fábrica: sin marcar, solo con el botón <b>Buscar versión nueva ahora</b></label>";   // 2.0.23
@@ -2937,29 +2950,34 @@ void paginaInicio() {
         hh += k++ == 0 ? "<div style='background:#fff;color:#111;padding:6px 8px;border-radius:6px;margin:4px 0'>" : "<div style='color:#9aa0a6;padding:3px 8px'>";
         hh += l; hh += "</div>"; }
       hist = hh; }
-    h += "<details open style='border:1px solid #f0b429;border-radius:8px;padding:6px 10px;margin:8px 0'><summary style='color:#f0b429;font-weight:normal;cursor:pointer'>Historial de arranques (el más reciente arriba)</summary><div style='font-size:.85em;font-family:monospace'>" + hist + "</div><p style='color:#f0b429;margin:6px 0 2px'>Archivos en la memoria de la matriz</p><pre style='font-size:.8em;white-space:pre-wrap;color:#ffe2a6'>" + arch + "</pre></details>"; }
+    h += "<details open style='border:1px solid #f0b429;border-radius:8px;padding:6px 10px;margin:8px 0'><summary style='color:#f0b429;font-weight:normal;cursor:pointer'>🕘 Historial de arranques (el más reciente arriba)</summary><div style='font-size:.85em;font-family:monospace'>" + hist + "</div><p style='color:#f0b429;margin:6px 0 2px'>Archivos en la memoria de la matriz</p><pre style='font-size:.8em;white-space:pre-wrap;color:#ffe2a6'>" + arch + "</pre></details>"; }
   h += F("<p><small>Antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ") ni con otro ESP-IDF.</small></p>");
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
          (LittleFS.exists("/respaldo.txt") ? "Respaldo de redes y nombres: guardado aparte." : "Respaldo de redes y nombres: todavía no hay (se hace al guardar una red).") + "</small></p>"; }
   { const char* zt[3] = { "Pasivo (piezo) en el GPIO 10: hace las melodías", "Activo en el GPIO 10: pita solo, un solo tono", "Los dos: pasivo en el GPIO 10 y activo en el GPIO 5 (las alarmas fuertes suenan en los dos)" };   // 2.0.25
-    h += F("<label>Zumbador</label><select name='zmodo'>");
+    h += F("<label>🔔 Zumbador</label><select name='zmodo'>");
     for (int i = 0; i < 3; i++) h += String("<option value='") + i + "'" + (zumbadorModo == i ? " selected" : "") + ">" + zt[i] + "</option>";
-    h += F("</select>"); }
+    h += F("</select>");
+    // 2.0.31 (pedido suyo): volumen de melodías y avisos; sismo y tsunami siempre a todo volumen
+    h += String("<label>🔊 Volumen de melodías y avisos: <b id='volv'>") + volumenZ + " %</b></label><input type='range' name='vol' min='10' max='100' step='10' value='" + volumenZ +
+         "' oninput=\"document.getElementById('volv').textContent=this.value+' %'\" style='width:100%'>";
+    h += zumbadorModo == 1 ? F("<p><small>Con el zumbador activo el volumen no se puede bajar: solo prende o apaga.</small></p>")
+                           : F("<p><small>Sismo y tsunami suenan siempre a todo volumen. Pruebe el volumen con los botones de Pruebas.</small></p>"); }
   { // 2.0.21: LED RGB de 4 patas (rojo GPIO 0, verde GPIO 20, azul GPIO 21)
     const char* tipos[3] = { "Sin LED", "Cátodo común (pata larga a GND)", "Ánodo común (pata larga a 3V3)" };
-    h += F("<label>LED RGB de 4 patas: un color por aviso (rojo GPIO 0, verde GPIO 20, azul GPIO 21)</label><select name='luztipo'>");
+    h += F("<label>💡 LED RGB de 4 patas: un color por aviso (rojo GPIO 0, verde GPIO 20, azul GPIO 21)</label><select name='luztipo'>");
     for (int i = 0; i < 3; i++) h += String("<option value='") + i + "'" + (luzTipo == i ? " selected" : "") + ">" + tipos[i] + "</option>";
     h += F("</select>");
     h += campo("luzseg", "Segundos que parpadea cada aviso (3 a 120; sismo y tsunami, el doble)", String(luzSeg));
     h += campo("luzbri", "Brillo del LED (1 a 100 %)", String(luzBrillo)); }
   // 2.0.16: nombres de la casa (quedan en la placa; el programa publicado en GitHub no los lleva)
-  h += F("<h3>Nombres de la casa</h3>");
+  h += F("<h3>🏠 Nombres de la casa</h3>");
   h += campo("nsalu", "A quién saluda: ¡Buenas noches, ...! (de fábrica: familia)", AJ.saludo); h += estadoDatoAj("nsalu", AJ.saludo);
   h += campo("nnino", "Nombre del niño de los retos (vacío: Reto de matemáticas)", AJ.nino); h += estadoDatoAj("nnino", AJ.nino);
   h += campo("ncoci", "Quién cocina el arroz en los retos", AJ.cocina); h += estadoDatoAj("ncoci", AJ.cocina);
   h += campo("nperr", "Nombre del perro (de fábrica: el perro)", AJ.perro); h += estadoDatoAj("nperr", AJ.perro);
-  h += F("<h3>Fichajes del América de Cali</h3>");
+  h += F("<h3>⚽ Fichajes del América de Cali</h3>");
   h += campo("liga1", "Arranque de la Liga I (MM-DD; 2027: 01-23)", AJ.liga1);
   h += campo("liga2", "Arranque de la Liga II (MM-DD)", AJ.liga2);
   h += campo("fichd", "Avisar desde cuántos días antes de cada arranque (0 = nunca)", String(AJ.fichDias));
@@ -2967,7 +2985,7 @@ void paginaInicio() {
   h += campo("dmax", "Aviso si el dólar sube de (COP; 0 = sin aviso)", String(AJ.dolarMax, 0));
   h += campo("cacbase", "Cacao: referencia en COP/kg (bolsa de NY en pesos; 0 = tomar el de hoy)", String(AJ.cacaoBase, 0));
   h += campo("cacpct", "Cacao: aviso si se aleja este % arriba o abajo (0 = sin aviso)", String(AJ.cacaoPct, 1));
-  h += F("<h2>Economía (a mano, como el tablero)</h2>");
+  h += F("<h2>💹 Economía (a mano, como el tablero)</h2>");
   h += campo("tbr", "Tasa del Banco de la República % (respaldo: la placa la baja sola)", String(AJ.tasaBR, 2));
   h += campo("infl", "Inflación anual % (DANE)", String(AJ.inflacion, 2));
   h += campo("infla", "Inflación del mes anterior % (para el triangulito)", String(AJ.inflacionAnt, 2));
@@ -2983,10 +3001,10 @@ void paginaInicio() {
   h += campo("cacrefm", "Mes de ese precio", AJ.cacaoRefMes);
   h += campo("cacsum", "Sumar al precio de Agronet, COP por kilo", String(AJ.cacaoSuma, 0));   // 2.0.8
   h += campo("cacseg", "Segundos que se queda parpadeando el cacao de Colombia (3 a 30)", String(AJ.cacaoColSeg));   // 1.9.2
-  h += F("<h2>Noticias</h2><label>Temas (nombre|búsqueda de Google Noticias, uno por línea; los deportes van primero)</label><textarea name='temas' rows='10'>");
+  h += F("<h2>📰 Noticias</h2><label>Temas (nombre|búsqueda de Google Noticias, uno por línea; los deportes van primero)</label><textarea name='temas' rows='10'>");
   h += AJ.temasTxt; h += F("</textarea>");
-  h += F("<button>Guardar y reiniciar</button></form>"
-         "<form method='post' action='/actualizar'><button>Buscar versión nueva ahora</button></form></body></html>");
+  h += F("<button>💾 Guardar y reiniciar</button></form>"
+         "<form method='post' action='/actualizar'><button>⬇️ Buscar versión nueva ahora</button></form></body></html>");
   servidor.send(200, "text/html; charset=utf-8", h);
 }
 void guardar() {
@@ -3019,6 +3037,7 @@ void guardar() {
     txt("nsalu"); txt("nnino"); txt("ncoci"); txt("nperr"); txt("liga1"); txt("liga2");
     p.putInt("fichd", constrain(servidor.arg("fichd").length() ? servidor.arg("fichd").toInt() : AJ.fichDias, 0, 180)); }
   if (servidor.hasArg("zmodo")) { int zm = constrain(servidor.arg("zmodo").toInt(), 0, 2); p.putInt("zmodo", zm); p.putBool("zactivo", zm == 1); }   // 2.0.25
+  if (servidor.hasArg("vol")) p.putInt("vol", constrain(servidor.arg("vol").toInt(), 10, 100));   // 2.0.31
   if (servidor.hasArg("luztipo")) { p.putInt("luztipo", constrain(servidor.arg("luztipo").toInt(), 0, 2));   // 2.0.21
     p.putInt("luzseg", constrain(servidor.arg("luzseg").length() ? servidor.arg("luzseg").toInt() : luzSeg, 3, 120));
     p.putInt("luzbri", constrain(servidor.arg("luzbri").length() ? servidor.arg("luzbri").toInt() : luzBrillo, 1, 100)); }

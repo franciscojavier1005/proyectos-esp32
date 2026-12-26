@@ -1,8 +1,9 @@
 # Compila la matriz de LED MAX7219 (ESP32-C3) y deja el binario en matriz/binarios,
 # de donde la placa se actualiza sola. Corre cuando cambia el código de la matriz.
 name: Matriz - compilar y publicar
-# 26-dic: ACTUALIZACIONES FRENADAS. La 2.0.22 (núcleo 3.3.12) dejó la matriz sin red ni datos.
-# version.txt = 0.0.0: ninguna matriz baja nada. Ya no publica sola al cambiar el código; solo a mano.
+# 26-dic: la 2.0.22 (compilada en QIO) dejó la matriz sin red ni datos; las pruebas 2.0.29 y 2.0.30 compiladas
+# en DIO (como la carga por cable de Francisco) conservaron todo. Desde la 2.0.31 se publica aquí, en DIO, y solo
+# a mano (workflow_dispatch), con el visto bueno de Francisco.
 on:
   workflow_dispatch:
 permissions:
@@ -26,7 +27,7 @@ jobs:
       - name: Compilar
         run: |
           set -e
-          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs,FlashSize=4M"
+          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs,FlashSize=4M,FlashMode=dio"   # DIO, como por cable
           mkdir -p salida
           arduino-cli compile --fqbn "$FQBN" --output-dir build/MatrizESP32 matriz/MatrizESP32
           cp build/MatrizESP32/MatrizESP32.ino.bin salida/matriz_MAX7219_8x32.bin
@@ -35,6 +36,8 @@ jobs:
           f=salida/matriz_MAX7219_8x32.bin
           N=$(arduino-cli core list | awk '$1=="esp32:esp32"{print $2}')   # 2.0.23: la placa solo instala si es su mismo núcleo
           echo "MAX7219_8x32 $(stat -c %s $f) $(md5sum $f | cut -d' ' -f1) $N" > salida/manifiesto.txt
+          # el byte 2 de la cabecera es el modo de la memoria: 2 = DIO; si no, no se publica
+          test "$(od -An -tu1 -j2 -N1 $f | tr -d ' ')" = "2"
           cat salida/version.txt salida/manifiesto.txt
       - name: Publicar en matriz/binarios
         run: |

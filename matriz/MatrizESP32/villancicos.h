@@ -15,6 +15,11 @@
 #ifndef VILLANCICO_PAUSA
 #define VILLANCICO_PAUSA delay
 #endif
+// 2.0.31: el tono también se puede cambiar (la matriz lo da con su volumen)
+#ifndef VILLANCICO_TONO
+#define VILLANCICO_TONO tone
+#define VILLANCICO_SILENCIO noTone
+#endif
 #include <math.h>
 
 struct NotaV { uint8_t midi; uint16_t ms; };
@@ -166,8 +171,8 @@ static void tocarVillancico(int i, int pin) {
   const Villancico& v = VILLANCICOS[((i % N_VILLANCICOS) + N_VILLANCICOS) % N_VILLANCICOS];
   for (uint16_t k = 0; k < v.n; k++) {
     uint32_t d = v.notas[k].ms; uint16_t f = hzMidi(v.notas[k].midi);
-    if (f) tone(pin, f); else noTone(pin);
-    VILLANCICO_PAUSA(d * 9 / 10); noTone(pin); VILLANCICO_PAUSA(d - d * 9 / 10);
+    if (f) VILLANCICO_TONO(pin, f); else VILLANCICO_SILENCIO(pin);
+    VILLANCICO_PAUSA(d * 9 / 10); VILLANCICO_SILENCIO(pin); VILLANCICO_PAUSA(d - d * 9 / 10);
   }
-  noTone(pin);
+  VILLANCICO_SILENCIO(pin);
 }
