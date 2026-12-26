@@ -287,7 +287,7 @@ static const ClaveR CLAVES_RESPALDO[] = {
   {"inflm",'s'},{"liga1",'s'},{"liga2",'s'},{"urlact",'s'},{"usuram",'s'},{"webclave",'s'},
   {"ahorro",'i'},{"atenm",'i'},{"bnoche",'i'},{"brillo",'i'},{"cacseg",'i'},{"eqv",'i'},{"fichd",'i'},{"nochem",'i'},{"sildm",'i'},
   {"silhm",'i'},{"temasv",'i'},{"vel",'i'},{"wpot",'i'},{"luztipo",'i'},{"luzseg",'i'},{"luzbri",'i'},
-  {"famil",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},
+  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},
   {"brusco",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"cacsum",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
   {"infl",'f'},{"infla",'f'},{"popcdt",'f'},{"poplib",'f'},{"tbr",'f'},{"usura",'f'}};
 bool respaldoRecuperado = false; int respaldoDatos = 0;
@@ -428,7 +428,7 @@ void cargarAjustes() {
   AJ.popLib    = p.getFloat("poplib", POP_LIBRANZA_DEF); AJ.popCdt = p.getFloat("popcdt", POP_CDT_DEF);
   AJ.umbral    = constrain(p.getFloat("brusco", UMBRAL_BRUSCO_DEF), 0.5f, 50.0f);   // 2.0
   AJ.verTasas  = p.getBool("vtasas", false); AJ.familia = p.getBool("famil", true);  // 2.0
-  AJ.urlAct = p.getString("urlact", URL_ACTUALIZA_DEF); AJ.urlAct.trim(); AJ.autoAct = p.getBool("autoact", true);   // 2.0.14
+  AJ.urlAct = p.getString("urlact", URL_ACTUALIZA_DEF); AJ.urlAct.trim(); AJ.autoAct = p.getBool("autoact2", false);   // 2.0.14; 2.0.23: casilla nueva, apagada de fábrica hasta probar que los ajustes se conservan
   AJ.liga1 = p.getString("liga1", LIGA1_DEF); AJ.liga2 = p.getString("liga2", LIGA2_DEF); AJ.fichDias = constrain(p.getInt("fichd", FICHAJES_DIAS_DEF), 0, 180);   // 2.0.16
   AJ.saludo = p.getString("nsalu", SALUDO_DEF); AJ.nino = p.getString("nnino", NINO_DEF); AJ.cocina = p.getString("ncoci", COCINA_DEF); AJ.perro = p.getString("nperr", PERRO_DEF);   // 2.0.16
   if (!AJ.saludo.length()) AJ.saludo = SALUDO_DEF; if (!AJ.cocina.length()) AJ.cocina = COCINA_DEF; if (!AJ.perro.length()) AJ.perro = PERRO_DEF;
@@ -1743,7 +1743,6 @@ static String leerCorto(const String& url, size_t maxLargo = 16) {
 }
 bool tocaActualizar() {
   if (pedirActualiza) return true;
-  if (true) return false;                          // 2.0.23 (26-dic): ya no revisa sola: solo con el botón de Ajustes
   if (!AJ.autoAct || !AJ.urlAct.length() || !tConectada) return false;
   static uint32_t ultimaRevision = 0;              // 0 = todavía no ha revisado desde que encendió
   if (!ultimaRevision) {
@@ -2716,8 +2715,9 @@ void paginaInicio() {
   // 2.0.14: actualización por internet
   h += F("<h3>Actualización por internet</h3>");
   h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
-  h += F("<p><small>Las versiones nuevas se instalan solo cuando usted toca <b>Buscar versión nueva ahora</b> (al final de esta página): "
-         "antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ").</small></p>");   // 2.0.23
+  h += String("<label><input type='checkbox' name='autoact' style='width:auto'") + (AJ.autoAct ? " checked" : "") +
+       "> Actualizarse sola (revisa 3 minutos después de conectarse y luego cada 6 horas). Apagada de fábrica: sin marcar, solo con el botón <b>Buscar versión nueva ahora</b></label>";   // 2.0.23
+  h += F("<p><small>Antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ") ni con otro ESP-IDF.</small></p>");
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
          (LittleFS.exists("/respaldo.txt") ? "Respaldo de redes y nombres: guardado aparte." : "Respaldo de redes y nombres: todavía no hay (se hace al guardar una red).") + "</small></p>"; }
@@ -2791,7 +2791,7 @@ void guardar() {
   p.putFloat("usura", num("usura", AJ.usura)); p.putFloat("poplib", num("poplib", AJ.popLib)); p.putFloat("popcdt", num("popcdt", AJ.popCdt));
   p.putFloat("cacref", num("cacref", AJ.cacaoRef)); p.putFloat("cacsum", num("cacsum", AJ.cacaoSuma));
   p.putFloat("brusco", constrain(num("brusco", AJ.umbral), 0.5f, 50.0f)); p.putBool("vtasas", servidor.hasArg("vtasas")); p.putBool("famil", servidor.hasArg("famil"));   // 2.0
-  { String u = servidor.arg("urlact"); u.trim(); p.putString("urlact", u); p.putBool("autoact", servidor.hasArg("autoact")); }   // 2.0.14
+  { String u = servidor.arg("urlact"); u.trim(); p.putString("urlact", u); p.putBool("autoact2", servidor.hasArg("autoact")); }   // 2.0.14; 2.0.23: clave nueva (apagada de fábrica)
   { auto txt = [&](const char* k) { String v = servidor.arg(k); v.trim(); p.putString(k, v); };   // 2.0.16
     txt("nsalu"); txt("nnino"); txt("ncoci"); txt("nperr"); txt("liga1"); txt("liga2");
     p.putInt("fichd", constrain(servidor.arg("fichd").length() ? servidor.arg("fichd").toInt() : AJ.fichDias, 0, 180)); }
