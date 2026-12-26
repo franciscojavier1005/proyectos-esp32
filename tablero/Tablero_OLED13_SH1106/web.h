@@ -43,6 +43,22 @@ static const char FORM_BORRAR_MEMORIA[] PROGMEM =
   "<label><input type='checkbox' name='seguro' value='1'> Sí, borrar todos los ajustes de esta placa</label><br>"
   "<button>Borrar la memoria y reiniciar</button></form>";
 void respaldarAjustes();                           // cache.h (2.0.16)
+extern String diagArranque; String diagMemoriaAhora();   // diag.h (2.0.19)
+void respaldarTodo(bool forzar);                    // cache.h (2.0.19)
+// 2.0.19: una versión nueva se instala solo si se compiló con el mismo sistema (ESP-IDF) que la que
+// corre. Así nunca se mezclan núcleos distintos de Arduino-ESP32 en la misma placa.
+#if __has_include(<esp_app_desc.h>)
+#include <esp_app_desc.h>
+static String idfActual() { return String(esp_app_get_description()->idf_ver); }
+#else
+static String idfActual() { return String("v5.5.5"); }
+#endif
+static bool binarioCompatible(const uint8_t* c, size_t n, String& motivo) {
+  if (n < 0xB0 || c[0] != 0xE9 || c[0x20] != 0x32 || c[0x21] != 0x54 || c[0x22] != 0xCD || c[0x23] != 0xAB) { motivo = "el archivo no es un programa para esta placa"; return false; }
+  char idf[33]; memcpy(idf, c + 0x90, 32); idf[32] = 0;
+  if (idfActual() != idf) { motivo = String("se hizo con otro núcleo (") + idf + ") y esta placa usa " + idfActual() + "; no se mezclan"; return false; }
+  return true;
+}
 void borrarRespaldo(); String usoMemoriaAjustes(); bool hayRedEnAJ(); int redesDesdeTexto(const String& txt); String listaRedesAJ(bool json);   // cache.h (2.0.18)
 extern bool redesDelRespaldo;
 // 2.0.18: prueba de la memoria de ajustes para saber por qué no conserva un dato
@@ -196,9 +212,12 @@ void buscarGithub() {
   if (!abrir(http, cli, base + "tablero_" PANTALLA_ID ".bin")) { estadoGithub = "No se pudo bajar el binario de la " + v + "."; return; }
   int largo = http.getSize();
   if (largo > 0 && largo != tam) { http.end(); estadoGithub = "El binario de la " + v + " no tiene el tamaño anunciado; no se instaló."; return; }
+  Stream& s = http.getStream(); uint8_t cab[256]; size_t nc = s.readBytes(cab, sizeof cab);   // 2.0.19: revisa el núcleo antes de escribir
+  { String m; if (!binarioCompatible(cab, nc, m)) { http.end(); estadoGithub = "La " + v + " no se instaló: " + m + "."; return; } }
+  respaldarTodo(false);                            // 2.0.19: copia completa de los ajustes antes de instalar
   if (!Update.begin(tam)) { http.end(); estadoGithub = "No cabe la " + v + ": " + String(Update.errorString()); return; }
   Update.setMD5(md5);                              // Update.end() compara el MD5 de lo escrito
-  size_t escritos = Update.writeStream(http.getStream());
+  size_t escritos = Update.write(cab, nc); escritos += Update.writeStream(s);
   http.end();
   if ((long)escritos != tam) { Update.abort(); estadoGithub = "Se cortó la descarga de la " + v + "; sigue la " VERSION "."; return; }
   if (!Update.end()) { estadoGithub = "La " + v + " llegó dañada (" + String(Update.errorString()) + "); sigue la " VERSION "."; return; }
@@ -462,7 +481,7 @@ static void paginaAjustes() {
   h += campo("fichven", "Fichajes del América: pretemporadas (día-mes al día-mes)", AJ.fichajesVentanas, "text", "Se repite cada año. De fábrica: 01-12 al 23-01 (Liga I) y 10-06 al 12-07 (Liga II, aproximada). Vacío: apagado.");
   h += F("<h2>Actualización desde GitHub</h2>");
   h += campo("urlgh", "Carpeta pública de GitHub con las versiones", AJ.urlGithub, "text", "De fábrica, la del repositorio proyectos-esp32 (carpeta tablero/binarios). Déjela así salvo que cambie de repositorio.");
-  h += String(F("<label><input type='checkbox' name='autogh' value='1' style='width:auto'")) + (AJ.autoGithub ? " checked" : "") + F("> Buscar e instalar versión nueva sola (3 minutos después de encender y luego cada 6 horas)</label>");
+  h += String(F("<label><input type='checkbox' name='autogh' value='1' style='width:auto'")) + (AJ.autoGithub ? " checked" : "") + F("> Buscar e instalar versión nueva sola (3 minutos después de encender y luego cada 6 horas). Apagada de fábrica; antes de instalar, la placa copia todos los ajustes y solo acepta versiones hechas con su mismo núcleo.</label>");
   h += F("<h2>Avisos</h2>");
   h += campo("smag", "Sismos: magnitud mínima para listar", String(AJ.sisMagLista, 1), "number");
   h += campo("sradio", "Sismos: radio para listar (km)", String(AJ.sisRadioLista), "number");
@@ -654,6 +673,7 @@ static void guardar() {
   if (!l.length() && escribioRed) redesDesdeTexto(textoRedes);
   if (!escribioRed && !l.length()) borrarRespaldo();   // él dejó las redes vacías a propósito
   respaldarAjustes();                              // 2.0.16: la copia de respaldo queda al día
+  respaldarTodo(true);                             // 2.0.19: y la copia completa de todos los ajustes
   if (l.length()) h += "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + l + "</ul>";
   else if (escribioRed && hayRedEnAJ())
     h += "<p>Redes guardadas en el archivo de respaldo de la placa (la memoria de ajustes no las conservó, pero el tablero las usa igual):</p><ul>" + listaRedesAJ(false) +
@@ -688,6 +708,7 @@ static void finActualizar() {
   otaPorcentaje = -1;
   if (ok) { reiniciarPronto = true; reiniciarEn = millis() + 1500; }
 }
+static bool otaPrimerTrozo = false;               // 2.0.19
 static void subiendo() {
   HTTPUpload& u = servidor.upload();
   if (u.status == UPLOAD_FILE_START) {
@@ -697,12 +718,13 @@ static void subiendo() {
     motivoOta = "";
     if (!u.filename.endsWith(".bin")) motivoOta = "el archivo no es un .bin";
     else if (!esp_ota_get_next_update_partition(NULL)) motivoOta = "esta placa se cargó sin espacio para actualizar por Wi-Fi: cárguela una vez por cable con «Minimal SPIFFS (1.9MB APP with OTA)»";
-    else if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { motivoOta = String("no se pudo empezar: ") + Update.errorString(); Update.printError(Serial); }
-    otaPorcentaje = 0;
+    else { respaldarTodo(false); if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { motivoOta = String("no se pudo empezar: ") + Update.errorString(); Update.printError(Serial); } }   // 2.0.19: copia antes
+    otaPorcentaje = 0; otaPrimerTrozo = true;
   } else if (otaNegado) {
     return;
   } else if (u.status == UPLOAD_FILE_WRITE) {
     if (motivoOta.length()) return;
+    if (otaPrimerTrozo) { otaPrimerTrozo = false; String m; if (!binarioCompatible(u.buf, u.currentSize, m)) { motivoOta = m; return; } }   // 2.0.19
     if (Update.write(u.buf, u.currentSize) != u.currentSize) { if (!motivoOta.length()) motivoOta = String("falló al escribir: ") + Update.errorString(); Update.printError(Serial); }
     otaPorcentaje = (int)(u.totalSize / 10240) % 100;     // avance aproximado (tamaño final desconocido)
   } else if (u.status == UPLOAD_FILE_END) {
@@ -731,6 +753,10 @@ void webIniciar() {
   servidor.on("/actualizar", HTTP_GET, paginaActualizar);
   servidor.on("/actualizar", HTTP_POST, finActualizar, subiendo);
   servidor.on("/probar-alarma", HTTP_POST, [] { if (!pedirClave()) return; probarAlarma(); servidor.sendHeader("Location", "/"); servidor.send(303); });
+  servidor.on("/diagnostico", HTTP_GET, [] {      // 2.0.19: qué había en la memoria al arrancar y qué hay ahora
+    if (!pedirClave()) return;
+    servidor.send(200, "text/plain; charset=utf-8", diagArranque + "\n=== AHORA ===\n" + diagMemoriaAhora());
+  });
   servidor.on("/github", HTTP_POST, [] { if (!pedirClave()) return; pedirGithub = true; estadoGithub = "Buscando..."; servidor.sendHeader("Location", "/"); servidor.send(303); });
   servidor.on("/probar-gol", HTTP_POST, [] { if (!pedirClave()) return; probarAlertaGol(); servidor.sendHeader("Location", "/"); servidor.send(303); });
   servidor.on("/silenciar", HTTP_POST, [] { if (!pedirClave()) return; silenciar(); silenciarAlerta(); servidor.sendHeader("Location", "/"); servidor.send(303); });
@@ -764,7 +790,7 @@ void webIniciar() {
       if (desc.length()) h += "<p><small>Nombres que esta placa no usa: " + esc(desc) + ".</small></p>";
       servidor.send(200, "text/html", h);
     }
-    if (n > 0 && !fallosGuardado) { cargarAjustes(); redesDesdeTexto(txt); respaldarAjustes(); }   // 2.0.16
+    if (n > 0 && !fallosGuardado) { cargarAjustes(); redesDesdeTexto(txt); respaldarAjustes(); respaldarTodo(true); }   // 2.0.16, 2.0.19
     if (reiniciar) { reiniciarPronto = true; reiniciarEn = millis() + 2000; }
   });
   servidor.on("/borrar-memoria", HTTP_POST, [] {   // 2.0.11

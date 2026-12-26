@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.18 PARA: OLED de 0,96" (controlador SSD1306)
+//  VERSIÓN 2.0.19 PARA: OLED de 0,96" (controlador SSD1306)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.18"
+#define VERSION        "2.0.19"
 #define VERSION_FECHA  "25-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -247,6 +247,7 @@
 // 2.0.5 (24-dic): actualización sola desde GitHub. Carpeta pública del repositorio proyectos-esp32
 // donde la tarea automática de GitHub deja version.txt, manifiesto.txt y un .bin por pantalla.
 // Se puede cambiar en Ajustes. La placa revisa 3 minutos después de arrancar y luego cada 6 horas.
+#define AUTO_GITHUB_DEF    false   // 2.0.19: buscar versión nueva sola. Apagada mientras se revisa la pérdida de ajustes en las OLED
 #define URL_GITHUB_DEF     "https://raw.githubusercontent.com/franciscojavier1005/proyectos-esp32/main/tablero/binarios/"
 #define HORAS_REVISAR_GITHUB 6
 // 2.0.5 (24-dic, pedido suyo): aviso de fichajes del América de Cali (titulares de Google Noticias)

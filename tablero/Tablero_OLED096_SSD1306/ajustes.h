@@ -353,7 +353,7 @@ void migrarAjustes() {
     for (auto& x : L) if (p.isKey(x.k) && igualDeFabrica(p.getString(x.k, ""), x.d)) { p.remove(x.k); n++; }
     if (n) Serial.printf("[Ajustes] %d listas iguales a las de fábrica: se borran para liberar memoria\n", n);
   }
-  if (v < 22) { p.putBool("autogh", true); String g = p.getString("urlgh", ""); if (!g.length() || g.indexOf("SU_USUARIO") >= 0) p.remove("urlgh"); }
+  if (v < 22) { String g = p.getString("urlgh", ""); if (!g.length() || g.indexOf("SU_USUARIO") >= 0) p.remove("urlgh"); }
   if (v < AJUSTES_VERSION) p.putInt("ajver", AJUSTES_VERSION);
   // 1.9.6 (23-dic-2026): config.h manda cuando cambian SUS redes. La placa guarda una huella
   // de las redes que traía el código. Si se carga un código con redes distintas en config.h,
@@ -433,7 +433,7 @@ void cargarAjustes() {
   AJ.horaApertura = p.getInt("hab", 6);
   AJ.horaCierre   = p.getInt("hcie", 20);
   AJ.urlGithub    = p.getString("urlgh", URL_GITHUB_DEF);   // 2.0.5: de fábrica, la del repositorio
-  AJ.autoGithub   = p.getBool("autogh", true);              // 2.0.5: encendida de fábrica (pedido suyo)
+  AJ.autoGithub   = p.getBool("autogh", AUTO_GITHUB_DEF);   // 2.0.19: apagada de fábrica mientras se revisa por qué las OLED pierden los ajustes
   AJ.casaFamilia  = p.getString("casfam", PRIV_FAMILIA);    // 2.0.5: ver datos_privados.h
   AJ.casaNino     = p.getString("casnin", PRIV_NINO);
   AJ.casaAdulto   = p.getString("casadu", PRIV_ADULTO);

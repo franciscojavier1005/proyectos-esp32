@@ -28,6 +28,7 @@
 #include "avisos.h"
 #include "web.h"
 #include "cache.h"
+#include "diag.h"       // 2.0.19: diagnóstico de la memoria al arrancar
 #include "villancicos.h"   // 1.5
 #include "contenidos_familia.h"   // 1.9: versículo, dato curioso, frases, consejos de la casa (compartido con la matriz)
 
@@ -2350,11 +2351,15 @@ void alConectar() {
 void siguientePaso();
 void setup() {
   Serial.begin(115200);
+  diagnosticoAlArrancar();                         // 2.0.19: antes de tocar nada, qué hay en la memoria
+  restaurarCopiaCompleta();                        // 2.0.19: si la memoria amaneció vacía, se repone TODO de la copia
   otaArranque();                                   // 2.0.5: si la versión nueva no arranca bien, vuelve a la anterior
   cargarAjustes();
   if (restaurarRespaldo()) cargarAjustes();        // 2.0.16: memoria sin redes: se recuperan de la copia de respaldo
   aplicarRespaldoRedes();                          // 2.0.18: si la memoria aún no tiene redes, se usan las del archivo
   respaldarAjustes();                              // 2.0.16: y la copia queda al día
+  respaldarTodo(false);                            // 2.0.19: copia completa de todos los ajustes
+  Serial.printf("[Diagnóstico] después de cargar: %s", diagMemoriaAhora().c_str());
   // 2.0.5: los nombres de la casa salen de Ajustes (en el código solo hay nombres de ejemplo)
   CASA.familia = AJ.casaFamilia.c_str();
   CASA.nino = AJ.casaNino.length() ? AJ.casaNino.c_str() : PRIV_NINO;

@@ -14,6 +14,7 @@
 #pragma once
 #include <Preferences.h>
 #include <LittleFS.h>
+#include <nvs.h>
 #include "datos.h"
 
 #define CACHE_VERSION 16   // 1.9: 20 ciudades y estado del mar
@@ -84,6 +85,81 @@ void respaldarAjustes() {
   if (archivosListos() && LittleFS.exists("/respaldo.txt")) { File f = LittleFS.open("/respaldo.txt", "r"); if (f) { while (f.available()) viejo += (char)f.read(); f.close(); } }
   if (viejo == t) return;
   if (escribirArchivo("/respaldo.txt", t.c_str(), t.length())) Serial.println("[Ajustes] copia de respaldo actualizada");
+}
+// 2.0.19 (26-dic-2026, pedido suyo: «que no se pierdan los datos de ajustes»): copia COMPLETA de
+// los ajustes, es decir, todas las claves de la sección "tablero" menos los historiales, en
+// /ajustes_copia.txt. Se hace al arrancar, al guardar y antes de instalar una versión nueva. Si al
+// arrancar la memoria de ajustes amaneció vacía, se reponen todos desde aquí antes de leerlos.
+static bool esHistorial(const char* k) {
+  static const char* const K[] = {"vistos", "bhis0", "bhis1", "bhis2", "bhis3", "bhis7", "bvis0", "bvis1", "bvis2", "bvis3",
+    "bdia0", "bdia1", "bdia2", "bdia3", "fichv", "fichu", "dolbajovis", "dolaltovis", "tsuvisto", "pujavisto", "refdia"};
+  for (const char* h : K) if (!strcmp(h, k)) return true;
+  return false;
+}
+static String aHex(const uint8_t* d, size_t n) { static const char* H = "0123456789abcdef"; String s; s.reserve(n * 2);
+  for (size_t i = 0; i < n; i++) { s += H[d[i] >> 4]; s += H[d[i] & 15]; } return s; }
+static size_t deHex(const String& h, uint8_t* out, size_t max) {
+  auto v = [](char c) { return c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0'; };
+  size_t n = 0; for (int i = 0; i + 1 < (int)h.length() && n < max; i += 2) out[n++] = (v(h[i]) << 4) | v(h[i + 1]); return n; }
+String textoCopiaCompleta() {
+  String t = "# Copia completa de los ajustes del tablero " VERSION "\n"; int n = 0;
+  nvs_iterator_t it = nullptr; esp_err_t r = nvs_entry_find("nvs", "tablero", NVS_TYPE_ANY, &it);
+  Preferences p; p.begin("tablero", true);
+  while (r == ESP_OK && it) {
+    nvs_entry_info_t inf; nvs_entry_info(it, &inf); const char* k = inf.key;
+    if (!esHistorial(k)) switch (p.getType(k)) {
+      case PT_I32: t += "i|" + String(k) + "|" + String(p.getInt(k)) + "\n"; n++; break;
+      case PT_U32: t += "u|" + String(k) + "|" + String(p.getUInt(k)) + "\n"; n++; break;
+      case PT_U8:  t += "c|" + String(k) + "|" + String((int)p.getUChar(k)) + "\n"; n++; break;
+      case PT_STR: { String v = p.getString(k); t += "s|" + String(k) + "|" + aHex((const uint8_t*)v.c_str(), v.length()) + "\n"; n++; break; }
+      case PT_BLOB: { size_t L = p.getBytesLength(k); if (L && L <= 256) { uint8_t b[256]; p.getBytes(k, b, L); t += "x|" + String(k) + "|" + aHex(b, L) + "\n"; n++; } break; }
+      default: break;
+    }
+    r = nvs_entry_next(&it);
+  }
+  if (it) nvs_release_iterator(it);
+  p.end();
+  return n ? t : String();
+}
+// forzar = él guardó en Ajustes (la copia pasa a ser lo que hay). Sin forzar, una memoria sin redes
+// no reemplaza una copia que sí las tiene (así una memoria borrada no se lleva la copia buena).
+void respaldarTodo(bool forzar) {
+  if (!archivosListos()) return;
+  String t = textoCopiaCompleta(); if (!t.length()) return;
+  String viejo; if (LittleFS.exists("/ajustes_copia.txt")) { File f = LittleFS.open("/ajustes_copia.txt", "r"); if (f) { while (f.available()) viejo += (char)f.read(); f.close(); } }
+  if (viejo == t) return;
+  if (!forzar && viejo.indexOf("s|ssid|") >= 0 && t.indexOf("s|ssid|") < 0) { Serial.println("[Ajustes] la memoria no tiene redes: no se toca la copia completa"); return; }
+  if (escribirArchivo("/ajustes_copia.txt", t.c_str(), t.length())) Serial.println("[Ajustes] copia completa de los ajustes al día");
+}
+bool copiaCompletaRepuesta = false;
+// Al arrancar, ANTES de leer los ajustes: si la memoria quedó vacía (o sin redes) y hay copia,
+// se repone todo lo que falte. Lo que ya está en la memoria no se toca.
+int restaurarCopiaCompleta() {
+  { Preferences p; p.begin("tablero", true); bool vacia = !p.isKey("ajver"); bool red = false;
+    for (const char* k : {"ssid", "ssid2", "ssid3", "ssid4"}) if (p.isKey(k) && p.getString(k, "").length()) red = true;
+    p.end(); if (!vacia && red) return 0; }
+  if (!archivosListos() || !LittleFS.exists("/ajustes_copia.txt")) return 0;
+  String t; { File f = LittleFS.open("/ajustes_copia.txt", "r"); if (!f) return 0; while (f.available()) t += (char)f.read(); f.close(); }
+  Preferences p; p.begin("tablero", false); int n = 0, i = 0;
+  while (i < (int)t.length()) {
+    int f = t.indexOf('\n', i); if (f < 0) f = t.length();
+    String l = t.substring(i, f); i = f + 1;
+    if (l.length() < 4 || l[0] == '#' || l[1] != '|') continue;
+    int s2 = l.indexOf('|', 2); if (s2 < 0) continue;
+    String k = l.substring(2, s2), v = l.substring(s2 + 1);
+    if (!k.length() || k.length() > 15 || p.isKey(k.c_str())) continue;
+    bool ok = false; char tp = l[0];
+    if (tp == 'i') ok = p.putInt(k.c_str(), v.toInt()) > 0;
+    else if (tp == 'u') ok = p.putUInt(k.c_str(), (uint32_t)strtoul(v.c_str(), nullptr, 10)) > 0;
+    else if (tp == 'c') ok = p.putUChar(k.c_str(), (uint8_t)v.toInt()) > 0;
+    else if (tp == 's') { uint8_t b[1024]; size_t L = deHex(v, b, sizeof b - 1); b[L] = 0; ok = p.putString(k.c_str(), String((const char*)b)) == L; }
+    else if (tp == 'x') { uint8_t b[256]; size_t L = deHex(v, b, sizeof b); ok = L && p.putBytes(k.c_str(), b, L) == L; }
+    if (ok) n++;
+  }
+  p.end();
+  copiaCompletaRepuesta = n > 0;
+  if (n) Serial.printf("[Ajustes] la memoria de ajustes amaneció vacía: se repusieron %d ajustes de la copia completa\n", n);
+  return n;
 }
 int cargarAjustesTexto(const String& txt, String& desconocidos);   // web.h
 bool respaldoRecuperado = false;
