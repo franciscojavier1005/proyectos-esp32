@@ -43,6 +43,23 @@ static const char FORM_BORRAR_MEMORIA[] PROGMEM =
   "<label><input type='checkbox' name='seguro' value='1'> Sí, borrar todos los ajustes de esta placa</label><br>"
   "<button>Borrar la memoria y reiniciar</button></form>";
 void respaldarAjustes();                           // cache.h (2.0.16)
+void borrarRespaldo(); String usoMemoriaAjustes(); bool hayRedEnAJ(); int redesDesdeTexto(const String& txt); String listaRedesAJ(bool json);   // cache.h (2.0.18)
+extern bool redesDelRespaldo;
+// 2.0.18: prueba de la memoria de ajustes para saber por qué no conserva un dato
+String diagnosticoMemoria() {
+  String d = "versión " VERSION;
+  { Preferences p; bool b = p.begin("tablero", false); d += b ? ", la memoria abre" : ", la memoria NO abre";
+    if (b) { size_t w = p.putString("zprueba", "abc123"); String r = p.getString("zprueba", ""); p.remove("zprueba");
+             d += ", prueba 1: escribió " + String((int)w) + " y leyó «" + r + "»"; p.end(); } }
+  nvs_handle_t h; esp_err_t e = nvs_open("tablero", NVS_READWRITE, &h);
+  if (e == ESP_OK) {
+    esp_err_t s = nvs_set_str(h, "zprueba2", "abc123"); esp_err_t c = nvs_commit(h);
+    char buf[16] = ""; size_t len = sizeof buf; esp_err_t g = nvs_get_str(h, "zprueba2", buf, &len);
+    d += ", prueba 2: " + String(esp_err_to_name(s)) + " / " + String(esp_err_to_name(c)) + " / " + String(esp_err_to_name(g)) + " «" + String(buf) + "»";
+    nvs_erase_key(h, "zprueba2"); nvs_commit(h); nvs_close(h);
+  } else d += ", prueba 2 no abre: " + String(esp_err_to_name(e));
+  return d + ", " + usoMemoriaAjustes();
+}
 // 2.0.12 (pedido suyo: no volver a escribir lo mismo en cada placa): un archivo de texto
 // «ajustes_placas.txt» con líneas nombre=valor, el mismo para los tableros y la matriz. Se sube
 // desde Ajustes (botón «Cargar ajustes desde archivo») o lo manda el programa de la Mac. Las
@@ -613,18 +630,40 @@ static void guardar() {
   }
   auto a = [](const char* n) { return servidor.hasArg(n) ? servidor.arg(n) : String(); };
   String h = FPSTR(CSS);
+  bool escribioRed = a("ssid").length() + a("ssid2").length() + a("ssid3").length() + a("ssid4").length();
+  // 2.0.18: las redes escritas pasan siempre al archivo de respaldo, aunque la memoria de ajustes no las acepte
+  String textoRedes = "red1=" + a("ssid") + "\nclave1=" + a("wclave") + "\nred2=" + a("ssid2") + "\nclave2=" + a("wclave2") +
+                      "\nred3=" + a("ssid3") + "\nclave3=" + a("wclave3") + "\nred4=" + a("ssid4") + "\nclave4=" + a("wclave4") + "\n";
   if (fallosGuardado) {                             // 2.0.7: no reinicia como si todo hubiera quedado
+    cargarAjustes(); bool redesEnArchivo = false;
+    if (escribioRed) { redesDesdeTexto(textoRedes); if (hayRedEnAJ()) { respaldarAjustes(); redesEnArchivo = true; } }
     h += "<h1>No se guardó todo</h1><p>La memoria de ajustes de la placa no aceptó " + String(fallosGuardado) +
-         " dato(s): " + fallosClaves + ". " + usoMemoriaAjustes() + ". Ya se borraron los historiales (" + String(liberadas) + ") y se intentó otra vez. "
-         "El tablero NO se reinicia.</p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
+         " dato(s): " + fallosClaves + ". " + usoMemoriaAjustes() + ". Ya se borraron los historiales (" + String(liberadas) + ") y se intentó otra vez.</p>";
+    if (redesEnArchivo) {
+      h += "<p><b>Las redes sí quedaron</b> en el archivo de respaldo de la placa y el tablero las usa igual:</p><ul>" + listaRedesAJ(false) +
+           "</ul><p>El tablero se reinicia en 2 segundos para conectarse.</p><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
+      servidor.send(200, "text/html", h); reiniciarPronto = true; reiniciarEn = millis() + 2000; return;
+    }
+    h += "<p>El tablero NO se reinicia.</p><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
     servidor.send(200, "text/html", h); return;
   }
   h += F("<h1>Guardado</h1><p>El tablero se reinicia en 2 segundos. Si cambió la red Wi-Fi, búsquelo con la nueva IP que muestra la pantalla.</p>");
-  { String l; for (int i = 0; i < 4; i++) { String n; bool c = false; if (redGuardadaEnPlaca(i, &n, &c)) l += "<li>" + esc(n) + (c ? " (con clave)" : " (sin clave)") + "</li>"; }   // 2.0.10: leídas de la memoria
-    h += l.length() ? "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + l + "</ul>" : String("<p><b>Ojo:</b> la placa no tiene ninguna red guardada.</p>"); }
+  String l; for (int i = 0; i < 4; i++) { String n; bool c = false; if (redGuardadaEnPlaca(i, &n, &c)) l += "<li>" + esc(n) + (c ? " (con clave)" : " (sin clave)") + "</li>"; }   // 2.0.10: leídas de la memoria
+  cargarAjustes();
+  // 2.0.18: si la memoria no conservó las redes escritas, el tablero las usa igual desde el archivo de respaldo
+  if (!l.length() && escribioRed) redesDesdeTexto(textoRedes);
+  if (!escribioRed && !l.length()) borrarRespaldo();   // él dejó las redes vacías a propósito
+  respaldarAjustes();                              // 2.0.16: la copia de respaldo queda al día
+  if (l.length()) h += "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + l + "</ul>";
+  else if (escribioRed && hayRedEnAJ())
+    h += "<p>Redes guardadas en el archivo de respaldo de la placa (la memoria de ajustes no las conservó, pero el tablero las usa igual):</p><ul>" + listaRedesAJ(false) +
+         "</ul><p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
+  else if (escribioRed)
+    h += "<p><b>Ojo:</b> escribiste una red, pero la placa no la pudo guardar en ningún lado. Copia este mensaje y envíalo para revisarlo: " + esc(diagnosticoMemoria()) + ".</p>";
+  else h += F("<p><b>Ojo:</b> la placa no tiene ninguna red guardada porque los campos de red iban vacíos (después de borrar la memoria o de cargar con Erase quedan en blanco). "
+              "Escribe al menos una red con su clave y guarda otra vez, o usa <b>Cargar ajustes desde archivo</b> con tu ajustes_placas.txt.</p>");
   if (a("webclave").length() && a("webclave").length() < 8) h += F("<p>La clave nueva tenía menos de 8 caracteres y NO se cambió.</p>");
   servidor.send(200, "text/html", h);
-  cargarAjustes(); respaldarAjustes();             // 2.0.16: la copia de respaldo queda al día
   reiniciarPronto = true; reiniciarEn = millis() + 2000;
 }
 
@@ -705,8 +744,12 @@ void webIniciar() {
     int n = cargarAjustesTexto(txt, desc); int liberadas = 0;
     if (fallosGuardado) { liberadas = liberarHistoriales(); fallosGuardado = 0; fallosClaves = ""; desc = ""; n = cargarAjustesTexto(txt, desc); }
     bool json = servidor.hasArg("json");
+    cargarAjustes(); redesDesdeTexto(txt);           // 2.0.18: las redes del archivo quedan en uso aunque la memoria no las conserve
+    if (hayRedEnAJ()) respaldarAjustes();
     String redes; for (int i = 0; i < 4; i++) { String nm; bool c = false; if (redGuardadaEnPlaca(i, &nm, &c)) { if (redes.length()) redes += json ? "," : ""; redes += json ? ("\"" + textoJson(nm) + "\"") : ("<li>" + esc(nm) + (c ? " (con clave)" : " (sin clave)") + "</li>"); } }
-    bool reiniciar = servidor.hasArg("reiniciar") && !fallosGuardado && n > 0;
+    bool soloArchivo = !redes.length() && hayRedEnAJ();   // 2.0.18
+    if (soloArchivo) redes = listaRedesAJ(json);
+    bool reiniciar = servidor.hasArg("reiniciar") && (!fallosGuardado || soloArchivo) && (n > 0 || soloArchivo);
     if (json) {
       servidor.send(200, "application/json", "{\"version\":\"" VERSION "\",\"guardados\":" + String(n) + ",\"fallos\":" + String(fallosGuardado) +
         ",\"no_guardados\":\"" + textoJson(fallosClaves) + "\",\"desconocidos\":\"" + textoJson(desc) + "\",\"redes\":[" + redes + "],\"reinicia\":" + (reiniciar ? "true" : "false") + "}");
@@ -715,11 +758,13 @@ void webIniciar() {
       if (fallosGuardado) h += "<h1>No se guardó todo</h1><p>No se guardaron: " + esc(fallosClaves) + ". " + usoMemoriaAjustes() + ".</p>" + String(FPSTR(FORM_BORRAR_MEMORIA));
       else if (!n) h += F("<h1>No había nada que guardar</h1><p>El archivo no trae datos (¿quedaron vacíos?). <a href='/ajustes'>Volver</a></p>");
       else h += "<h1>Ajustes cargados</h1><p>Se guardaron " + String(n) + " datos" + (liberadas ? " (se borraron historiales para hacer espacio)" : "") + ". La placa se reinicia en 2 segundos.</p>";
-      if (redes.length()) h += "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>" + redes + "</ul>";
+      if (redes.length()) h += String(soloArchivo ? "<p>Redes guardadas en el archivo de respaldo de la placa (la memoria de ajustes no las conservó, pero el tablero las usa igual):</p><ul>"
+                                                  : "<p>Redes guardadas en la placa (leídas de la memoria):</p><ul>") + redes + "</ul>";
+      if (soloArchivo) h += "<p><small>Para revisar la memoria: " + esc(diagnosticoMemoria()) + ".</small></p>";
       if (desc.length()) h += "<p><small>Nombres que esta placa no usa: " + esc(desc) + ".</small></p>";
       servidor.send(200, "text/html", h);
     }
-    if (n > 0 && !fallosGuardado) { cargarAjustes(); respaldarAjustes(); }   // 2.0.16
+    if (n > 0 && !fallosGuardado) { cargarAjustes(); redesDesdeTexto(txt); respaldarAjustes(); }   // 2.0.16
     if (reiniciar) { reiniciarPronto = true; reiniciarEn = millis() + 2000; }
   });
   servidor.on("/borrar-memoria", HTTP_POST, [] {   // 2.0.11

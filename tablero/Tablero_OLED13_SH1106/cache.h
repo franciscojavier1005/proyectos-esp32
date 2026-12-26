@@ -100,6 +100,46 @@ bool restaurarRespaldo() {
   respaldoRecuperado = n > 0; return respaldoRecuperado;
 }
 
+// 2.0.18: las redes también viven en el archivo de respaldo (LittleFS), que no se toca al
+// actualizar. Si la memoria de ajustes no las conserva, el tablero las toma del archivo.
+void borrarRespaldo() { if (archivosListos() && LittleFS.exists("/respaldo.txt")) LittleFS.remove("/respaldo.txt"); }
+bool hayRedEnAJ() { return AJ.wifiSsid.length() || AJ.wifiSsid2.length() || AJ.wifiSsid3.length() || AJ.wifiSsid4.length(); }
+bool redesDelRespaldo = false;                    // el tablero usa redes que solo están en el archivo
+// Pone en AJ las redes del texto (red1=…, clave1=…) donde AJ no tiene esa red. Devuelve cuántas.
+int redesDesdeTexto(const String& txt) {
+  String* S[4] = {&AJ.wifiSsid, &AJ.wifiSsid2, &AJ.wifiSsid3, &AJ.wifiSsid4};
+  String* C[4] = {&AJ.wifiClave, &AJ.wifiClave2, &AJ.wifiClave3, &AJ.wifiClave4};
+  String red[4], cla[4]; int i = 0;
+  while (i < (int)txt.length()) {
+    int f = txt.indexOf('\n', i); if (f < 0) f = txt.length();
+    String l = txt.substring(i, f); i = f + 1; l.replace("\r", ""); l.trim();
+    int e = l.indexOf('='); if (e <= 0 || l[0] == '#') continue;
+    String k = l.substring(0, e), v = l.substring(e + 1); k.trim(); k.toLowerCase(); v.trim();
+    for (int j = 0; j < 4; j++) { if (k == "red" + String(j + 1)) red[j] = v; if (k == "clave" + String(j + 1)) cla[j] = v; }
+  }
+  int n = 0;
+  for (int j = 0; j < 4; j++) if (red[j].length() && !S[j]->length()) { *S[j] = red[j]; *C[j] = cla[j]; n++; }
+  return n;
+}
+bool aplicarRespaldoRedes() {
+  if (hayRedEnAJ() || !archivosListos() || !LittleFS.exists("/respaldo.txt")) return false;
+  String t; { File f = LittleFS.open("/respaldo.txt", "r"); if (!f) return false; while (f.available()) t += (char)f.read(); f.close(); }
+  int n = redesDesdeTexto(t); redesDelRespaldo = n > 0;
+  if (n) Serial.printf("[Ajustes] la memoria de ajustes no tiene redes: se usan %d del archivo de respaldo\n", n);
+  return n > 0;
+}
+// Lista de redes que el tablero va a usar (para las páginas), leídas de AJ
+String listaRedesAJ(bool json) {
+  const String* S[4] = {&AJ.wifiSsid, &AJ.wifiSsid2, &AJ.wifiSsid3, &AJ.wifiSsid4};
+  const String* C[4] = {&AJ.wifiClave, &AJ.wifiClave2, &AJ.wifiClave3, &AJ.wifiClave4};
+  String r;
+  for (int j = 0; j < 4; j++) if (S[j]->length()) {
+    if (json) { if (r.length()) r += ","; r += "\"" + textoJson(*S[j]) + "\""; }
+    else r += "<li>" + esc(*S[j]) + (C[j]->length() ? " (con clave)" : " (sin clave)") + "</li>";
+  }
+  return r;
+}
+
 void cargarCopia() {
   static CopiaDatos c;                     // estática: no gasta pila
   if (leerArchivo("/copia.bin", &c, sizeof(c)) && c.version == CACHE_VERSION && c.firma == firmaAjustes()) {
