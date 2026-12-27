@@ -1008,7 +1008,7 @@ static inline float redondearArriba(float v, float paso) {
 // noviembre, a las 2:00 locales), Cuba (como EE. UU., a las 0:00 y 1:00 locales; en 2026-2027 sigue la
 // tabla mundial de husos tzdata 2026f, que no atrasa el reloj en nov-2026), Chile (1.er domingo
 // de septiembre a 1.er domingo de abril). México, Brasil, Argentina, Perú, Asia: sin horario de verano.
-enum ReglaVerano : uint8_t { RV_NINGUNO, RV_EUROPA, RV_EEUU, RV_CUBA, RV_CHILE };
+enum ReglaVerano : uint8_t { RV_NINGUNO, RV_EUROPA, RV_EEUU, RV_CUBA, RV_CHILE, RV_AUSTRALIA, RV_ISRAEL, RV_EGIPTO };   // 2.0.33: Sídney, Tel Aviv y El Cairo
 static inline long long diasCivil(int a, int m, int d) {          // días desde 1970-01-01
   a -= m <= 2; long long era = (a >= 0 ? a : a - 399) / 400; long long ae = a - era * 400;
   long long dda = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1; long long dde = ae * 365 + ae / 4 - ae / 100 + dda;
@@ -1030,6 +1030,14 @@ static inline int desfaseZona(long long utc, int baseMin, uint8_t regla) {
                       // tzdata 2026f: Cuba no atrasa el reloj en noviembre de 2026; sigue en verano hasta noviembre de 2027
                       if ((a == 2026 && utc >= i) || (a == 2027 && utc < f)) ver = true; break; }
     case RV_CHILE:  { long long f = domingoN(a, 4, 1) * 86400 + 3 * 3600, i = domingoN(a, 9, 1) * 86400 + 4 * 3600; ver = utc < f || utc >= i; break; }   // hemisferio sur
+    // 2.0.33: Sídney (de 2:00 del 1er domingo de octubre a 3:00 del 1er domingo de abril), Israel (viernes antes
+    // del último domingo de marzo a las 2:00, hasta el último domingo de octubre a las 2:00) y Egipto (último
+    // viernes de abril a las 0:00, hasta el último jueves de octubre a las 24:00). Revisadas con tzdata.
+    case RV_AUSTRALIA: { long long f = domingoN(a, 4, 1) * 86400 + 3 * 3600 - (baseMin + 60) * 60LL, i = domingoN(a, 10, 1) * 86400 + 2 * 3600 - baseMin * 60LL; ver = utc < f || utc >= i; break; }
+    case RV_ISRAEL:    { long long i = (domingoN(a, 3, -1) - 2) * 86400 + 2 * 3600 - baseMin * 60LL, f = domingoN(a, 10, -1) * 86400 + 2 * 3600 - (baseMin + 60) * 60LL; ver = utc >= i && utc < f; break; }
+    case RV_EGIPTO:    { long long vi = diasCivil(a, 5, 1) - 1; while (diaSemanaCivil(vi) != 5) vi--;     // último viernes de abril
+                         long long ju = diasCivil(a, 11, 1) - 1; while (diaSemanaCivil(ju) != 4) ju--;     // último jueves de octubre
+                         long long i = vi * 86400 - baseMin * 60LL, f = (ju + 1) * 86400 - (baseMin + 60) * 60LL; ver = utc >= i && utc < f; break; }
     default: break;
   }
   return baseMin + (ver ? 60 : 0);

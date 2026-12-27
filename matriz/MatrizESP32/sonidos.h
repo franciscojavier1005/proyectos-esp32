@@ -42,9 +42,9 @@ static void pausaZ(uint32_t ms) { uint32_t t0 = millis(); while (millis() - t0 <
 // 2.0.31 (26-dic, pedido suyo): volumen de melodías y avisos en Ajustes (10 a 100 %). El pasivo suena con PWM
 // propio (LEDC, 10 bits): el volumen es el ancho del pulso (50 % = todo el volumen). Sismo y tsunami, siempre a
 // todo volumen. El activo solo prende o apaga: no se le puede bajar el volumen.
-extern int volumenZ; extern bool sonandoUrgente;
+extern int volumenZ; extern bool sonandoUrgente; extern bool volSuave;   // 2.0.33: volSuave = siesta, bajito
 static bool zLedcListo = false;
-static inline uint32_t zDuty() { int v = sonandoUrgente ? 100 : volumenZ; if (v >= 100) return 512; if (v < 10) v = 10;
+static inline uint32_t zDuty() { int v = sonandoUrgente ? 100 : volSuave ? volumenZ * SIESTA_VOL_PCT / 100 : volumenZ; if (v >= 100) return 512; if (v < 5) v = 5;
   uint32_t d = 512UL * v * v / 10000UL; return d < 3 ? 3 : d; }   // al cuadrado: la mitad del volumen suena como la mitad
 static void zTono(int pin, unsigned f) {
   if (pin < 0) return;
@@ -88,6 +88,19 @@ static void barridoPiezo(int desde, int hasta, int ms) {
   zOff();
 }
 #define N_NOTAS(x) ((int)(sizeof(x) / sizeof((x)[0])))
+// 2.0.33 (27-dic, como el tablero 2.0.32): la hora en punto todo el año. Fuera de Navidad rotan tres
+// melodías (escuchadas por él en audio); en la siesta, dos relajantes, bajito. Las mismas notas del tablero.
+static const Nota HORA_WESTMINSTER[] = {{1661,400},{0,60},{1480,400},{0,60},{1319,400},{0,60},{988,800},{0,300},
+                                        {1319,400},{0,60},{1480,400},{0,60},{1661,400},{0,60},{1319,800}};   // carillón de Westminster (dominio público)
+static const Nota HORA_ARPEGIO[]     = {{1047,180},{0,40},{1319,180},{0,40},{1568,180},{0,40},{2093,450},{0,150},{2093,250}};
+static const Nota HORA_DINGDONG[]    = {{1568,450},{0,80},{1319,650},{0,250},{1568,450},{0,80},{1319,800}};
+static const Nota SIESTA_CUNA[]      = {{659,300},{0,70},{659,300},{0,70},{784,900},{0,70},{659,300},{0,70},{659,300},{0,70},{784,900},{0,250},
+                                        {659,300},{0,70},{784,300},{0,70},{1047,600},{0,70},{988,600},{0,70},{880,600},{0,70},{880,600},{0,70},{784,1000}};   // canción de cuna de Brahms (dominio público)
+static const Nota SIESTA_CAMPANAS[]  = {{1047,900},{0,200},{784,900},{0,200},{659,1300}};
+struct MelodiaHora { const char* nombre; const Nota* m; int n; };
+static const MelodiaHora MEL_HORA5[] = {{"Carillón de Westminster", HORA_WESTMINSTER, N_NOTAS(HORA_WESTMINSTER)}, {"Arpegio de reloj", HORA_ARPEGIO, N_NOTAS(HORA_ARPEGIO)},
+                                        {"Ding-dong", HORA_DINGDONG, N_NOTAS(HORA_DINGDONG)},
+                                        {"Canción de cuna (Brahms)", SIESTA_CUNA, N_NOTAS(SIESTA_CUNA)}, {"Campanadas lentas", SIESTA_CAMPANAS, N_NOTAS(SIESTA_CAMPANAS)}};
 
 // ------------------------- melodías -------------------------
 // Himno de la alegría (Beethoven, 9.ª sinfonía, dominio público): igual que antes

@@ -183,7 +183,8 @@
 int luzTipo = LUZ_TIPO_DEF, luzSeg = LUZ_SEG_DEF, luzBrillo = LUZ_BRILLO_DEF;   // 2.0.21 (luz.h las usa)
 bool zumbadorActivo = ZUMBADOR_ACTIVO_DEF;    // 2.0.15 (sonidos.h la usa)
 int zumbadorModo = ZUMBADOR_MODO_DEF;        // 2.0.25: 0 pasivo, 1 activo, 2 los dos
-int volumenZ = 100; bool sonandoUrgente = false;   // 2.0.31: volumen de melodías y avisos (sismo y tsunami, siempre 100 %)
+int volumenZ = 100; bool sonandoUrgente = false; bool volSuave = false;   // 2.0.33: volSuave = siesta
+int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.33: minutos desde medianoche   // 2.0.31: volumen de melodías y avisos (sismo y tsunami, siempre 100 %)
 #include "sonidos.h"
 #include "luz.h"           // 2.0.21: LED RGB de 4 patas
 #include "fecha.h"         // 1.7: fecha y festivos de Colombia
@@ -194,7 +195,7 @@ int volumenZ = 100; bool sonandoUrgente = false;   // 2.0.31: volumen de melodí
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.32"
+#define VERSION "2.0.33"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -293,7 +294,7 @@ static const ClaveR CLAVES_RESPALDO[] = {
   {"inflm",'s'},{"liga1",'s'},{"liga2",'s'},{"urlact",'s'},{"usuram",'s'},{"webclave",'s'},
   {"ahorro",'i'},{"atenm",'i'},{"bnoche",'i'},{"brillo",'i'},{"cacseg",'i'},{"eqv",'i'},{"fichd",'i'},{"nochem",'i'},{"sildm",'i'},
   {"silhm",'i'},{"temasv",'i'},{"vel",'i'},{"wpot",'i'},{"luztipo",'i'},{"luzseg",'i'},{"luzbri",'i'},
-  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},{"vol",'i'},
+  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},{"vol",'i'},{"sied",'i'},{"sieh",'i'},
   {"brusco",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"cacsum",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
   {"infl",'f'},{"infla",'f'},{"popcdt",'f'},{"poplib",'f'},{"tbr",'f'},{"usura",'f'}};
 bool respaldoRecuperado = false; int respaldoDatos = 0; bool urlCambiada = false;   // 2.0.31
@@ -437,17 +438,21 @@ void cargarAjustes() {
   AJ.urlAct = p.getString("urlact", URL_ACTUALIZA_DEF); AJ.urlAct.trim();
   // 2.0.31 (26-dic, pedido suyo): la prueba por GitHub salió bien dos veces; si quedó la carpeta de prueba
   // (o vacía), se cambia sola a la normal, sin pegar nada
-  if (!AJ.urlAct.length() || AJ.urlAct.indexOf("/matriz/prueba-ota") >= 0) {
-    AJ.urlAct = URL_ACTUALIZA_DEF; urlCambiada = true;
-    Preferences q; q.begin("matriz", false); q.putString("urlact", AJ.urlAct); q.end();
+  // 2.0.33: ese cambio se hace UNA sola vez (marca "urlmig"); después la carpeta de prueba puesta a mano se respeta
+  if (!p.getBool("urlmig", false)) {
+    Preferences q; q.begin("matriz", false);
+    if (!AJ.urlAct.length() || AJ.urlAct.indexOf("/matriz/prueba-ota") >= 0) { AJ.urlAct = URL_ACTUALIZA_DEF; urlCambiada = true; q.putString("urlact", AJ.urlAct); }
+    q.putBool("urlmig", true); q.end();
   }
+  if (!AJ.urlAct.length()) AJ.urlAct = URL_ACTUALIZA_DEF;
   AJ.autoAct = p.getBool("autoact2", false);   // 2.0.14; 2.0.23: casilla nueva, apagada de fábrica hasta probar que los ajustes se conservan
   AJ.liga1 = p.getString("liga1", LIGA1_DEF); AJ.liga2 = p.getString("liga2", LIGA2_DEF); AJ.fichDias = constrain(p.getInt("fichd", FICHAJES_DIAS_DEF), 0, 180);   // 2.0.16
   AJ.saludo = p.getString("nsalu", SALUDO_DEF); AJ.nino = p.getString("nnino", NINO_DEF); AJ.cocina = p.getString("ncoci", COCINA_DEF); AJ.perro = p.getString("nperr", PERRO_DEF);   // 2.0.16
   if (!AJ.saludo.length()) AJ.saludo = SALUDO_DEF; if (!AJ.cocina.length()) AJ.cocina = COCINA_DEF; if (!AJ.perro.length()) AJ.perro = PERRO_DEF;
   AJ.zumbActivo = p.getBool("zactivo", ZUMBADOR_ACTIVO_DEF);   // 2.0.15
   zumbadorModo = constrain(p.getInt("zmodo", AJ.zumbActivo ? 1 : ZUMBADOR_MODO_DEF), 0, 2);
-  volumenZ = constrain(p.getInt("vol", 100), 10, 100);   // 2.0.31   // 2.0.25: sin elegir, lo de antes
+  volumenZ = constrain(p.getInt("vol", 100), 10, 100);   // 2.0.31
+  siestaDesde = constrain(p.getInt("sied", SIESTA_DESDE_DEF), 0, 1439); siestaHasta = constrain(p.getInt("sieh", SIESTA_HASTA_DEF), 0, 1439);   // 2.0.33   // 2.0.25: sin elegir, lo de antes
   zumbadorActivo = zumbadorModo == 1; AJ.zumbActivo = zumbadorActivo;
   luzTipo = constrain(p.getInt("luztipo", LUZ_TIPO_DEF), 0, 2); luzSeg = constrain(p.getInt("luzseg", LUZ_SEG_DEF), 3, 120);   // 2.0.21
   luzBrillo = constrain(p.getInt("luzbri", LUZ_BRILLO_DEF), 1, 100);
@@ -693,14 +698,26 @@ char versoRed[400] = ""; const char* versoRedCita = ""; long versoRedDia = -1;
 // 2.0.10: las ciudades del mundo llevan su huso horario (minutos frente a la hora universal y regla de verano)
 struct Ciudad { const char* nombre; float lat, lon; int16_t zonaMin = -300; uint8_t regla = RV_NINGUNO;
                 float temp = NAN, tmax = NAN, tmin = NAN, prob = NAN; int cod = -1; bool dia = true; };
+// 2.0.33 (27-dic, como el tablero 2.0.32): 24 ciudades por continentes y 6 de reserva (si una no trae datos,
+// entra una de reserva en su lugar). Husos revisados con tzdata 2026-2029.
 Ciudad ciudades[] = { {"Bogotá", 4.711, -74.072}, {"Medellín", 6.244, -75.581}, {"Cali", 3.452, -76.532}, {"Pasto", 1.214, -77.281},
                       {"Pereira", 4.813, -75.696},
-                      {"Buenos Aires", -34.604, -58.382, -180}, {"Lima", -12.046, -77.043, -300}, {"Brasilia", -15.794, -47.882, -180},
-                      {"São Paulo", -23.551, -46.633, -180}, {"Río de Janeiro", -22.907, -43.173, -180},   // 2.0
-                      {"Ciudad de México", 19.433, -99.133, -360}, {"San José, Costa Rica", 9.928, -84.091, -360}, {"La Habana", 23.113, -82.366, -300, RV_CUBA},
-                      {"Nueva York", 40.713, -74.006, -300, RV_EEUU}, {"París", 48.857, 2.352, 60, RV_EUROPA}, {"Madrid", 40.417, -3.704, 60, RV_EUROPA},
-                      {"Tokio", 35.690, 139.692, 540}, {"Pekín", 39.904, 116.407, 480}, {"Seúl", 37.567, 126.978, 540} };
-const int N_CIUDADES = sizeof(ciudades) / sizeof(ciudades[0]);
+                      // América
+                      {"Caracas", 10.481, -66.904, -240}, {"Lima", -12.046, -77.043, -300}, {"Brasilia", -15.794, -47.882, -180},
+                      {"São Paulo", -23.551, -46.633, -180}, {"Río de Janeiro", -22.907, -43.173, -180}, {"Buenos Aires", -34.604, -58.382, -180},
+                      {"San José, Costa Rica", 9.928, -84.091, -360}, {"Ciudad de México", 19.433, -99.133, -360}, {"La Habana", 23.113, -82.366, -300, RV_CUBA},
+                      {"Nueva York", 40.713, -74.006, -300, RV_EEUU},
+                      // Europa
+                      {"Londres", 51.507, -0.128, 0, RV_EUROPA}, {"París", 48.857, 2.352, 60, RV_EUROPA}, {"Madrid", 40.417, -3.704, 60, RV_EUROPA},
+                      {"Múnich", 48.137, 11.575, 60, RV_EUROPA}, {"Moscú", 55.756, 37.617, 180},
+                      // Asia y Oceanía
+                      {"Tokio", 35.690, 139.692, 540}, {"Pekín", 39.904, 116.407, 480}, {"Seúl", 37.567, 126.978, 540}, {"Sídney", -33.869, 151.209, 600, RV_AUSTRALIA},
+                      // de reserva
+                      {"Nueva Delhi", 28.614, 77.209, 330}, {"Tel Aviv", 32.085, 34.782, 120, RV_ISRAEL}, {"Teherán", 35.689, 51.389, 210},
+                      {"Pretoria", -25.747, 28.188, 120}, {"El Cairo", 30.044, 31.236, 120, RV_EGIPTO}, {"Roma", 41.903, 12.496, 60, RV_EUROPA} };
+#define N_RESERVA 6
+const int N_CIUDADES_TOTAL = sizeof(ciudades) / sizeof(ciudades[0]);
+const int N_CIUDADES = N_CIUDADES_TOTAL - N_RESERVA;   // las de la rueda; las de reserva van al final
 #define N_COLOMBIA 5            // las de Colombia van primero
 #define MUNDO_POR_VUELTA 4      // de las del mundo salen 4 en cada vuelta, por turnos
 float temp = NAN, humedad = NAN, lluviaProb = NAN; int codCielo = -1;
@@ -944,7 +961,7 @@ bool bajarGrupoCiudades(int desde, int hasta) {
   return alguno;
 }
 bool bajarCiudades() { return bajarGrupoCiudades(0, N_COLOMBIA); }
-bool bajarMundo() { return bajarGrupoCiudades(N_COLOMBIA, N_CIUDADES); }
+bool bajarMundo() { return bajarGrupoCiudades(N_COLOMBIA, N_CIUDADES_TOTAL); }   // 2.0.33: con las de reserva
 // Lluvia de ayer medida por el IDEAM en su estación automática de Tumaco (datos.gov.co, oficial)
 bool bajarLluviaAyer() {    // ayer y los últimos 5 días, sumas diarias
   time_t a = time(nullptr); if (a < 1700000000) return false;
@@ -1134,7 +1151,7 @@ long diaLocal() { time_t a = time(nullptr); return a < 1700000000 ? 0 : (long)((
 bool esDeDia(int minuto) { return minuto < 0 || (minuto >= solSaleMin && minuto < solPoneMin); }
 #define MAX_AVISOS 4
 // urgente = sismo o tsunami: pasa también de noche. Los demás esperan a la mañana.
-struct Aviso { char t[260]; bool urgente; Sonido son; char rot[16]; bool rotAuto; };   // 2.0.28: rotAuto = rótulo puesto por la matriz   // 1.6: textos largos completos; 2.0.6: rótulo que parpadea
+struct Aviso { char t[260]; bool urgente; Sonido son; char rot[16]; bool rotAuto; bool unaVez; };   // 2.0.33: unaVez = pasa una sola vez (la IP del botón BOOT)   // 2.0.28: rotAuto = rótulo puesto por la matriz   // 1.6: textos largos completos; 2.0.6: rótulo que parpadea
 Aviso avisos[MAX_AVISOS]; int nAvisos = 0; Aviso avisoMostrado;   // 1.4: el que está pasando (copia)
 // 2.0: cuál aviso pasa ahora: la alerta de tsunami siempre primero; luego el sismo; luego lo demás,
 // en orden de llegada (de noche solo los urgentes). -1 si no hay. Se llama con el candado de avisos.
@@ -1172,7 +1189,7 @@ void nuevoAviso(const char* t, bool urgente = false, Sonido son = SON_NADA, cons
   }
   aMatriz(t, avisos[nAvisos].t, sizeof(avisos[0].t)); avisos[nAvisos].urgente = urgente; avisos[nAvisos].son = son;
   if (rotulo) aMatriz(rotulo, avisos[nAvisos].rot, sizeof(avisos[0].rot)); else avisos[nAvisos].rot[0] = 0;
-  avisos[nAvisos].rotAuto = false;
+  avisos[nAvisos].rotAuto = false; avisos[nAvisos].unaVez = false;
   if (!rotulo) { const char* r = rotuloDeSonido(son);   // 2.0.28: todo aviso con melodía trae su rótulo corto, que parpadea mientras suena
     if (r) { aMatriz(r, avisos[nAvisos].rot, sizeof(avisos[0].rot)); avisos[nAvisos].rotAuto = true; } }
   nAvisos++;
@@ -1617,7 +1634,7 @@ struct CopiaMatriz {
   float tasaBrOf, tasaBrOfAnt, usuraOf, ibcOf, libOf, cdtOf; bool libEsPopular; char usuraOfMes[6];
   float temp, humedad, lluviaProb, presion, prob3[3], lluvia5, tMax, tMin, sensacion, viento, uv, lluviaProxHora, lluviaAyer;
   int codCielo, solSaleMin, solPoneMin; char amanecer[8], atardecer[8]; HoraPron pronH[N_HORAS];
-  struct { float temp, tmax, tmin, prob; int cod; bool dia; } ciudad[N_CIUDADES];
+  struct { float temp, tmax, tmin, prob; int cod; bool dia; } ciudad[N_CIUDADES_TOTAL];
   Extremo pleamar, bajamar; bool hayPleamar, hayBajamar;
   Sismo sismo; bool haySismo, sismoOficial;
   char f1txt[90]; long long f1fecha;
@@ -1630,7 +1647,7 @@ uint32_t firmaCopia() {
   auto mezclar = [&](const char* t) { for (const char* c = t; *c; c++) { h ^= (uint8_t)*c; h *= 16777619u; } h ^= '|'; h *= 16777619u; };
   for (int i = 0; i < N_COTIZ; i++) mezclar(cotiz[i].sim);
   for (int i = 0; i < N_DIV; i++) mezclar(divs[i].sim);
-  return h ^ (uint32_t)(N_COTIZ * 131 + N_DIV * 7 + N_CRIPTO + N_CIUDADES * 1009 + N_MAR * 65537);
+  return h ^ (uint32_t)(N_COTIZ * 131 + N_DIV * 7 + N_CRIPTO + N_CIUDADES_TOTAL * 1009 + N_MAR * 65537);
 }
 uint32_t firmaTemas() { uint32_t h = 2166136261u; for (int i = 0; i < nTemas; i++) for (const char* c = temas[i].nombre; *c; c++) { h ^= (uint8_t)*c; h *= 16777619u; } return h ^ nTemas; }
 long long copiaGuardada = 0;     // hora de la copia que se cargó al encender (0 = ninguna)
@@ -1663,7 +1680,7 @@ void cargarCopia() {
     lluviaProxHora = c.lluviaProxHora; lluviaAyer = c.lluviaAyer; codCielo = c.codCielo; solSaleMin = c.solSaleMin; solPoneMin = c.solPoneMin;
     memcpy(amanecer, c.amanecer, sizeof(amanecer)); memcpy(atardecer, c.atardecer, sizeof(atardecer));
     for (int i = 0; i < N_HORAS; i++) pronH[i] = c.pronH[i];
-    for (int i = 0; i < N_CIUDADES; i++) { Ciudad& x = ciudades[i]; x.temp = c.ciudad[i].temp; x.tmax = c.ciudad[i].tmax; x.tmin = c.ciudad[i].tmin;
+    for (int i = 0; i < N_CIUDADES_TOTAL; i++) { Ciudad& x = ciudades[i]; x.temp = c.ciudad[i].temp; x.tmax = c.ciudad[i].tmax; x.tmin = c.ciudad[i].tmin;
                                            x.prob = c.ciudad[i].prob; x.cod = c.ciudad[i].cod; x.dia = c.ciudad[i].dia; }
     pleamar = c.pleamar; bajamar = c.bajamar; hayPleamar = c.hayPleamar; hayBajamar = c.hayBajamar;
     ultimoSismo = c.sismo; haySismo = c.haySismo; sismoOficial = c.sismoOficial;
@@ -1698,7 +1715,7 @@ void guardarCopia(bool conTitulares) {
   c.lluviaProxHora = lluviaProxHora; c.lluviaAyer = lluviaAyer; c.codCielo = codCielo; c.solSaleMin = solSaleMin; c.solPoneMin = solPoneMin;
   memcpy(c.amanecer, amanecer, sizeof(amanecer)); memcpy(c.atardecer, atardecer, sizeof(atardecer));
   for (int i = 0; i < N_HORAS; i++) c.pronH[i] = pronH[i];
-  for (int i = 0; i < N_CIUDADES; i++) { const Ciudad& x = ciudades[i]; c.ciudad[i] = {x.temp, x.tmax, x.tmin, x.prob, x.cod, x.dia}; }
+  for (int i = 0; i < N_CIUDADES_TOTAL; i++) { const Ciudad& x = ciudades[i]; c.ciudad[i] = {x.temp, x.tmax, x.tmin, x.prob, x.cod, x.dia}; }
   c.pleamar = pleamar; c.bajamar = bajamar; c.hayPleamar = hayPleamar; c.hayBajamar = hayBajamar;
   c.sismo = ultimoSismo; c.sismo.rumbo = nullptr; c.haySismo = haySismo; c.sismoOficial = sismoOficial;
   memcpy(c.f1txt, f1txt, sizeof(f1txt)); c.f1fecha = f1fecha;
@@ -2474,9 +2491,13 @@ bool armarMensajeBase(int k) {
         desde = N_COLOMBIA + (turnoMundo % nm); hasta = desde + MUNDO_POR_VUELTA;
         turnoMundo = (turnoMundo + MUNDO_POR_VUELTA) % nm;
       }
-      int hay = 0;                                            // 1.9: una parte por ciudad (con el estado en palabras)
+      int hay = 0, sigReserva = 0;                            // 1.9: una parte por ciudad (con el estado en palabras)
       for (int n = desde; n < hasta; n++) {
         int i = k == M_MUNDO ? N_COLOMBIA + (n - N_COLOMBIA) % (N_CIUDADES - N_COLOMBIA) : n;
+        if (isnan(ciudades[i].temp) && k == M_MUNDO) {        // 2.0.33: sin datos: entra una de reserva en su lugar
+          while (sigReserva < N_RESERVA && isnan(ciudades[N_CIUDADES + sigReserva].temp)) sigReserva++;
+          if (sigReserva < N_RESERVA) i = N_CIUDADES + sigReserva++;
+        }
         const Ciudad& x = ciudades[i]; if (isnan(x.temp)) continue;
         char una[140], mm[24] = "", ll[20] = "", es[32] = "";
         if (!isnan(x.tmax) && !isnan(x.tmin)) snprintf(mm, sizeof(mm), ", %.0f" GRADO "/%.0f" GRADO, x.tmax, x.tmin);
@@ -2614,8 +2635,19 @@ bool siguienteMensaje() {                            // 2.0.13: cuenta las panta
   if (retoPendiente >= 0 && AJ.familia) { pantallasReto++; if (armarRespuestaReto()) return true; }
   return siguienteMensaje0();
 }
+// 2.0.33 (como el tablero 2.0.32): el clima de Tumaco y la marea (luna) salen al menos cada 5 minutos, y el
+// dólar y el cacao cada 10, intercalados en la vuelta; nunca dos de estos seguidos (de noche no hay rueda).
+struct Frecuente { int8_t m; uint32_t cadaMs; uint32_t ultimo; };
+Frecuente FRECUENTES[] = { {M_TUMACO, 300000UL, 0}, {M_LUNA, 300000UL, 0}, {M_DOLAR, 600000UL, 0}, {M_CACAO, 600000UL, 0} };
+bool ultimoFrecuente = false;
+void marcarMostrado(int k) { for (Frecuente& f : FRECUENTES) if (f.m == k) f.ultimo = millis() | 1; }
 bool siguienteMensaje0() {
   BLOQUEAR_DATOS;                                    // 1.4: arma el mensaje sin que una descarga cambie un texto a mitad
+  if (!ultimoFrecuente) {
+    for (Frecuente& f : FRECUENTES)
+      if (f.ultimo && millis() - f.ultimo >= f.cadaMs && armarMensaje(f.m)) { f.ultimo = millis() | 1; ultimoFrecuente = true; return true; }
+  }
+  ultimoFrecuente = false;
   int vueltas = 0;
   while (vueltas < 3 * (int)(sizeof(RUEDA_COMPLETA) + sizeof(RUEDA_PRINCIPAL))) {
     int8_t it = itemRueda(posRueda);
@@ -2646,7 +2678,7 @@ bool siguienteMensaje0() {
       mostradosNot = revisadosNot = 0; avanzarRueda(); vueltas++; continue;
     }
     avanzarRueda(); vueltas++;
-    if (armarMensaje(it)) return true;
+    if (armarMensaje(it)) { marcarMostrado(it); return true; }
   }
   return false;
 }
@@ -2764,12 +2796,16 @@ char hora[12] = "", horaMostrada[12] = ""; int climaHora = 0;
 int fechaPaso = 0; uint32_t fechaParpadeo = 0; bool fechaCorre = false;
 bool enRondaNoche = false; uint32_t ultimaRondaNoche = 0;   // 1.9.2: los datos de noche, por intervalos   // 1.7: 0 falta la fecha, 1 parpadeó "¡Festivo!", 2 ya salió
 int villancicoTurno = 0; long villancicoHora = -1;
-// 1.7: ¿toca villancico? En los primeros 15 minutos de cada hora, una vez por hora, en la época
-bool villancicoToca() {
-  if (!AJ.villancicos || PIN_ZUMBADOR < 0) return false;
+// 2.0.33 (27-dic, como el tablero 2.0.32): ¿toca la hora en punto? En los primeros 5 minutos de cada hora,
+// una vez por hora, todo el año (en Navidad, villancico; el resto del año, las melodías de la hora).
+// 2.0.33: la siesta (franja de Ajustes; desde == hasta: sin siesta)
+bool enSiesta(int m) { int d = siestaDesde, h = siestaHasta; if (d == h || m < 0) return false; return d < h ? (m >= d && m < h) : (m >= d || m < h); }
+int melodiaPedida = -1;                                // 2.0.33: botones de Ajustes (0-2 de la hora, 3-4 de la siesta)
+bool horaToca() {
+  if (PIN_ZUMBADOR < 0) return false;
   time_t a = time(nullptr); if (a < 1700000000) return false;
   struct tm t; localtime_r(&a, &t);
-  if (!epocaVillancicos(t.tm_mon + 1, t.tm_mday) || t.tm_min >= 15) return false;
+  if (t.tm_min >= 5) return false;
   long h = (long)(a / 3600); if (h == villancicoHora) return false;
   villancicoHora = h; return true;
 }   // 1.1: 0 hora, 1 temperatura, 2 lluvia y humedad
@@ -2811,15 +2847,31 @@ bool avisoAlMomento() {
 // 2.0.28 (26-dic, pedido suyo): en la hora en punto (villancico de diciembre a Reyes) se corta lo que esté
 // pasando, la hora parpadea mientras suena la melodía y luego sigue exactamente lo que iba: la misma parte
 // del mensaje (desde su comienzo) o la hora. Antes esperaba a que la matriz volviera a la hora.
+// 2.0.33 (27-dic, como el tablero 2.0.32): todo el año. En Navidad (hasta Reyes, con la casilla de
+// villancicos) suena un villancico; el resto del año rotan Westminster, Arpegio de reloj y Ding-dong; en la
+// siesta (1:30 a 4 p. m. de fábrica) rotan la canción de cuna de Brahms y las campanadas lentas, bajito.
+// De noche no sale ni suena. Los botones de Ajustes tocan cualquiera de las cinco, a cualquier hora.
+int cualHora = 0, cualSiesta = 0; String ultimaHoraTocada;
 bool horaEnPunto() {
-  if (estado == E_AVISO || deNoche() || !villancicoToca()) return false;
+  int prueba = melodiaPedida;
+  if (estado == E_AVISO) return false;
+  if (prueba < 0 && (deNoche() || !horaToca())) return false;
+  melodiaPedida = -1;
+  if (escenaHasta) { escenaHasta = 0; anim.tipo = AN_NADA; }               // 2.0.33: la escena se corta antes de sonar (si no, tapaba el parpadeo)
   bool enTexto = estado == E_TEXTO && parteActual < nPartes;
   char hf[16]; horaFija(hf, sizeof(hf)); PANT.encender(true); PANT.fijo(hf);
   parpadeoSonando = millis() | 1; faseSonando = -1;
-  if (!zumbadorActivo) tocarVillancico(villancicoTurno++, PIN_ZUMBADOR);   // 2.0.15: el activo no hace melodías
-  else { zOn(0); pausaZ(120); zOff(); pausaZ(1500); }
+  time_t a = time(nullptr); struct tm t; localtime_r(&a, &t);
+  bool navidad = prueba < 0 && AJ.villancicos && epocaVillancicos(t.tm_mon + 1, t.tm_mday);
+  if (zumbadorActivo) { zOn(0); pausaZ(120); zOff(); pausaZ(1500); ultimaHoraTocada = "pitido"; }   // 2.0.15: el activo no hace melodías
+  else if (navidad) { tocarVillancico(villancicoTurno++, PIN_ZUMBADOR); ultimaHoraTocada = "villancico"; }
+  else {
+    bool sie = prueba >= 0 ? prueba >= 3 : enSiesta(minutoDelDia());
+    int k = prueba >= 0 ? prueba : sie ? 3 + (cualSiesta++ % 2) : (cualHora++ % 3);
+    volSuave = sie; notasLigadas(MEL_HORA5[k].m, MEL_HORA5[k].n); volSuave = false;
+    ultimaHoraTocada = MEL_HORA5[k].nombre; Serial.printf("[Hora] %s%s\n", MEL_HORA5[k].nombre, sie ? " (siesta, bajito)" : "");
+  }
   parpadeoSonando = 0; PANT.encender(true);
-  if (escenaHasta) { escenaHasta = 0; anim.tipo = AN_NADA; }               // 2.0.32
   if (enTexto) { parpadeoDesde = 0; mostrarParte(); }                     // la misma parte, desde su comienzo
   else entrarHora();
   return true;
@@ -2894,6 +2946,7 @@ void probarAviso() {
   if (AJ.webClave.length() && servidor.arg("wc") != AJ.webClave) { servidor.send(403, "text/plain", "Clave equivocada"); return; }
   String id = servidor.arg("p"); ultimaPrueba = "";
   for (const PruebaAj& x : PRUEBAS_AJ) if (id == x.id) { nuevoAviso(x.texto, true, x.son, x.rot); ultimaPrueba = x.boton; }   // urgente: también de noche
+  if (servidor.hasArg("h")) { int k = servidor.arg("h").toInt(); if (k >= 0 && k < 5) { melodiaPedida = k; ultimaPrueba = String("Hora en punto: ") + MEL_HORA5[k].nombre; } }   // 2.0.33
   servidor.sendHeader("Location", "/#pruebas"); servidor.send(303, "text/plain", "");
 }
 void paginaInicio() {
@@ -2903,8 +2956,13 @@ void paginaInicio() {
     return h + ">";
   };
   String h = cabezaAj("Ajustes");   // 2.0.26: fondo oscuro y el nombre de la placa
+  // 2.0.33 (como el tablero): índice con los íconos para saltar a cada sección
+  h += F("<p style='line-height:2.2'><a class='ir' href='#red'>📶 Red</a> <a class='ir' href='#pruebas'>🧪 Pruebas</a> <a class='ir' href='#archivo'>📄 Archivo</a> "
+         "<a class='ir' href='#wifi'>📡 Redes</a> <a class='ir' href='#pantalla'>🖥️ Pantalla</a> <a class='ir' href='#avisos'>⚠️ Avisos</a> <a class='ir' href='#umbrales'>📊 Umbrales</a> "
+         "<a class='ir' href='#economia'>💹 Economía</a> <a class='ir' href='#noticias'>📰 Noticias</a> <a class='ir' href='#actualizacion'>⬇️ Actualización</a></p>"
+         "<style>.ir{display:inline-block;padding:4px 10px;margin:2px;border-radius:14px;background:#2a2f3a;color:#e8e8e8;text-decoration:none;white-space:nowrap}</style>");
   // 2.0.26: red rápida (formulario corto) y pruebas
-  h += F("<div class='caja'><h2 style='margin-top:4px'>📶 Red Wi-Fi (rápido)</h2><form method='post' action='/guardar-red'>");
+  h += F("<div class='caja'><h2 id='red' style='margin-top:4px'>📶 Red Wi-Fi (rápido)</h2><form method='post' action='/guardar-red'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += campo("s0", "Red 1 (nombre exacto de la red del celular)", AJ.ssid[0]); h += estadoRedAj(0);
   h += campo("c0", "Clave", "", true);
@@ -2912,18 +2970,21 @@ void paginaInicio() {
   h += F("<div class='caja pr' id='pruebas'><h2 style='margin-top:4px'>🧪 Pruebas</h2><small>Cada botón pasa su aviso con su sonido y la luz, a cualquier hora.</small><form method='post' action='/probar'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   for (const PruebaAj& x : PRUEBAS_AJ) h += String("<button name='p' value='") + x.id + "'>" + x.boton + "</button>";
+  // 2.0.33 (como el tablero): las cinco melodías de la hora en punto, con la hora parpadeando
+  h += F("<p><small>🕐 Melodías de la hora en punto (fuera de Navidad rotan las tres; en la siesta, las dos suaves, bajito):</small></p>");
+  for (int k = 0; k < 5; k++) h += String("<button name='h' value='") + k + "'>" + (k < 3 ? "" : "Siesta: ") + MEL_HORA5[k].nombre + "</button>";
   h += F("</form>");
   if (ultimaPrueba.length()) h += "<p class='ok'>✓ Prueba enviada: " + ultimaPrueba + "</p>";
   h += F("</div>");
   // 2.0.21: el mismo archivo de los tableros (ajustes_placas.txt): redes y nombres de una vez
   // 2.0.27 (pedido suyo): el selector muestra solo archivos .txt, y si se elige otro, avisa y no lo manda
-  h += F("<h2>📄 Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la matriz se reinicia.</p>"
+  h += F("<h2 id='archivo'>📄 Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la matriz se reinicia.</p>"
          "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt,text/plain' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += F("<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}if(!/\\.txt$/i.test(f.name)){alert('Ese no es un archivo .txt: elija su ajustes_placas.txt');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
   h += F("<form method='post' action='/guardar'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
-  h += F("<h2>📶 Wi-Fi (se prueban en orden)</h2>");
+  h += F("<h2 id='wifi'>📶 Wi-Fi (se prueban en orden)</h2>");
   for (int i = 0; i < 4; i++) {
     char n1[8], n2[8], e1[24]; snprintf(n1, 8, "s%d", i); snprintf(n2, 8, "c%d", i); snprintf(e1, 24, "Red %d", i + 1);
     h += campo(n1, e1, AJ.ssid[i]); h += estadoRedAj(i); h += campo(n2, "Clave", "", true);   // 2.0.26: ✓
@@ -2934,7 +2995,7 @@ void paginaInicio() {
     h += "<option value='" + String(POTENCIAS[i].q) + "'" + (AJ.wifiPot == POTENCIAS[i].q ? " selected" : "") + ">" + POTENCIAS[i].txt + "</option>";
   }
   h += F("</select>");
-  h += F("<h2>🖥️ Pantalla</h2>");
+  h += F("<h2 id='pantalla'>🖥️ Pantalla</h2>");
   h += campo("brillo", "Brillo (0 a 15; con 2 o 3 basta el USB)", String(AJ.brillo));
   h += campo("vel", "Velocidad del texto (ms por paso; menos = más rápido)", String(AJ.velocidad));
   h += campo("bnoche", "Brillo de noche (0 a 15)", String(AJ.brilloNoche));
@@ -2951,12 +3012,12 @@ void paginaInicio() {
   h += campo("ahorro", "Minutos sin nadie para apagar", String(AJ.ahorroMin));
   h += String("<label><input type='checkbox' name='villa' style='width:auto'") + (AJ.villancicos ? " checked" : "") +
        "> Villancicos en la hora en punto, del 1 de diciembre al 6 de enero (nunca de noche)</label>";   // 1.7
-  h += F("<h2>⚠️ Avisos</h2><label>Equipos para el gol (liga de ESPN|nombre, uno por línea)</label><textarea name='eq' rows='4'>");
+  h += F("<h2 id='avisos'>⚠️ Avisos</h2><label>Equipos para el gol (liga de ESPN|nombre, uno por línea)</label><textarea name='eq' rows='4'>");
   h += AJ.equipos; h += F("</textarea>");
   h += campo("bl", "Búsqueda de cortes de luz (vacía = apagada)", AJ.busqLuz);
   h += campo("ba", "Búsqueda de cortes de agua (vacía = apagada)", AJ.busqAgua);
   // 1.3: umbrales, economía y cacao (como el tablero)
-  h += F("<h2>📊 Umbrales</h2>");
+  h += F("<h2 id='umbrales'>📊 Umbrales</h2>");
   // 2.0: los ocho de su interés siempre se detienen; los demás, solo con un cambio brusco
   h += campo("brusco", "Los demás indicadores salen solo si cambian más de este % en el día (dólar, euro, bitcoin, Brent, cacao de Colombia, tasa BanRep, inflación y café salen siempre)", String(AJ.umbral, 1));
   h += String("<label><input type='checkbox' name='vtasas' style='width:auto'") + (AJ.verTasas ? " checked" : "") +
@@ -2964,7 +3025,7 @@ void paginaInicio() {
   h += String("<label><input type='checkbox' name='famil' style='width:auto'") + (AJ.familia ? " checked" : "") +
        "> Mensajes para la familia (dato curioso, reto, consejos, el perro, versículo, recordatorio de la noche)</label>";
   // 2.0.14: actualización por internet
-  h += F("<h3>⬇️ Actualización por internet</h3>");
+  h += F("<h3 id='actualizacion'>⬇️ Actualización por internet</h3>");
   h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
   h += String("<label style='display:flex;align-items:center;gap:12px'><input type='checkbox' name='autoact' style='width:30px;height:30px;flex:none'") + (AJ.autoAct ? " checked" : "") +   // 2.0.30: casilla grande (pedido suyo)
        "> Actualizarse sola (revisa 3 minutos después de conectarse y luego cada 6 horas). Apagada de fábrica: sin marcar, solo con el botón <b>Buscar versión nueva ahora</b></label>";   // 2.0.23
@@ -2994,6 +3055,8 @@ void paginaInicio() {
          "' oninput=\"document.getElementById('volv').textContent=this.value+' %'\" style='width:100%'>";
     h += zumbadorModo == 1 ? F("<p><small>Con el zumbador activo el volumen no se puede bajar: solo prende o apaga.</small></p>")
                            : F("<p><small>Sismo y tsunami suenan siempre a todo volumen. Pruebe el volumen con los botones de Pruebas.</small></p>"); }
+  { char d[8], t[8]; snprintf(d, sizeof d, "%02d:%02d", siestaDesde / 60, siestaDesde % 60); snprintf(t, sizeof t, "%02d:%02d", siestaHasta / 60, siestaHasta % 60);   // 2.0.33
+    h += String("<label>😴 Siesta: desde</label><input type='time' name='sied' value='") + d + "'><label>😴 Siesta: hasta</label><input type='time' name='sieh' value='" + t + "'><p><small>En la siesta la hora en punto suena bajito y relajante. Con la misma hora en las dos, no hay siesta.</small></p>"; }
   { // 2.0.21: LED RGB de 4 patas (rojo GPIO 0, verde GPIO 20, azul GPIO 21)
     const char* tipos[3] = { "Sin LED", "Cátodo común (pata larga a GND)", "Ánodo común (pata larga a 3V3)" };
     h += F("<label>💡 LED RGB de 4 patas: un color por aviso (rojo GPIO 0, verde GPIO 20, azul GPIO 21)</label><select name='luztipo'>");
@@ -3015,7 +3078,7 @@ void paginaInicio() {
   h += campo("dmax", "Aviso si el dólar sube de (COP; 0 = sin aviso)", String(AJ.dolarMax, 0));
   h += campo("cacbase", "Cacao: referencia en COP/kg (bolsa de NY en pesos; 0 = tomar el de hoy)", String(AJ.cacaoBase, 0));
   h += campo("cacpct", "Cacao: aviso si se aleja este % arriba o abajo (0 = sin aviso)", String(AJ.cacaoPct, 1));
-  h += F("<h2>💹 Economía (a mano, como el tablero)</h2>");
+  h += F("<h2 id='economia'>💹 Economía (a mano, como el tablero)</h2>");
   h += campo("tbr", "Tasa del Banco de la República % (respaldo: la placa la baja sola)", String(AJ.tasaBR, 2));
   h += campo("infl", "Inflación anual % (DANE)", String(AJ.inflacion, 2));
   h += campo("infla", "Inflación del mes anterior % (para el triangulito)", String(AJ.inflacionAnt, 2));
@@ -3031,7 +3094,7 @@ void paginaInicio() {
   h += campo("cacrefm", "Mes de ese precio", AJ.cacaoRefMes);
   h += campo("cacsum", "Sumar al precio de Agronet, COP por kilo", String(AJ.cacaoSuma, 0));   // 2.0.8
   h += campo("cacseg", "Segundos que se queda parpadeando el cacao de Colombia (3 a 30)", String(AJ.cacaoColSeg));   // 1.9.2
-  h += F("<h2>📰 Noticias</h2><label>Temas (nombre|búsqueda de Google Noticias, uno por línea; los deportes van primero)</label><textarea name='temas' rows='10'>");
+  h += F("<h2 id='noticias'>📰 Noticias</h2><label>Temas (nombre|búsqueda de Google Noticias, uno por línea; los deportes van primero)</label><textarea name='temas' rows='10'>");
   h += AJ.temasTxt; h += F("</textarea>");
   h += F("<button>💾 Guardar y reiniciar</button></form>"
          "<form method='post' action='/actualizar'><button>⬇️ Buscar versión nueva ahora</button></form></body></html>");
@@ -3068,6 +3131,8 @@ void guardar() {
     p.putInt("fichd", constrain(servidor.arg("fichd").length() ? servidor.arg("fichd").toInt() : AJ.fichDias, 0, 180)); }
   if (servidor.hasArg("zmodo")) { int zm = constrain(servidor.arg("zmodo").toInt(), 0, 2); p.putInt("zmodo", zm); p.putBool("zactivo", zm == 1); }   // 2.0.25
   if (servidor.hasArg("vol")) p.putInt("vol", constrain(servidor.arg("vol").toInt(), 10, 100));   // 2.0.31
+  { auto minutos = [](const String& v) { int c = v.indexOf(':'); if (c < 1) return -1; int h = v.substring(0, c).toInt(), m = v.substring(c + 1).toInt(); return (h >= 0 && h < 24 && m >= 0 && m < 60) ? h * 60 + m : -1; };   // 2.0.33
+    int d = minutos(servidor.arg("sied")), t = minutos(servidor.arg("sieh")); if (d >= 0) p.putInt("sied", d); if (t >= 0) p.putInt("sieh", t); }
   if (servidor.hasArg("luztipo")) { p.putInt("luztipo", constrain(servidor.arg("luztipo").toInt(), 0, 2));   // 2.0.21
     p.putInt("luzseg", constrain(servidor.arg("luzseg").length() ? servidor.arg("luzseg").toInt() : luzSeg, 3, 120));
     p.putInt("luzbri", constrain(servidor.arg("luzbri").length() ? servidor.arg("luzbri").toInt() : luzBrillo, 1, 100)); }
@@ -3171,6 +3236,35 @@ void alConectar() {
   nuevoAviso(t, false, SON_WIFI);                  // 2.0.6: el único mensaje de la red, ya conectada
 }
 
+// 2.0.33 (27-dic, pedido suyo, como el tablero 2.0.34): el botón BOOT (GPIO 9) sostenido 2 segundos pasa
+// la red, la IP y la señal. La interrupción anota al instante cuándo se oprime y cuándo se suelta, así no se
+// pierde aunque la matriz esté ocupada (bajando datos o sonando una melodía).
+volatile uint32_t bootAbajo = 0, bootArriba = 0;
+void IRAM_ATTR bootCambio() { if (digitalRead(PIN_BOOT) == LOW) { bootAbajo = millis() | 1; bootArriba = 0; } else if (bootAbajo) bootArriba = millis() | 1; }
+String textoRed() {
+  char t[200];
+  if (WiFi.status() == WL_CONNECTED) {
+    int r = WiFi.RSSI();
+    snprintf(t, sizeof t, "Red %s, IP %s, matriz.local, señal %s (%d dBm), versión %s", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), calidadSenal(r), r, VERSION);
+  } else if (apActivo) snprintf(t, sizeof t, "Sin red: conéctese a %s, IP 192.168.4.1, versión %s", AP_NOMBRE, VERSION);
+  else snprintf(t, sizeof t, "Sin red: buscando las redes guardadas, versión %s", VERSION);
+  return String(t);
+}
+void avisoRed() {                                   // como un aviso urgente (sale también de noche), una sola pasada, sin sonido
+  { std::lock_guard<std::mutex> candado(muAvisos);
+    if (nAvisos >= MAX_AVISOS) quitarAviso(nAvisos - 1);
+    for (int j = nAvisos; j > 0; j--) avisos[j] = avisos[j - 1];
+    Aviso& a = avisos[0]; memset(&a, 0, sizeof a);
+    aMatriz(textoRed().c_str(), a.t, sizeof a.t); a.urgente = true; a.son = SON_NADA; a.unaVez = true; nAvisos++; }
+  Serial.printf("[BOOT] %s\n", textoRed().c_str());
+}
+void revisarBoot() {
+  uint32_t abajo = bootAbajo, arriba = bootArriba;
+  if (!abajo) return;
+  uint32_t dur = (arriba ? arriba : millis()) - abajo;
+  if (dur >= BOOT_MS) { bootAbajo = 0; bootArriba = 0; avisoRed(); return; }   // sostenido 2 s (o ya soltado después de 2 s)
+  if (arriba) { bootAbajo = 0; bootArriba = 0; }                                 // toque corto: nada
+}
 void setup() {
   Serial.begin(115200);
   fsListo = LittleFS.begin(false);                 // 1.6: memoria de archivos (2.0.19: antes de los ajustes: los temas están ahí)
@@ -3184,6 +3278,7 @@ void setup() {
   if (PIN_ZUMBADOR >= 0) pinMode(PIN_ZUMBADOR, OUTPUT);
   if (PIN_ZUMBADOR2 >= 0) { pinMode(PIN_ZUMBADOR2, OUTPUT); digitalWrite(PIN_ZUMBADOR2, LOW); }   // 2.0.25: segundo zumbador (activo)
   if (PIN_PRESENCIA >= 0) pinMode(PIN_PRESENCIA, INPUT_PULLDOWN);
+  if (PIN_BOOT >= 0) { pinMode(PIN_BOOT, INPUT_PULLUP); attachInterrupt(digitalPinToInterrupt(PIN_BOOT), bootCambio, CHANGE); }   // 2.0.33
   luzIniciar();                                    // 2.0.21: LED RGB apagado al arrancar
   WiFi.mode(WIFI_STA); WiFi.persistent(false); WiFi.setAutoReconnect(false);
   prepararRadio();                                 // 2.0.3: radio despierto, todos los canales, mejor señal
@@ -3209,6 +3304,7 @@ void loop() {
   delay(1);                                        // 1.4: cede un momento a la tarea de descargas
   servidor.handleClient();
   luzActualizar();                                 // 2.0.21: parpadeo del LED RGB del último aviso
+  revisarBoot();                                   // 2.0.33: botón BOOT sostenido: red, IP y señal
   confirmarVersion();                              // 2.0.14: la versión nueva queda, o vuelve la anterior
   if (actualizandoA[0]) {                          // 2.0.14: mientras baja la versión nueva
     static char visto[16] = ""; if (strcmp(visto, actualizandoA)) {
@@ -3359,7 +3455,7 @@ void loop() {
         PANT.mostrar(avisoMostrado.t, EF_CORRER, EF_CORRER, 0, AJ.velocidad); break;
       }
       if (PANT.termino()) {
-        if (++avisoVeces < 3) pasarAviso();
+        if (++avisoVeces < (avisoMostrado.unaVez ? 1 : 3)) pasarAviso();
         else if (volverATexto && parteActual < nPartes) { volverATexto = false; estado = E_TEXTO; mostrarParte(); }   // 2.0.18: sigue donde iba
         else { volverATexto = false; entrarHora(); }
       }

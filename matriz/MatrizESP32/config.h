@@ -26,6 +26,15 @@
 // y tsunami) suenan en los dos: la sirena en el pasivo y pitidos al mismo ritmo en el activo. Las melodías
 // de los demás avisos siguen solo en el pasivo. -1 = sin segundo zumbador.
 #define PIN_ZUMBADOR2 5
+// 2.0.33 (27-dic, pedido suyo): botón BOOT de la placa (GPIO 9, ya trae su resistencia a 3V3). Sostenido
+// 2 segundos, pasa por la matriz la red, la IP y la señal. No choca con DIN 6, CLK 4, CS 7, zumbadores 10 y 5,
+// PIR 3 ni el LED 0/20/21. Es el pin de arranque: no conectarle nada más.
+#define PIN_BOOT 9
+#define BOOT_MS  2000
+// 2.0.33: siesta de mediodía (como el tablero): en esa franja la hora en punto suena bajito y relajante
+#define SIESTA_DESDE_DEF 810    // 1:30 p. m. (minutos desde medianoche)
+#define SIESTA_HASTA_DEF 960    // 4:00 p. m.
+#define SIESTA_VOL_PCT   35     // la melodía de la siesta suena al 35 % del volumen elegido
 #define ZUMBADOR_MODO_DEF 0   // 0 = pasivo (GPIO 10) | 1 = activo (GPIO 10) | 2 = los dos (pasivo GPIO 10 y activo GPIO 5)
 // 2.0.21: LED RGB común de 4 patas (no NeoPixel), como el del tablero: se prende con el color de cada
 // aviso. Mismos pines del tablero. Cada color lleva su resistencia en serie (rojo 150 ohm; verde y azul
