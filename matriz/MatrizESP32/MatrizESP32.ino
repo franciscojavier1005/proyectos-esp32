@@ -118,8 +118,9 @@
 //  Nochebuena, Año Nuevo, Día de la Madre...) parpadean el día del evento, como los festivos. Saludo según
 //  la hora con "¡Feliz Navidad!" o "¡Feliz Año Nuevo!" en temporada. Versión al encender más discreta.
 //  Alarmas de puja, mar de leva y oleaje: el zumbador suena en cada pasada.
-//  2.0.9 (23-dic-2026): el kilo de cacao (Agronet + 500) se sube al siguiente múltiplo de 500, como él
-//  pidió: 16.000, 16.500, 17.000...
+//  2.0.9 (23-dic-2026): el kilo de cacao (Agronet + 500) se subía al siguiente múltiplo de 500.
+//  2.0.34 (27-dic-2026): ya no; el cacao en Colombia sale con el precio de Agronet sin sumarle nada,
+//  redondeado a la centena más cercana (16.304 -> 16.300; 16.980 -> 17.000), como él pidió.
 //  2.0.10 (23-dic-2026): hora local en las ciudades del mundo y, en cada moneda, la hora de la ciudad más
 //  importante de su huso (euro: Fráncfort; libra: Londres; yen: Tokio...). Calculada en la placa (logica.h).
 //  2.0.11 (23-dic-2026): noticia de NASA Ciencia en español (canal oficial ciencia.nasa.gov), de los últimos 7 días.
@@ -195,7 +196,7 @@ int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.33:
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.33"
+#define VERSION "2.0.34"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -216,7 +217,7 @@ struct Ajustes {
   bool presencia, hora12, alternar, villancicos;   // 1.7: villancicos en diciembre
   // 1.3: noticias por temas y economía escrita a mano (como el tablero)
   String temasTxt, inflMes, desempMes, usuraMes, cacaoRefMes;
-  float tasaBR, inflacion, inflacionAnt, desempleo, desempleoAnt, usura, cacaoRef, cacaoSuma;   // 2.0.8: cacaoSuma
+  float tasaBR, inflacion, inflacionAnt, desempleo, desempleoAnt, usura, cacaoRef;   // 2.0.34: sin cacaoSuma
   float dolarMin, dolarMax, cacaoBase, cacaoPct, popLib, popCdt;            // 1.3: umbrales y respaldo del Popular
   float umbral; bool verTasas, familia;                                      // 2.0: cambio brusco (%), tasas de crédito, mensajes del día
 } AJ;
@@ -295,7 +296,7 @@ static const ClaveR CLAVES_RESPALDO[] = {
   {"ahorro",'i'},{"atenm",'i'},{"bnoche",'i'},{"brillo",'i'},{"cacseg",'i'},{"eqv",'i'},{"fichd",'i'},{"nochem",'i'},{"sildm",'i'},
   {"silhm",'i'},{"temasv",'i'},{"vel",'i'},{"wpot",'i'},{"luztipo",'i'},{"luzseg",'i'},{"luzbri",'i'},
   {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},{"vol",'i'},{"sied",'i'},{"sieh",'i'},
-  {"brusco",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"cacsum",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
+  {"brusco",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
   {"infl",'f'},{"infla",'f'},{"popcdt",'f'},{"poplib",'f'},{"tbr",'f'},{"usura",'f'}};
 bool respaldoRecuperado = false; int respaldoDatos = 0; bool urlCambiada = false;   // 2.0.31
 static String leerArchivoTexto(const char* ruta) {
@@ -428,7 +429,6 @@ void cargarAjustes() {
   AJ.desempMes = p.getString("desemm", DESEMPLEO_MES_DEF);
   AJ.usura     = p.getFloat("usura", USURA_DEF);      AJ.usuraMes = p.getString("usuram", USURA_MES_DEF);
   AJ.cacaoRef  = p.getFloat("cacref", CACAO_REF_DEF); AJ.cacaoRefMes = p.getString("cacrefm", CACAO_REF_MES_DEF);
-  AJ.cacaoSuma = p.getFloat("cacsum", CACAO_SUMA_DEF);   // 2.0.8
   if (AJ.cacaoRef == 13904.0f && AJ.cacaoRefMes == "nov") { AJ.cacaoRef = CACAO_REF_DEF; AJ.cacaoRefMes = CACAO_REF_MES_DEF; }   // 2.0.8: el de noviembre guardado se cambia por el de diciembre
   AJ.dolarMin  = p.getFloat("dmin", DOLAR_MIN_DEF);   AJ.dolarMax = p.getFloat("dmax", DOLAR_MAX_DEF);
   AJ.cacaoBase = p.getFloat("cacbase", 0);            AJ.cacaoPct = p.getFloat("cacpct", CACAO_PCT_DEF);   // 0 = se toma el de hoy
@@ -2312,12 +2312,12 @@ bool armarMensajeBase(int k) {
       Cotiz& c = cotiz[COT_CACAO];
       if (isnan(c.precio) && !(AJ.cacaoRef > 0)) return false;
       if (AJ.cacaoRef > 0) {                                  // 1.9.2: Colombia (Agronet, oficial), quieto y parpadeando 5 s como el de NY
-        // 2.0.8: el precio de Agronet más lo que él suma por kilo (500 COP de fábrica, en Ajustes)
-        // 2.0.9: y se sube al siguiente múltiplo de CACAO_REDONDEO (500): 16.428 -> 16.500; 16.500 queda igual
-        float kilo = redondearArriba(AJ.cacaoRef + AJ.cacaoSuma, CACAO_REDONDEO); char v[20], rot[80], sm[16] = ""; fmtNum(kilo, 0, v, sizeof(v));
-        if (AJ.cacaoSuma > 0) { char q[12]; fmtNum(AJ.cacaoSuma, 0, q, sizeof(q)); snprintf(sm, sizeof(sm), " + %s", q); }
-        snprintf(rot, sizeof(rot), "Cacao en Colombia $/kg (Agronet %s%s)", AJ.cacaoRefMes.c_str(), sm);
+        // 2.0.34 (27-dic, pedido suyo): el precio de Agronet sin sumarle nada, redondeado a la centena más
+        // cercana, como se dicen los precios: 16.304 -> 16.300; 16.980 -> 17.000
+        float kilo = roundf(AJ.cacaoRef / 100.0f) * 100.0f; char v[20], rot[80]; fmtNum(kilo, 0, v, sizeof(v));
+        snprintf(rot, sizeof(rot), "Cacao en Colombia $/kg (Agronet %s)", AJ.cacaoRefMes.c_str());
         parte(rot); parteParpadea(v, (uint16_t)(AJ.cacaoColSeg * 1000), kilo);   // 10 s de fábrica (NY: 5 s)
+        if (fabsf(roundf(AJ.cacaoRef) - kilo) >= 1) { char r[20], t[48]; fmtNum(AJ.cacaoRef, 0, r, sizeof(r)); snprintf(t, sizeof t, "Valor real de Agronet: $%s/kg", r); parte(t); }   // 2.0.34: y el valor real
       }
       // 2.0: la bolsa de Nueva York (y su precio en pesos) solo si cambió más del umbral en el día
       float pcNy = mercadoQuieto((long long)ahora, c.t) ? 0.0f : c.var;
@@ -3092,7 +3092,6 @@ void paginaInicio() {
   h += campo("popcdt", "Banco Popular CDT % (respaldo; 0 = no se muestra)", String(AJ.popCdt, 2));
   h += campo("cacref", "Precio del cacao seco en Colombia, COP/kg (respaldo: la placa lo lee de Agronet)", String(AJ.cacaoRef, 0));
   h += campo("cacrefm", "Mes de ese precio", AJ.cacaoRefMes);
-  h += campo("cacsum", "Sumar al precio de Agronet, COP por kilo", String(AJ.cacaoSuma, 0));   // 2.0.8
   h += campo("cacseg", "Segundos que se queda parpadeando el cacao de Colombia (3 a 30)", String(AJ.cacaoColSeg));   // 1.9.2
   h += F("<h2 id='noticias'>📰 Noticias</h2><label>Temas (nombre|búsqueda de Google Noticias, uno por línea; los deportes van primero)</label><textarea name='temas' rows='10'>");
   h += AJ.temasTxt; h += F("</textarea>");
@@ -3123,7 +3122,7 @@ void guardar() {
   p.putFloat("tbr", num("tbr", AJ.tasaBR)); p.putFloat("infl", num("infl", AJ.inflacion)); p.putFloat("infla", num("infla", AJ.inflacionAnt));
   p.putFloat("desem", num("desem", AJ.desempleo)); p.putFloat("desema", num("desema", AJ.desempleoAnt));
   p.putFloat("usura", num("usura", AJ.usura)); p.putFloat("poplib", num("poplib", AJ.popLib)); p.putFloat("popcdt", num("popcdt", AJ.popCdt));
-  p.putFloat("cacref", num("cacref", AJ.cacaoRef)); p.putFloat("cacsum", num("cacsum", AJ.cacaoSuma));
+  p.putFloat("cacref", num("cacref", AJ.cacaoRef)); p.remove("cacsum");   // 2.0.34: ya no se suma nada
   p.putFloat("brusco", constrain(num("brusco", AJ.umbral), 0.5f, 50.0f)); p.putBool("vtasas", servidor.hasArg("vtasas")); p.putBool("famil", servidor.hasArg("famil"));   // 2.0
   { String u = servidor.arg("urlact"); u.trim(); p.putString("urlact", u); p.putBool("autoact2", servidor.hasArg("autoact")); }   // 2.0.14; 2.0.23: clave nueva (apagada de fábrica)
   { auto txt = [&](const char* k) { String v = servidor.arg(k); v.trim(); p.putString(k, v); };   // 2.0.16

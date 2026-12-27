@@ -141,8 +141,6 @@ static_assert(N_FILAS == 1, "Las dos filas se terminan cuando lleguen las matric
 // No hay servicio que la placa pueda leer: se cambia en Ajustes cuando salga el boletín.
 #define CACAO_REF_DEF      15928   // 2.0.8: SOLO RESPALDO. La placa lee el precio semanal de la portada de Agronet;
 #define CACAO_REF_MES_DEF  "dic"   //        este es el que mostraba el 23-dic-2026 (diciembre de 2026)
-#define CACAO_SUMA_DEF     500     // 2.0.8: COP que él suma a cada kilo del precio de Agronet (se cambia en Ajustes)
-#define CACAO_REDONDEO     500     // 2.0.9: el kilo se sube al siguiente múltiplo de esto (0 = sin redondear)
 // Noticias por temas, como el tablero: "nombre|búsqueda de Google Noticias", uno por línea.
 // Cada tema trae su ventana (when:3d = últimos 3 días). De cada uno sale solo el titular más
 // reciente, en corto; si no hay noticias en la ventana, no sale. Deportes van primero.
