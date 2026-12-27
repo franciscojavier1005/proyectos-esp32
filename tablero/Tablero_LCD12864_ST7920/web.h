@@ -461,7 +461,7 @@ static void paginaAjustes() {
   h += campo("webclave", "Nueva clave de esta página y de la actualización", "", "password", "Mínimo 8 caracteres. Vacía = no cambia. Usuario: " WEB_USUARIO_DEF);
   h += F("<h2 id='s_lugares'>\U0001F4CD Lugares</h2>");
   h += campo("principal", "Ciudad principal (nombre;latitud;longitud)", AJ.txtPrincipal);
-  h += F("<label>Ciudades del pronóstico (nombre;latitud;longitud, una por línea, máximo 16; en la OLED salen abreviadas: BOG, CAL, MEX, NY...)</label><textarea name='ciudades'>");
+  h += F("<label>Ciudades del pronóstico (nombre;latitud;longitud, una por línea, máximo 24; en la OLED salen abreviadas: BOG, CAL, MEX, NY...)</label><textarea name='ciudades'>");
   h += esc(AJ.txtCiudades); h += F("</textarea>");
   h += campo("marea", "Punto de mar para la marea (latitud;longitud)", AJ.txtMarea);
   h += F("<h2 id='s_mercados'>\U0001F4B9 Mercados</h2>");
@@ -561,6 +561,16 @@ static void paginaAjustes() {
        "' oninput=\"document.getElementById('volv').textContent=this.value+' %'\" style='flex:1'>"
        "<button type='button' style='width:auto;margin:0' onclick=\"fetch('/probar-sonido?vol='+document.getElementById('vol').value)\">🎵 Probar</button></div>"
        "<p><small>De fábrica 38 %. «Probar» suena con lo que marque, sin guardar; para dejarlo, toque Guardar. El sismo fuerte y el tsunami suenan siempre a todo volumen.</small></p>";
+  // 2.0.32 (pedido suyo): escuchar en el zumbador cada melodía de la hora en punto
+  h += F("<label>🕐 Melodías de la hora en punto (fuera de Navidad rotan las tres; en la siesta, las dos suaves, bajito)</label>"
+         "<div style='display:flex;flex-wrap:wrap;gap:6px'>");
+  { const char* N[] = {"Westminster", "Arpegio", "Ding-dong", "Siesta: cuna", "Siesta: campanas"};
+    for (int k = 0; k < 5; k++) { h += "<button type='button' style='width:auto;margin:0' onclick=\"fetch('/probar-melodia?m=" + String(k) + "&vol='+document.getElementById('vol').value)\">🎵 "; h += N[k]; h += "</button>"; } }
+  h += F("</div>");
+  { char d[8], t[8]; snprintf(d, sizeof d, "%02d:%02d", AJ.siestaDesde / 60, AJ.siestaDesde % 60); snprintf(t, sizeof t, "%02d:%02d", AJ.siestaHasta / 60, AJ.siestaHasta % 60);
+    h += campo("sied", "Siesta: desde (1:30 p. m. de fábrica)", d, "time");
+    h += campo("sieh", "Siesta: hasta (4:00 p. m. de fábrica). En la siesta, la hora en punto suena bajito y relajante", t, "time",
+               "La misma hora en las dos = sin siesta."); }   // 2.0.32
   h += campo("sild", "Silencio de noche: desde la hora (0-23; 22 de fábrica)", String(AJ.silDesde), "number");
   h += campo("silh", "Hasta la hora (0-23; 5 de fábrica). De noche solo suenan y alumbran el tsunami y los sismos", String(AJ.silHasta), "number",
              "Mismo número en las dos = sin silencio de noche.");
@@ -662,6 +672,8 @@ static void escribirFormulario() {
   guardarBool("parp", servidor.hasArg("parp")); guardarBool("azum", servidor.hasArg("azum"));
   if (servidor.hasArg("vol")) guardarEntero("vol", constrain(a("vol").toInt(), 0, 100));   // 2.0.27
   guardarBool("aclima", servidor.hasArg("aclima"));
+  for (const char* k : {"sied", "sieh"}) { String v = a(k); int c = v.indexOf(':');   // 2.0.32: "13:30" -> 810
+    if (c > 0) guardarEntero(k, constrain(v.substring(0, c).toInt(), 0, 23) * 60 + constrain(v.substring(c + 1).toInt(), 0, 59)); }
   if (a("sild").length()) guardarEntero("sild", constrain(a("sild").toInt(), 0, 23));
   if (a("silh").length()) guardarEntero("silh", constrain(a("silh").toInt(), 0, 23));
   guardarBool("atsu", servidor.hasArg("atsu"));
@@ -798,6 +810,11 @@ void webIniciar() {
   servidor.on("/probar-sonido", HTTP_GET, [] {    // 2.0.27: prueba el volumen desde Ajustes
     if (!pedirClave()) return;
     probarVolumen(servidor.hasArg("vol") ? servidor.arg("vol").toInt() : AJ.volumen);
+    servidor.send(200, "text/plain; charset=utf-8", "ok");
+  });
+  servidor.on("/probar-melodia", HTTP_GET, [] {   // 2.0.32: escuchar las melodías de la hora en punto
+    if (!pedirClave()) return;
+    probarMelodiaHora(servidor.arg("m").toInt(), servidor.hasArg("vol") ? servidor.arg("vol").toInt() : AJ.volumen);
     servidor.send(200, "text/plain; charset=utf-8", "ok");
   });
   servidor.on("/diagnostico", HTTP_GET, [] {      // 2.0.19: qué había en la memoria al arrancar y qué hay ahora

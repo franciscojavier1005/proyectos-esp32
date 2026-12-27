@@ -17,12 +17,12 @@
 #include <nvs.h>
 #include "datos.h"
 
-#define CACHE_VERSION 16   // 1.9: 20 ciudades y estado del mar
+#define CACHE_VERSION 17   // 2.0.32: 24 ciudades
 //      (antes 15)   // 1.4 (20-dic): más cripto y materias, 6 días
 struct CopiaDatos {
   uint16_t version; uint32_t firma;        // firma = monedas y acciones configuradas (si cambian, no se usa)
   Clima clima; EstadoFuente fClima;
-  CiudadDato ciudades[MAX_CIUDADES]; EstadoFuente fCiudades;
+  CiudadDato ciudades[MAX_CIUDADES + N_RESERVA]; EstadoFuente fCiudades;
   float trm, trmAnterior; char trmFecha[12]; float trmSerie[MAX_TRM]; int nTrmSerie; EstadoFuente fTrm;
   float usdMercado, monedaCop[MAX_MONEDAS]; EstadoFuente fMonedas;
   Cripto btc, eth, alt[N_ALT]; EstadoFuente fCripto;
@@ -220,7 +220,7 @@ void cargarCopia() {
   static CopiaDatos c;                     // estática: no gasta pila
   if (leerArchivo("/copia.bin", &c, sizeof(c)) && c.version == CACHE_VERSION && c.firma == firmaAjustes()) {
     clima = c.clima; fClima = c.fClima; fClima.ok = false;
-    for (int i = 0; i < MAX_CIUDADES; i++) ciudadDato[i] = c.ciudades[i];
+    for (int i = 0; i < MAX_CIUDADES + N_RESERVA; i++) ciudadDato[i] = c.ciudades[i];
     fCiudades = c.fCiudades; fCiudades.ok = false;
     trm = c.trm; trmAnterior = c.trmAnterior; memcpy(trmFecha, c.trmFecha, sizeof(trmFecha));
     memcpy(trmSerie, c.trmSerie, sizeof(trmSerie)); nTrmSerie = c.nTrmSerie; fTrm = c.fTrm; fTrm.ok = false;
@@ -245,7 +245,7 @@ void guardarCopia(bool conTitulares) {
   static CopiaDatos c; memset((void*)&c, 0, sizeof(c));
   c.version = CACHE_VERSION; c.firma = firmaAjustes();
   c.clima = clima; c.fClima = fClima;
-  for (int i = 0; i < MAX_CIUDADES; i++) c.ciudades[i] = ciudadDato[i];
+  for (int i = 0; i < MAX_CIUDADES + N_RESERVA; i++) c.ciudades[i] = ciudadDato[i];
   c.fCiudades = fCiudades;
   c.trm = trm; c.trmAnterior = trmAnterior; memcpy(c.trmFecha, trmFecha, sizeof(trmFecha));
   memcpy(c.trmSerie, trmSerie, sizeof(trmSerie)); c.nTrmSerie = nTrmSerie; c.fTrm = fTrm;

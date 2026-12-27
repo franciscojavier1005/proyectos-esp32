@@ -375,7 +375,9 @@ void abreviarCiudad(const char* nombre, char* out, size_t n) {
   // En la OLED solo caben 3 letras con temperatura, máx/mín y lluvia en la misma fila.
   static const char* const A[][2] = {{"Buenos Aires","BUE"},{"Ciudad de M","MEX"},{"Nueva York","NY"},{"San Jos","SJO"},{"La Habana","HAB"},
                                      {"Tokio","TOK"},{"Pekín","PEK"},{"Seúl","SEU"},{"París","PAR"},{"Madrid","MAD"},{"Lima","LIM"},{"Brasilia","BSB"},
-                                     {"São Paulo","SAO"},{"Río de Janeiro","RIO"},{"Sídney","SYD"},{"Moscú","MOS"}};   // 1.9
+                                     {"São Paulo","SAO"},{"Río de Janeiro","RIO"},{"Sídney","SYD"},{"Moscú","MOS"},
+                                     {"Londres","LON"},{"Múnich","MUN"},{"Caracas","CCS"},
+                                     {"Nueva Delhi","DEL"},{"Tel Aviv","TLV"},{"Teherán","THR"},{"Pretoria","PRE"},{"El Cairo","CAI"},{"Roma","ROM"}};   // 1.9; 2.0.32
   for (auto& a : A) if (!strncmp(nombre, a[0], strlen(a[0]))) { snprintf(out, n, "%s", a[1]); return; }
   size_t k = 0;
   for (const unsigned char* p = (const unsigned char*)nombre; *p && k < 3 && k + 1 < n; p++) {
@@ -413,14 +415,17 @@ void iconoRed(int x, int yAbajo, uint16_t c) {
 // 1.4 (20-dic): true mientras se dibuja una pantalla con datos de fuente NO oficial: el título lleva "*"
 bool tituloNoOficial = false;
 int tituloDelgado = 0;                              // 1.9.8: cuántas veces un título usó la letra angosta
+bool cabeceraInvertida = false;   // 2.0.32: franja invertida (el parpadeo de «Última hora»)
 int cabecera(const char* titulo, uint16_t color, const char* hora) {
 #if ES_COLOR
+  if (cabeceraInvertida) color = COL.rojo;
   dsp.fillRect(0, 0, W, altoCab, color);
-  uint16_t ct = COL.fondo;
+  uint16_t ct = cabeceraInvertida ? COL.texto : COL.fondo;
 #else
   (void)color;
-  dsp.fillRect(0, 0, W, altoCab - 1, 1);
   uint16_t ct = 0;
+  if (cabeceraInvertida) { dsp.fillRect(0, 0, W, altoCab - 1, 0); dsp.drawRect(0, 0, W, altoCab - 1, 1); ct = 1; }
+  else dsp.fillRect(0, 0, W, altoCab - 1, 1);
 #endif
   fuente(F_TIT);
   int base = altoCab - (TAM == 0 ? 3 : (TAM == 1 ? 4 : 7));

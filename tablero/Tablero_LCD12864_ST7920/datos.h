@@ -21,7 +21,10 @@ struct EstadoFuente { bool ok = false; long long cuando = 0; };   // cuándo (ho
 
 Clima clima;  EstadoFuente fClima;
 
-struct CiudadDato { float temp = NAN, max = NAN, min = NAN; int prob = -1, codigo = -1; } ciudadDato[MAX_CIUDADES];
+struct CiudadDato { float temp = NAN, max = NAN, min = NAN; int prob = -1, codigo = -1; } ciudadDato[MAX_CIUDADES + N_RESERVA];
+// 2.0.32: las de reserva van después de las de la lista (ciudadDato[MAX_CIUDADES + r])
+struct CiudadReserva { const char* nombre; float lat, lon; };
+static const CiudadReserva RESERVA[N_RESERVA] = CIUDADES_RESERVA_DEF;
 EstadoFuente fCiudades;
 
 Extremo mareas[10]; int nMareas = 0;  EstadoFuente fMarea;
@@ -184,18 +187,20 @@ bool bajarCiudades() {
     lat += String(AJ.ciudades[i].lat, 3); lon += String(AJ.ciudades[i].lon, 3); n++;
   }
   if (!n) return true;
+  for (int r = 0; r < N_RESERVA; r++) { lat += ','; lon += ','; lat += String(RESERVA[r].lat, 3); lon += String(RESERVA[r].lon, 3); }   // 2.0.32
   String url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
                "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
                "&forecast_days=1&timezone=auto";   // 1.5: cada ciudad con su propio día (Tokio, París...)
   JsonDocument filtro, doc;
   // con varias ciudades Open-Meteo responde un arreglo (el primer filtro vale para todos);
   // con una sola, un objeto
-  JsonObject f0 = (n > 1) ? filtro.add<JsonObject>() : filtro.to<JsonObject>();
+  JsonObject f0 = filtro.add<JsonObject>();         // 2.0.32: con las de reserva siempre son varias (arreglo)
   f0["current"] = true; f0["daily"] = true;
   if (!pedirJson(url, filtro, doc)) { marcar(fCiudades, false); return false; }
-  for (int i = 0; i < n; i++) {
+  for (int k = 0; k < n + N_RESERVA; k++) {
     JsonVariant r = doc.as<JsonVariant>();
-    if (doc.is<JsonArray>()) r = doc[i];
+    if (doc.is<JsonArray>()) r = doc[k];
+    int i = k < n ? k : MAX_CIUDADES + (k - n);      // 2.0.32: las de reserva, al final
     ciudadDato[i].temp = numero(r["current"]["temperature_2m"]);
     ciudadDato[i].codigo = r["current"]["weather_code"] | -1;
     ciudadDato[i].max = numero(r["daily"]["temperature_2m_max"][0]);

@@ -137,7 +137,7 @@ const char* cieloCorto(int c) {
 // Las pantallas de tabla llenan filas; si no caben, se reparten solas
 // en varias "subpantallas" (así sirve igual en la OLED y en la de 2").
 struct Fila { char et[28]; char val[28]; char ext[24]; char nota[16]; char nota2[10]; char nota3[6]; uint16_t cv, ce; int8_t tend; int16_t ico; bool dia; bool inv; bool alarma; bool resalta; };
-#define MAX_FILAS 24   // 1.9: 20 ciudades
+#define MAX_FILAS 28   // 2.0.32: 24 ciudades
 Fila filas[MAX_FILAS]; int nFilas = 0;
 void filasLimpiar() { nFilas = 0; }
 void agregar(const char* et, const char* val, uint16_t cv = 0xFFFF, const char* ext = "", uint16_t ce = 0xFFFF) {
@@ -264,6 +264,8 @@ bool esRelevanteNoche(const char* nombre) {
 // 1.6: modo noche = en las horas de silencio (y no en modo prueba)
 bool nocheSilencio();
 bool modoNocturno() { return AJ.modoNoche && nocheSilencio(); }
+// 2.0.32: ¿el minuto m (desde medianoche) cae en la siesta? (desde == hasta: sin siesta)
+bool enSiesta(int m) { int d = AJ.siestaDesde, h = AJ.siestaHasta; if (d == h) return false; return d < h ? (m >= d && m < h) : (m >= d || m < h); }
 // 1.7: los villancicos (villancicos.h, el mismo archivo de la matriz) suenan sin detener la
 // pantalla: cada nota se pasa a Hz y se divide en sonido (90 %) y silencio (10 %), como en la matriz.
 static Nota bufVillancico[2 * 100];
@@ -411,6 +413,23 @@ static const CiudadHora MUNDO[] = {
   {"Madrid", "Madrid", "CET-1CEST,M3.5.0,M10.5.0/3"}, {"Londres", "Londres", "GMT0BST,M3.5.0/1,M10.5.0"},
   {"Pekín", "Pekín", "CST-8"}, {"Tokio", "Tokio", "JST-9"}, {"Sídney", "Sídney", "AEST-10AEDT,M10.1.0,M4.1.0/3"}};
 #define N_MUNDO (int)(sizeof(MUNDO) / sizeof(MUNDO[0]))
+// 2.0.32 (27-dic, pedido suyo): en 128x64, la hora en el mundo en una sola pantalla, como tabla:
+// fila 1 las siglas de 4 ciudades (sin fondo distinto), fila 2 la hora debajo de cada una; filas
+// 3 y 4 igual con las otras 4.
+static const char* const SIGLA_MUNDO[] = {"TUM", "NY", "SAO", "MAD", "LON", "PEK", "TOK", "SYD"};
+void dibujarMundoTabla() {
+  int top = cabecera("Hora en el mundo", COL.verde, horaCab ? horaCab : horaTxt);
+  int libre = H - 1 - top, paso = libre / 4, colW = W / 4;
+  char h[8]; int dd;
+  for (int i = 0; i < N_MUNDO && i < 8; i++) {
+    int fila = i / 4, col = i % 4, xc = col * colW + colW / 2;
+    int ySig = top + fila * 2 * paso + paso - 2, yHora = ySig + paso;
+    fuente(F_TXT); textoCentroEn(xc, ySig, SIGLA_MUNDO[i], i == 0 ? COL.ambar : COL.tenue);
+    horaEnZona(MUNDO[i].tz, h, sizeof(h), &dd);
+    fuente(F_TXT); textoCentroEn(xc, yHora, h[0] ? h : "--", i == 0 ? COL.ambar : COL.texto);
+  }
+  dsp.drawFastHLine(2, top + 2 * paso - 1, W - 4, COL.tenue);   // separa los dos grupos
+}
 void llenarMundo() {
   filasLimpiar(); char h[8]; int dd;
   for (int i = 0; i < N_MUNDO; i++) {
@@ -681,24 +700,31 @@ void llenarDias() {
     if (TAM < 2) conNota(clima.diaCod[i]);
   }
 }
-bool filaMundo[MAX_CIUDADES];
+bool filaMundo[MAX_FILAS];
 int8_t filaCiudad[MAX_FILAS];                    // 2.0.3: qué ciudad va en cada fila (para las columnas de 128x64)                   // 1.5: la fila es de una ciudad del mundo (para el título)
 const char* tituloCiudades(int sub);           // más abajo
 void llenarCiudades() {
   // 1.4: en la OLED, abreviadas (BOG, CAL, MEX, NY...), "24° 28°/20°" y la lluvia con %
   // 1.5: las 5 primeras de la lista son de Colombia; las demás, del mundo
   filasLimpiar(); char v[28], e[16], nom[24];
-  for (int i = 0; i < MAX_CIUDADES; i++) {
-    if (!AJ.ciudades[i].nombre[0]) continue;
+  int sigReserva = 0;                               // 2.0.32: la próxima ciudad de reserva por usar
+  for (int j = 0; j < MAX_CIUDADES; j++) {
+    if (!AJ.ciudades[j].nombre[0]) continue;
+    int i = j; const char* nombre = AJ.ciudades[j].nombre;
+    // 2.0.32 (pedido suyo): si esta no trae datos, entra en su lugar una de reserva que sí traiga
+    if (isnan(ciudadDato[j].temp)) {
+      while (sigReserva < N_RESERVA && isnan(ciudadDato[MAX_CIUDADES + sigReserva].temp)) sigReserva++;
+      if (sigReserva < N_RESERVA) { i = MAX_CIUDADES + sigReserva; nombre = RESERVA[sigReserva].nombre; sigReserva++; }
+    }
     CiudadDato& c = ciudadDato[i];
     if (isnan(c.temp)) snprintf(v, sizeof(v), "--");
     // 2.0.3 (pedido suyo): más aire entre la temperatura de ahora y la máx/mín (no parece una sola cifra)
     else snprintf(v, sizeof(v), TAM == 0 ? "%.0f°   %.0f°/%.0f°" : "%.0f°   %.0f°/%.0f°", c.temp, c.max, c.min);
     if (isnan(c.temp)) continue;                    // 1.4: sin datos, no se muestra la fila
     if (c.prob >= 0) snprintf(e, sizeof(e), "%d%%", c.prob); else e[0] = 0;
-    if (TAM == 0) abreviarCiudad(AJ.ciudades[i].nombre, nom, sizeof(nom));
-    else snprintf(nom, sizeof(nom), "%s", AJ.ciudades[i].nombre);
-    filaMundo[nFilas] = i >= 5; filaCiudad[nFilas] = i;
+    if (TAM == 0) abreviarCiudad(nombre, nom, sizeof(nom));
+    else snprintf(nom, sizeof(nom), "%s", nombre);
+    filaMundo[nFilas] = j >= 5 || i >= MAX_CIUDADES; filaCiudad[nFilas] = i;
     agregar(nom, v, COL.texto, e, c.prob >= 60 ? COL.azul : COL.tenue);
     conIcono(c.codigo, true);
     if (TAM != 0) conNota(c.codigo);                 // 2.0.3: en 128x64 el ícono dice el cielo (deja aire a las cifras)
@@ -1305,6 +1331,26 @@ void dibujarAlertaGeneral() {
   uint16_t fondo, tinta; coloresAlerta(base, fondo, tinta);
   limpiar(fondo);
   if (lluviaAnimando()) { if (alerta.tipo == AL_TRIUNFO) dibujarConfeti(fondo, tinta); else dibujarLluviaAnimada(fondo, tinta); return; }   // 2.0.22 y 2.0.24
+  if (alerta.tipo == AL_HORA) {                   // 2.0.32 (pedido suyo): la hora en punto, en letra grande
+    // t1 = "Son las 3:00 p. m." -> arriba "Son las", al centro "3:00" lo más grande que quepa,
+    // debajo "p. m." y, si queda sitio, el villancico que suena
+    char pre[16] = "", hh[8] = "", ap[12] = ""; const char* q = alerta.t1; size_t k = 0;
+    while (*q && !(*q >= '0' && *q <= '9') && k + 1 < sizeof(pre)) pre[k++] = *q++;
+    while (k > 0 && pre[k - 1] == ' ') k--; pre[k] = 0;
+    k = 0; while (*q && *q != ' ' && k + 1 < sizeof(hh)) hh[k++] = *q++; hh[k] = 0;
+    while (*q == ' ') q++; strlcpy(ap, q, sizeof(ap));
+    const uint8_t* cand[] = {F_RELOJ, F_ENORME, F_GRANDE, F_NEG};
+    fuente(F_NEG); int aT = u8f.getFontAscent();
+    const uint8_t* fg = F_NEG;
+    for (auto f : cand) { fuente(f); if (ancho(hh) <= W - 6 && u8f.getFontAscent() + 2 * (aT + 3) <= H - 2) { fg = f; break; } }
+    fuente(fg); int aG = u8f.getFontAscent(), bloque = aT + 3 + aG + 3 + aT;
+    int y = (H - bloque) / 2 + aT; if (y < aT + 1) y = aT + 1;
+    fuente(F_NEG); textoCentro(y, pre, tinta);
+    y += 3 + aG; fuente(fg); textoCentro(y, hh, tinta);
+    y += 3 + aT; fuente(F_NEG); textoCentro(y, ap, tinta);
+    if (alerta.t3[0] && y + aT + 2 <= H - 1) { char nm[48]; strlcpy(nm, alerta.t3, sizeof(nm)); fuente(F_TXT); recortarAncho(nm, W - 4); textoCentro(y + aT + 2, nm, tinta); }
+    return;
+  }
   if (alerta.tipo == AL_NOTICIA) {                // 1.4: el titular a pantalla completa
     // 1.4: el título va entero a la izquierda; la fuente, a la derecha solo en el espacio que
     // sobra (recortada o fuera), para que nunca se monten una sobre la otra
@@ -1433,7 +1479,7 @@ void dibujarSemana() {
     int x = gIzq + (int)((long)(gDer - gIzq - 2) * i / (n - 1));
     int yy = yEnEscala(serie[i], es, gArriba, gAbajo);
     dsp.fillCircle(x, yy, TAM == 2 ? 3 : 1, cLinea);                 // un punto por día
-    if (xAnt >= 0) { dsp.drawLine(xAnt, yAnt, x, yy, cLinea); dsp.drawLine(xAnt, yAnt + 1, x, yy + 1, cLinea); }
+    if (xAnt >= 0) { dsp.drawLine(xAnt, yAnt, x, yy, cLinea); if (!LINEA_SEMANA_DELGADA) dsp.drawLine(xAnt, yAnt + 1, x, yy + 1, cLinea); }   // 2.0.32: una sola línea en la LCD y, de prueba, en la OLED 0,96
     xAnt = x; yAnt = yy;
   }
 }
@@ -1672,16 +1718,12 @@ void dibujarNoticia(int tema, int sub) {
 // Un titular a pantalla completa. parpadea = el título se invierte (Última hora).
 void dibujarTitular(const char* titulo, const Titular& tt, int sub, bool parpadea) {
   const char* fte = tt.fuente;
+  // 2.0.32 (falla que él vio en la LCD): la franja invertida la dibuja la misma cabecera, con la
+  // misma letra que la franja normal. Antes se redibujaba siempre en negrita y, si la normal había
+  // quedado en letra delgada (título largo con la fuente al lado), el título cambiaba de letra al parpadear.
+  cabeceraInvertida = parpadea && faseParpadeo;
   int top = cabecera(titulo, COL.rosa, fte[0] ? fte : (horaCab ? horaCab : horaTxt));
-  if (parpadea && faseParpadeo) {                  // franja del título invertida
-#if ES_COLOR
-    dsp.fillRect(0, 0, W, altoCab, COL.rojo);
-    fuente(F_TIT); texto(3, altoCab - (TAM == 1 ? 4 : 7), titulo, COL.texto);
-#else
-    dsp.fillRect(0, 0, W, altoCab - 1, 0); dsp.drawRect(0, 0, W, altoCab - 1, 1);
-    fuente(F_TIT); texto(3, altoCab - 3, titulo, 1);
-#endif
-  }
+  cabeceraInvertida = false;
   FormaNoticia F = formaNoticia(tt.texto);
   fuente(F.f); char l[8][96];
   int n = partirEquilibrado(tt.texto, W - 4, medirUtf8, l, 8);
@@ -1870,7 +1912,7 @@ void dibujarInfo() {
   char l[64];
   if (con) {
     // 2.0.31 (27-dic, pedido suyo): la dirección IP grande, para leerla de lejos y escribirla en el
-    // celular. Sale al sostener el botón BOOT 2 s (unos 10 s) y apenas la placa se conecta.
+    // celular. Sale al sostener el botón BOOT 2 s (5 s desde la 2.0.32) y apenas la placa se conecta.
     static const char* const S[5] = {"muy débil", "débil", "regular", "buena", "excelente"};
     snprintf(l, sizeof(l), "Red: %s", WiFi.SSID().c_str()); linea(y, l, COL.texto, f);
     String ip = WiFi.localIP().toString();
@@ -1947,7 +1989,7 @@ int subpantallas(const Paso& s) {
     case P_SALUDO:   return 1;
     case P_FAMILIA:  return paginasFamilia(s.arg);
     case P_RECORDAR: { if (!horaRecordatorio()) return 0; char b[200]; textoRecordatorio(b, sizeof b); return formaNoticia(b).paginas; }
-    case P_MUNDO:    llenarMundo(); return nFilas ? subpantallasFilas() : 0;   // 2.0
+    case P_MUNDO:    llenarMundo(); return nFilas ? (TAM == 0 ? 1 : subpantallasFilas()) : 0;   // 2.0; 2.0.32: en 128x64, una tabla
     case P_ONDA:     return hayOnda() ? 1 : 0;                                   // 2.0
     default:         return 1;
   }
@@ -2023,7 +2065,8 @@ void dibujarPaso(const Paso& s, int sub) {
     case P_ECONOMIA: dibujarEconomia(sub); break;   // 2.0.5
     case P_INFO:     dibujarInfo(); break;
     case P_MAR:      llenarMar(); dibujarFilas(TAM == 0 ? "Mar: olas" : "Estado del mar", COL.azul, sub); break;   // 1.9
-    case P_MUNDO:    llenarMundo(); dibujarFilas(TAM == 0 ? "Hora mundo" : "La hora en el mundo", COL.verde, sub); break;   // 2.0
+    case P_MUNDO:    if (TAM == 0) { dibujarMundoTabla(); break; }   // 2.0.32: tabla en una pantalla
+                     llenarMundo(); dibujarFilas("La hora en el mundo", COL.verde, sub); break;   // 2.0
     case P_ONDA:     dibujarOnda(); break;                                                                                    // 2.0
     case P_SALUDO:   dibujarSaludo(); break;
     case P_FAMILIA:  dibujarFamilia(s.arg, sub); break;
@@ -2419,11 +2462,11 @@ void alConectar() {
   // 1.9.7: lo confirma («¡Conexión exitosa!», unos 3 s), saluda y la vuelta sigue con datos nuevos
   for (int k = 0; k < 25; k++) { dibujarConexionExitosa(WiFi.SSID().c_str(), WiFi.RSSI(), k); delay(110); }
   Serial.printf("[Wi-Fi] IP %s\n", WiFi.localIP().toString().c_str());
-  // 2.0.31 (pedido suyo): luego la dirección IP, grande, unos 6 s; después el saludo y la vuelta
+  // 2.0.31 (pedido suyo): luego la dirección IP, grande, unos 5 s (2.0.32); después el saludo y la vuelta
   pasoActual = {P_INFO, 0}; subActual = 0; subTotal = 1;
   for (int k = 0; k < nOrden; k++) if (orden[k].pag == P_SALUDO) posOrden = (k + nOrden - 1) % nOrden;   // lo que sigue es el saludo
   dibujarPaso(pasoActual, 0); mostrar();
-  inicioPaso = millis(); duracionPaso = 6000;
+  inicioPaso = millis(); duracionPaso = 5000;   // 2.0.32: 5 s (pedido suyo)
 }
 
 void siguientePaso();
@@ -2462,7 +2505,7 @@ void setup() {
   avisosIniciar();
   sonidoArranque();                                // 1.4 (20-dic): escala corta: el zumbador funciona
   dibujarArranque(); mostrar();                    // 1.7: la versión del sketch, bien visible
-  delay(3000);
+  pruebaLuzArranque();                             // 2.0.32: los colores del LED mientras se ve el arranque (3 s)
   for (int i = 0; i < MAX_MONEDAS; i++) monedaCop[i] = NAN;
   cargarRef();                                     // valores de ayer para las flechas
   cargarCopia();                                   // 1.4: últimos datos guardados (respaldo si no hay red)
@@ -2558,6 +2601,25 @@ void siguientePaso() {
     pasoActual = {P_FAMILIA, (uint8_t)FAM_N}; subActual = 0; subTotal = subpantallas(pasoActual);
     respuestaPendiente = false; posOrden = (posOrden + nOrden - 1) % nOrden;          // la que tocaba sale después
   }
+  // 2.0.32 (27-dic, pedido suyo): el clima de Tumaco y la marea salen al menos cada 5 minutos, y el
+  // dólar y el cacao cada 10, intercalados en la vuelta (la pantalla que tocaba sale después).
+  // Nunca dos de estas seguidas, ni de noche, ni en vez del reto o de la pantalla de conexión.
+  {
+    struct Rec { uint8_t pag; uint32_t ms; };
+    static const Rec REC[] = {{P_TUMACO, 5UL * 60000UL}, {P_ONDA, 5UL * 60000UL}, {P_DOLAR, 10UL * 60000UL}, {P_CACAO, 10UL * 60000UL}};
+    static uint32_t ult[4] = {0, 0, 0, 0}; static bool ultimaFueRepetida = false;
+    bool repetida = false;
+    for (int r = 0; r < 4; r++) if (!ult[r]) ult[r] = millis() | 1;
+    if (!modoNocturno() && !ultimaFueRepetida && pasoActual.pag != P_INFO && pasoActual.pag != P_FAMILIA && !estabaEnInfo)
+      for (int r = 0; r < 4; r++) {
+        if (pasoActual.pag == REC[r].pag || millis() - ult[r] < REC[r].ms) continue;
+        if (REC[r].pag == P_ONDA && !AJ.verCampo) continue;
+        Paso q = {REC[r].pag, 0}; int n = subpantallas(q); if (n <= 0) continue;
+        pasoActual = q; subActual = 0; subTotal = n; posOrden = (posOrden + nOrden - 1) % nOrden; repetida = true; break;
+      }
+    ultimaFueRepetida = repetida;
+    for (int r = 0; r < 4; r++) if (pasoActual.pag == REC[r].pag) ult[r] = millis() | 1;
+  }
   // 1.4: sin Wi-Fi, cada vuelta empieza mostrando el estado de la conexión
   if (!WiFi.isConnected() && redLista && !estabaEnInfo && posOrden <= antes) {   // 1.9.7: antes de la 1.ª conexión, sin mostrar el proceso
     pasoActual = {P_INFO, 0}; subActual = 0; subTotal = 1; posOrden = nOrden - 1;
@@ -2588,7 +2650,7 @@ void loop() {
     else { siguientePaso(); mostrar(); inicioPaso = millis(); duracionPaso = msPaso(pasoActual); }
   } else if (b == BOTON_LARGO) {
     pasoActual = {P_INFO, 0}; subActual = 0; subTotal = 1; dibujarPaso(pasoActual, 0); mostrar();
-    inicioPaso = millis(); duracionPaso = 10000;
+    inicioPaso = millis(); duracionPaso = 5000;          // 2.0.32 (pedido suyo): 5 s, antes 10
   }
 
   // fase del parpadeo (0,5 s encendido / 0,5 s invertido)
@@ -2665,21 +2727,29 @@ void loop() {
   }
 
   // 1.5 (21-dic): un villancico a cada hora en punto, del 1 de diciembre al 6 de enero
+  // 2.0.32 (27-dic, pedido suyo): la hora en punto interrumpe TODO el año (en letra grande) y luego
+  // vuelve lo que estaba. Fuera de Navidad rotan tres melodías; en la siesta suena una relajante,
+  // bajito. De noche (horas de silencio) no sale ni suena.
   {
-    static int horaTocada = -1, cualVillancico = 0;
+    static int horaTocada = -1, cualVillancico = 0, cualHora = 0;
     time_t a = time(nullptr);
-    if (AJ.villancicos && a > 1700000000 && !mostrandoAlerta) {
+    if (a > 1700000000 && !mostrandoAlerta) {
       struct tm t; localtime_r(&a, &t);
-      if (t.tm_min == 0 && t.tm_hour != horaTocada && epocaNavidad(t.tm_mon + 1, t.tm_mday) && !nocheSilencio()) {
+      if (t.tm_min == 0 && t.tm_hour != horaTocada && !nocheSilencio()) {
         horaTocada = t.tm_hour;
-        // 2.0.21 (26-dic, pedido suyo): a la hora en punto, el aviso interrumpe la pantalla y
-        // parpadea mientras suena la melodía; al terminar, la rotación sigue donde iba.
-        int cual = cualVillancico++; uint32_t seg = segVillancico(cual);
-        if (AJ.zumbarAlertas && PIN_MELODIA >= 0) {
-          char h[32]; textoHoraEnPunto(t.tm_hour, h, sizeof h);
-          lanzarAlerta(AL_HORA, h, "Villancico", VILLANCICOS[((cual % N_VILLANCICOS) + N_VILLANCICOS) % N_VILLANCICOS].nombre, seg + 1);
+        char h[32]; textoHoraEnPunto(t.tm_hour, h, sizeof h);
+        if (AJ.villancicos && epocaNavidad(t.tm_mon + 1, t.tm_mday)) {
+          // 2.0.21 (26-dic, pedido suyo): el aviso interrumpe la pantalla y parpadea mientras suena
+          // la melodía; al terminar, la rotación sigue donde iba.
+          int cual = cualVillancico++; uint32_t seg = segVillancico(cual);
+          lanzarAlerta(AL_HORA, h, "Villancico", VILLANCICOS[((cual % N_VILLANCICOS) + N_VILLANCICOS) % N_VILLANCICOS].nombre, seg + 1 < 8 ? 8 : seg + 1);
+          Serial.printf("[Villancico] %s\n", tocarVillancicoSinPausa(cual));
+        } else {
+          bool sie = enSiesta(t.tm_hour * 60 + t.tm_min);
+          lanzarAlerta(AL_HORA, h, sie ? "Siesta" : "Hora", "", 8);
+          uint32_t ms = 0; const char* nom = tocarHora(cualHora++, sie, &ms);
+          Serial.printf("[Hora] %s%s\n", nom, sie ? " (siesta, bajito)" : "");
         }
-        Serial.printf("[Villancico] %s\n", tocarVillancicoSinPausa(cual));
       }
     }
   }
