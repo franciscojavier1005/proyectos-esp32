@@ -189,13 +189,14 @@ void sonidoArranque() {
   }
   notaOff();
 }
+void botonIniciar();   // 2.0.34: más abajo
 void avisosIniciar() {
   if (PIN_ZUMBADOR >= 0) { pinMode(PIN_ZUMBADOR, OUTPUT); digitalWrite(PIN_ZUMBADOR, LOW); }
   if (PIN_MELODIA >= 0) { pinMode(PIN_MELODIA, OUTPUT); digitalWrite(PIN_MELODIA, LOW); }
   sonidoIniciar();                                    // 2.0.4: el sonido en su propia tarea
   if (PIN_LED_PLACA >= 0) { pinMode(PIN_LED_PLACA, OUTPUT); digitalWrite(PIN_LED_PLACA, HIGH); }   // apagado (activo en bajo)
   if (PIN_PRESENCIA >= 0) pinMode(PIN_PRESENCIA, INPUT_PULLDOWN);       // 1.4: sensor de presencia (si lo hay)
-  pinMode(PIN_BOTON, INPUT_PULLUP);
+  pinMode(PIN_BOTON, INPUT_PULLUP); botonIniciar();   // 2.0.34
   if (AJ.tipoLuz == 1 || AJ.tipoLuz == 5) { pixel.begin(); pixel.clear(); pixel.show(); }
   if (AJ.tipoLuz == 2 || AJ.tipoLuz == 3 || AJ.tipoLuz == 5) { pinMode(PIN_LUZ, OUTPUT); pinMode(PIN_LUZ_VERDE, OUTPUT); pinMode(PIN_LUZ_AZUL, OUTPUT); }
   else if (AJ.tipoLuz == 4) pinMode(PIN_LUZ, OUTPUT);
@@ -693,14 +694,35 @@ void avisosTick() {
 // ------------------------------ botón --------------------------------
 // Pulsación corta: silencia si hay alarma, si no pasa de pantalla.
 // Pulsación larga (2 s): muestra la pantalla de información (IP).
+// 2.0.34 (27-dic, falla que él vio: sostener BOOT no mostraba la IP en la 0,96 ni en la 1,3).
+// Causa: el botón solo se leía en el loop; mientras la placa dibuja una pantalla, baja datos o una
+// actualización, el loop no pasa por ahí y el sostenido se perdía (o salía como toque corto). Ahora
+// una interrupción anota el instante exacto en que se oprime y en que se suelta, aunque el loop
+// esté ocupado; el loop solo decide después: 1,8 s o más es sostenido.
 enum Boton { BOTON_NADA, BOTON_CORTO, BOTON_LARGO };
+static volatile uint32_t botonBaja = 0, botonSube = 0; static volatile bool botonAbajo = false, botonSoltado = false;
+void IRAM_ATTR botonCambio() {
+  bool abajo = digitalRead(PIN_BOTON) == LOW; uint32_t t = millis();
+  if (abajo && !botonAbajo) { botonBaja = t; botonAbajo = true; }
+  else if (!abajo && botonAbajo) { botonSube = t; botonAbajo = false; botonSoltado = true; }
+}
+void botonIniciar() { attachInterrupt(digitalPinToInterrupt(PIN_BOTON), botonCambio, CHANGE); }
+#define BOTON_MS_LARGO 1800
 Boton leerBoton() {
-  static bool antes = false; static uint32_t t0 = 0; static bool largoDado = false;
+  static bool largoDado = false; static uint32_t bajaVista = 0;
+  // por si la interrupción no llegó (o en el PC), también se mira el pin
   bool ahora = digitalRead(PIN_BOTON) == LOW;
-  Boton r = BOTON_NADA;
-  if (ahora && !antes) { t0 = millis(); largoDado = false; }
-  if (ahora && !largoDado && millis() - t0 > 2000) { largoDado = true; r = BOTON_LARGO; }
-  if (!ahora && antes && !largoDado && millis() - t0 > 40) r = BOTON_CORTO;
-  antes = ahora;
-  return r;
+  noInterrupts();
+  if (ahora && !botonAbajo) { botonAbajo = true; botonBaja = millis(); }
+  if (!ahora && botonAbajo) { botonAbajo = false; botonSube = millis(); botonSoltado = true; }
+  bool abajo = botonAbajo, soltado = botonSoltado; uint32_t tb = botonBaja, ts = botonSube; botonSoltado = false;
+  interrupts();
+  if (tb != bajaVista) { bajaVista = tb; largoDado = false; }          // un toque nuevo
+  if (abajo && !largoDado && millis() - tb >= BOTON_MS_LARGO) { largoDado = true; return BOTON_LARGO; }
+  if (soltado) {
+    uint32_t d = ts - tb;
+    if (!largoDado && d >= BOTON_MS_LARGO) { largoDado = true; return BOTON_LARGO; }   // se sostuvo mientras la placa estaba ocupada
+    if (!largoDado && d > 40) return BOTON_CORTO;
+  }
+  return BOTON_NADA;
 }
