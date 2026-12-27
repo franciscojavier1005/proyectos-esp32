@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.29 PARA: OLED de 0,96" (controlador SSD1306)
+//  VERSIÓN 2.0.30 PARA: OLED de 0,96" (controlador SSD1306)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,8 +11,8 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.29"
-#define VERSION_FECHA  "26-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
+#define VERSION        "2.0.30"
+#define VERSION_FECHA  "27-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
 // 1) PANTALLA: deje UNA sola línea sin comentar

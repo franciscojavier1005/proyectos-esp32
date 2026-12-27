@@ -2417,6 +2417,19 @@ void alConectar() {
 }
 
 void siguientePaso();
+// 2.0.30 (27-dic, pedido suyo): la prueba por GitHub salió bien, así que la placa que tenga puesta la
+// carpeta de prueba (o ninguna) pasa sola a la carpeta normal, sin pegar nada. Lo hace una sola vez
+// (marca «urlmig» en la memoria), para que más adelante se pueda volver a probar pegando la de prueba.
+// No toca redes ni datos: solo esa dirección.
+bool pasarACarpetaNormal() {
+  Preferences p; p.begin("tablero", true); bool hecho = p.getInt("urlmig", 0) >= 30; p.end();
+  if (hecho) return false;
+  String u = AJ.urlGithub; u.trim();
+  bool cambia = !u.length() || u.indexOf("/prueba-2019/") >= 0;
+  if (cambia) { AJ.urlGithub = URL_GITHUB_DEF; guardarTexto("urlgh", AJ.urlGithub); diagGuardar("Carpeta de GitHub: pasó sola de la de prueba a la normal\n"); }
+  guardarEntero("urlmig", 30);
+  return cambia;
+}
 void setup() {
   Serial.begin(115200);
   diagnosticoAlArrancar();                         // 2.0.19: antes de tocar nada, qué hay en la memoria
@@ -2426,6 +2439,7 @@ void setup() {
   cargarAjustes();
   if (restaurarRespaldo()) cargarAjustes();        // 2.0.16: memoria sin redes: se recuperan de la copia de respaldo
   aplicarRespaldoRedes();                          // 2.0.18: si la memoria aún no tiene redes, se usan las del archivo
+  pasarACarpetaNormal();                           // 2.0.30: la carpeta de prueba de GitHub pasa sola a la normal (una vez)
   respaldarAjustes();                              // 2.0.16: y la copia queda al día
   respaldarTodo(false);                            // 2.0.19: copia completa de todos los ajustes
   Serial.printf("[Diagnóstico] después de cargar: %s", diagMemoriaAhora().c_str());
