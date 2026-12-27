@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.28 PARA: OLED de 1,3" (controlador SH1106)
+//  VERSIÓN 2.0.29 PARA: OLED de 1,3" (controlador SH1106)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.28"
+#define VERSION        "2.0.29"
 #define VERSION_FECHA  "26-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -27,6 +27,14 @@
 //#define PANTALLA_ST7789_240x320    // TFT 2,0" SPI (ST7789)
 //#define PANTALLA_ILI9341_320x240   // TFT 2,8" SPI (ILI9341, sin táctil). Use ROTACION 1 o 3 (apaisada)
 
+// 2.0.29 (26-dic, pedido suyo): en la OLED 0,96 los textos largos (titulares, noticias, avisos,
+// párrafos) van en letra delgada, como prueba: en negrita se veían apeñuscados. En la OLED 1,3 y
+// en la LCD 12864 todo va en negrita, también los titulares y avisos que antes se achicaban a delgada.
+#if defined(PANTALLA_SSD1306_128x64)
+#define LETRA_PARRAFO_DELGADA 1
+#else
+#define LETRA_PARRAFO_DELGADA 0
+#endif
 // 2.0.25: nombre de la pantalla para mostrarlo arriba en Ajustes
 #if defined(PANTALLA_SSD1306_128x64)
 #define TITULO_TABLERO  "Tablero OLED 0,96"

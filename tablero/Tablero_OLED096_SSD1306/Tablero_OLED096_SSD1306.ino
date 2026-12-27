@@ -1128,7 +1128,8 @@ FormaNoticia formaNoticia(const char* texto) {
   FormaNoticia F; char l[8][96]; int y0 = altoCab + 1, libre = H - 3 - y0;
   struct Op { const uint8_t* f; int alto; };
   Op opc[5]; int no = 0;
-  if (TAM == 0)      { opc[no++] = {F_GRANDE, 17}; opc[no++] = {u8g2_font_helvB12_tf, 15}; opc[no++] = {u8g2_font_helvB10_tf, 13}; opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_CHICA, 10}; }
+  if (TAM == 0 && LETRA_PARRAFO_DELGADA) { opc[no++] = {u8g2_font_helvR14_tf, 17}; opc[no++] = {u8g2_font_helvR12_tf, 15}; opc[no++] = {u8g2_font_helvR10_tf, 13}; opc[no++] = {u8g2_font_helvR08_tf, altoLinea}; opc[no++] = {u8g2_font_helvR08_tf, 10}; }   // 2.0.29: 0,96 delgada
+  else if (TAM == 0) { opc[no++] = {F_GRANDE, 17}; opc[no++] = {u8g2_font_helvB12_tf, 15}; opc[no++] = {u8g2_font_helvB10_tf, 13}; opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_CHICA, 10}; }
   else if (TAM == 1) { opc[no++] = {F_GRANDE, 21}; opc[no++] = {u8g2_font_helvB12_tf, 15}; opc[no++] = {u8g2_font_helvB10_tf, 13}; opc[no++] = {F_TXT, altoLinea}; }
   else               { opc[no++] = {F_GRANDE, 30}; opc[no++] = {u8g2_font_helvB18_tf, 24}; opc[no++] = {F_NEG, altoLinea}; opc[no++] = {F_TXT, altoLinea}; }
   // Se elige, de mayor a menor: 1) la que llena la pantalla sin palabra sola abajo;
@@ -1141,11 +1142,11 @@ FormaNoticia formaNoticia(const char* texto) {
     for (int k = 0; k < no && elegida < 0; k++) {
       int m = n[k] < 0 ? -n[k] : n[k]; bool viuda = n[k] < 0, llena = m >= cab[k] - 1;
       if (m > cab[k]) continue;
-      bool chica = opc[k].f == F_CHICA;               // la letra chica solo si ninguna otra sirve
+      bool chica = k == no - 1 && TAM == 0;           // la letra chica (la última) solo si ninguna otra sirve
       if ((pasada == 0 && llena && !viuda && !chica) || (pasada == 1 && llena && !chica) || pasada == 2) elegida = k;
     }
   if (elegida >= 0) { F.f = opc[elegida].f; F.alto = opc[elegida].alto; F.lineas = cab[elegida]; F.paginas = 1; return F; }
-  F.f = F_TXT; F.alto = altoLinea; F.lineas = libre / F.alto; F.paginas = 2; return F;
+  F.f = (TAM == 0 && LETRA_PARRAFO_DELGADA) ? u8g2_font_helvR08_tf : F_TXT; F.alto = altoLinea; F.lineas = libre / F.alto; F.paginas = 2; return F;
 }
 // ---------- Pantalla de alerta (fija mientras dure la advertencia) ----------
 void dibujarAlerta(int sub) {
@@ -1210,9 +1211,11 @@ FormaAviso formaAviso(const char* t1, const char* t2, const char* t3) {
   (void)t1;
   struct Op { const uint8_t* f; int h; };
   Op opc[3]; int no = 0;
-  opc[no++] = {F_TXT, altoLinea};
-  if (TAM == 0) { opc[no++] = {u8g2_font_helvR08_tf, 10}; opc[no++] = {u8g2_font_5x7_tf, 8}; }
-  else          { opc[no++] = {F_CHICA, TAM == 2 ? 16 : 10}; }
+  // 2.0.29: en la 0,96 el texto del aviso va en letra delgada; en la 1,3 y la LCD siempre en negrita
+  // (si no cabe en una pantalla, va en dos), sin achicarse a delgada
+  if (TAM == 0 && LETRA_PARRAFO_DELGADA) { opc[no++] = {u8g2_font_helvR08_tf, altoLinea}; opc[no++] = {u8g2_font_helvR08_tf, 10}; opc[no++] = {u8g2_font_5x7_tf, 8}; }
+  else if (TAM == 0) { opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_TXT, 10}; }
+  else { opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_CHICA, TAM == 2 ? 16 : 10}; }
   int alto0 = altoLinea + (TAM == 0 ? 1 : 6);                    // título
   int libre = H - 3;
   int n2full = lineasCon(t2, F_NEG); if (n2full > 2) n2full = 2;
@@ -1230,7 +1233,7 @@ FormaAviso formaAviso(const char* t1, const char* t2, const char* t3) {
       }
     }
   // ni con la letra más chica: dos páginas, sin la fuente, con la letra normal
-  A.f3 = F_TXT; A.h3 = altoLinea; A.n2 = 0; A.paginas = 2;
+  A.f3 = (TAM == 0 && LETRA_PARRAFO_DELGADA) ? u8g2_font_helvR08_tf : F_TXT; A.h3 = altoLinea; A.n2 = 0; A.paginas = 2;
   A.l3 = (libre - alto0) / altoLinea; A.y0 = altoLinea - 1;
   return A;
 }

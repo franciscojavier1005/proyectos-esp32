@@ -29,32 +29,58 @@ int paginasHorasGrafica() {
   int ok = 0; for (int i = 0; i < clima.nHoras && i < 12; i++) if (!isnan(clima.horaTemp[i])) ok++;
   return ok >= 4 ? 1 : 0;
 }
+// 2.0.29 (26-dic, pedido suyo: «¿es de precipitación o temperatura? algo falta allí»): leyenda arriba
+// (línea con punto = temperatura, barra hueca = probabilidad de lluvia), curva más delgada en 128x64,
+// la máxima y la mínima escritas sobre sus puntos, y las barras de lluvia huecas en blanco y negro
+// para que no se confundan con la curva. Las horas siguen cada 3.
+static void barraLluvia(int x, int y, int w, int h, uint16_t c) {
+#if ES_COLOR
+  barra(x, y, w, h, c);
+#else
+  if (h <= 2) { dsp.drawFastHLine(x, y + h - 1, w, c); return; }
+  dsp.drawRect(x, y, w, h + 1, c);                              // hueca: solo el borde
+#endif
+}
 void dibujarHorasGrafica() {
   int top = cabecera(TAM == 0 ? "Próximas 12 h" : "Próximas 12 horas", COL.azul, horaCab ? horaCab : horaTxt);
   int n = clima.nHoras < 12 ? clima.nHoras : 12;
-  float mn = 1e9f, mx = -1e9f; int iMax = -1;
-  for (int i = 0; i < n; i++) { float t = clima.horaTemp[i]; if (isnan(t)) continue; if (t < mn) mn = t; if (t > mx) { mx = t; iMax = i; } }
+  float mn = 1e9f, mx = -1e9f; int iMax = -1, iMin = -1;
+  for (int i = 0; i < n; i++) { float t = clima.horaTemp[i]; if (isnan(t)) continue; if (t < mn) { mn = t; iMin = i; } if (t > mx) { mx = t; iMax = i; } }
   if (iMax < 0 || n < 2) { fuente(F_TXT); texto(2, top + altoLinea, "Sin pronóstico por horas", COL.tenue); return; }
   float lo = floorf(mn) - 1, hi = ceilf(mx) + 1;
   int aC = altoFuente(F_CHICA);
   int yAbajo = H - 2;                            // la barra de tiempo ocupa la última fila
-  char b[32]; fuente(F_CHICA);
+  char b[32];
+  // leyenda: en las grandes, arriba; en 128x64 no hay renglón libre, así que va a la derecha de la
+  // gráfica: «temp.» a la altura de la curva y «lluvia» a la de las barras
+  int yLey = top + aC + 4;
+  if (TAM > 0) {
+    fuente(F_CHICA); int x = 2, m = yLey - aC / 2 + (TAM == 0 ? 0 : 1);
+    int lg = TAM == 0 ? 8 : 14;
+    dsp.drawLine(x, m, x + lg, m, COL.ambar); if (TAM > 0) dsp.drawLine(x, m + 1, x + lg, m + 1, COL.ambar);
+    dsp.fillCircle(x + lg / 2, m, TAM == 0 ? 1 : 2, COL.ambar); x += lg + 3;
+    const char* tT = TAM == 0 ? "temp." : "temperatura"; texto(x, yLey, tT, COL.texto); x += ancho(tT) + (TAM == 0 ? 6 : 12);
+    int bw = TAM == 0 ? 5 : 8, bh = TAM == 0 ? 6 : 9;
+    barraLluvia(x, yLey - bh, bw, bh - 1, ES_COLOR ? COL.azul : 1); x += bw + 3;
+    const char* tL = TAM == 0 ? "lluvia %" : "probabilidad de lluvia"; texto(x, yLey, tL, COL.texto);
+  }
   int yT, x0, x1 = W - 4;
-  if (TAM == 0) { yT = top + aC + 3; x0 = 5; lo = mn; hi = mx; if (hi - lo < 2) { lo = (mn + mx) / 2 - 1; hi = lo + 2; } }   // usa toda la altura   // 128x64: sin renglón de texto, la cifra va junto al punto
+  if (TAM == 0) { fuente(F_CHICA); x1 = W - 4 - ancho("lluvia") - 3; }
+  if (TAM == 0) { yT = top + aC + 3; x0 = 5; lo = mn; hi = mx; if (hi - lo < 2) { lo = (mn + mx) / 2 - 1; hi = lo + 2; } }   // 128x64: la cifra va junto al punto
   else {
-    yT = top + 2 * aC + 14;
-    snprintf(b, sizeof b, "%.0f°", hi); x0 = ancho(b) + 22;
+    yT = yLey + aC + 14;
+    fuente(F_CHICA); snprintf(b, sizeof b, "%.0f°", hi); x0 = ancho(b) + 22;
     texto(18, yT + aC / 2, b, COL.tenue);
     char hm[10]; horaDe(clima.horaSeg[iMax], hm, sizeof hm); char mxs[8]; fmtNum(mx, 0, mxs, sizeof mxs);
-    snprintf(b, sizeof b, "máxima %s° a las %s", mxs, sinCeroHora(hm)); textoDer(W - 2, top + aC + 6, b, COL.texto);
+    snprintf(b, sizeof b, "máxima %s° a las %s", mxs, sinCeroHora(hm)); textoDer(W - 2, yLey, b, COL.texto);
   }
   int yLl = yAbajo - aC - (TAM == 0 ? 1 : 6);    // piso de las barras de lluvia
   int hLl = TAM == 0 ? 8 : (H - top) / 6;        // barra de lluvia más alta (100 %)
-  int yB = yLl - hLl - (TAM == 0 ? 3 : 8);
-  if (TAM > 0) { snprintf(b, sizeof b, "%.0f°", lo); texto(18, yB + aC / 2, b, COL.tenue); }
+  int yB = yLl - hLl - (TAM == 0 ? 4 : 8);
+  if (TAM > 0) { fuente(F_CHICA); snprintf(b, sizeof b, "%.0f°", lo); texto(18, yB + aC / 2, b, COL.tenue); }
   auto X = [&](int i) { return x0 + (x1 - x0) * i / (n - 1); };
   auto Y = [&](float t) { return yB - (int)((t - lo) / (hi - lo) * (yB - yT) + 0.5f); };
-  int paso = (x1 - x0) / (n - 1), w = paso - (TAM == 0 ? 2 : 4); if (w < 2) w = 2;
+  int paso = (x1 - x0) / (n - 1), w = paso - (TAM == 0 ? 3 : 4); if (w < 2) w = 2;
   // lluvia: probabilidad (o milímetros si el servicio no da probabilidad)
   for (int i = 0; i < n; i++) {
     int p = clima.horaProb[i];
@@ -62,7 +88,7 @@ void dibujarHorasGrafica() {
     if (p <= 0) continue;
     int h = p * hLl / 100; if (h < 1) h = 1;
     int x = X(i) - w / 2; if (x < x0 - w / 2) x = x0 - w / 2;
-    barra(x, yLl - h, w, h, ES_COLOR ? (p >= 60 ? COL.azul : RGB565(0x5A, 0x7A, 0xB0)) : 1);
+    barraLluvia(x, yLl - h, w, h, ES_COLOR ? (p >= 60 ? COL.azul : RGB565(0x5A, 0x7A, 0xB0)) : 1);
   }
   dsp.drawFastHLine(x0 - 2, yLl, x1 - x0 + 4, COL.tenue);
   if (TAM > 0) gotaLluvia(8, yLl - 5, 3, COL.azul);
@@ -78,17 +104,40 @@ void dibujarHorasGrafica() {
   for (int i = 0; i < n; i++) {
     if (isnan(clima.horaTemp[i])) { px = -1; continue; }
     int x = X(i), y = Y(clima.horaTemp[i]);
-    if (px >= 0) { dsp.drawLine(px, py, x, y, COL.ambar); dsp.drawLine(px, py + 1, x, y + 1, COL.ambar); if (TAM > 0) dsp.drawLine(px, py - 1, x, y - 1, COL.ambar); }
+    if (px >= 0) { dsp.drawLine(px, py, x, y, COL.ambar); if (TAM > 0) dsp.drawLine(px, py + 1, x, y + 1, COL.ambar); }   // 2.0.29: una sola línea en 128x64
     px = x; py = y;
   }
   for (int i = 0; i < n; i++) if (!isnan(clima.horaTemp[i])) {
-    int r = (i == iMax) ? (TAM == 0 ? 2 : 4) : (TAM == 0 ? 1 : 2);
-    dsp.fillCircle(X(i), Y(clima.horaTemp[i]), r, i == iMax ? COL.texto : COL.ambar);
+    bool marca = (i == iMax || i == iMin);
+    int r = marca ? (TAM == 0 ? 2 : 4) : (TAM == 0 ? 1 : 2);
+    if (TAM == 0 && !marca) continue;              // 2.0.29: en 128x64 solo la máxima y la mínima llevan punto
+    dsp.fillCircle(X(i), Y(clima.horaTemp[i]), r, marca ? COL.texto : COL.ambar);
   }
-  if (TAM == 0) {                                // la máxima, escrita sobre su punto
-    char mxs[8]; fmtNum(mx, 0, mxs, sizeof mxs); snprintf(b, sizeof b, "%s°", mxs); fuente(F_CHICA);
+  if (TAM == 0) {                                // la máxima encima de su punto y la mínima debajo
+    fuente(F_CHICA);
+    char mxs[8]; fmtNum(mx, 0, mxs, sizeof mxs); snprintf(b, sizeof b, "%s°", mxs);
     int xl = X(iMax) - ancho(b) / 2; if (xl < 0) xl = 0; if (xl + ancho(b) > W) xl = W - ancho(b);
     texto(xl, Y(mx) - 3, b, COL.texto);
+    if (iMin != iMax && mx - mn >= 1) {
+      // la mínima, donde no la cruce la curva: encima, encima a la derecha, encima a la izquierda o debajo
+      char mns[8]; fmtNum(mn, 0, mns, sizeof mns); snprintf(b, sizeof b, "%s°", mns); int wm = ancho(b);
+      auto curvaEn = [&](int x) -> int {           // y de la curva en la columna x (-1 si no hay)
+        for (int i = 0; i + 1 < n; i++) { if (isnan(clima.horaTemp[i]) || isnan(clima.horaTemp[i + 1])) continue;
+          int xa = X(i), xb = X(i + 1); if (x < xa || x > xb) continue;
+          int ya = Y(clima.horaTemp[i]), yb = Y(clima.horaTemp[i + 1]); return xb == xa ? ya : ya + (yb - ya) * (x - xa) / (xb - xa); }
+        return -1; };
+      auto libre = [&](int xl, int base) { if (xl < 0 || xl + wm > x1 + 2 || base - aC < top) return false;
+        for (int x = xl - 1; x <= xl + wm; x++) { int y = curvaEn(x); if (y >= base - aC - 1 && y <= base + 1) return false; } return true; };
+      int xc = X(iMin) - wm / 2, ym = Y(mn);
+      int cand[4][2] = {{xc, ym - 3}, {X(iMin) + 3, ym - 3}, {X(iMin) - 3 - wm, ym - 3}, {xc, ym + aC + 3}};
+      int k = 0; while (k < 4 && !libre(cand[k][0], cand[k][1])) k++;
+      if (k < 4 && !(k == 3 && cand[3][1] > yLl - 1)) texto(cand[k][0], cand[k][1], b, COL.texto);
+    }
+  }
+  if (TAM == 0) {                                // la leyenda, a la derecha
+    fuente(F_CHICA);
+    textoDer(W - 1, (yT + yB) / 2 + aC / 2, "temp.", COL.texto);
+    textoDer(W - 1, yLl, "lluvia", COL.texto);
   }
   fuente(F_CHICA);                                // horas, cada 3
   for (int i = 0; i < n; i += 3) {
