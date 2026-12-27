@@ -1862,16 +1862,25 @@ bool modoAP = false;
 // Sale al arrancar y al comienzo de cada vuelta mientras no haya Wi-Fi.
 extern int redActual; extern bool redLista;
 const String& ssidRed(int i); bool hayRed();
+int barrasDeSenal(int rssi);                        // más abajo
 void dibujarInfo() {
   bool con = WiFi.isConnected();
   int y = yCuerpo(!con ? "Wi-Fi sin conexión" : (estadoRed == 1 ? "Wi-Fi sin Internet" : "Wi-Fi conectado"), con && estadoRed != 1 ? COL.verde : COL.ambar);
   const uint8_t* f = nullptr;                      // letra normal en negrita
   char l[64];
   if (con) {
+    // 2.0.31 (27-dic, pedido suyo): la dirección IP grande, para leerla de lejos y escribirla en el
+    // celular. Sale al sostener el botón BOOT 2 s (unos 10 s) y apenas la placa se conecta.
+    static const char* const S[5] = {"muy débil", "débil", "regular", "buena", "excelente"};
     snprintf(l, sizeof(l), "Red: %s", WiFi.SSID().c_str()); linea(y, l, COL.texto, f);
-    snprintf(l, sizeof(l), "%s", WiFi.localIP().toString().c_str()); linea(y, l, COL.verde, f);
-    snprintf(l, sizeof(l), "Señal %d dBm", WiFi.RSSI()); linea(y, l, COL.tenue, f);
-    snprintf(l, sizeof(l), "Tablero " VERSION); linea(y, l, COL.tenue, f);
+    String ip = WiFi.localIP().toString();
+    const uint8_t* fs[] = {F_GRANDE, u8g2_font_helvB12_tf, u8g2_font_helvB10_tf, F_TXT};   // la más grande que quepa
+    const int as[] = {TAM == 0 ? 17 : (TAM == 1 ? 21 : 30), 15, 13, altoLinea};
+    int kIp = 0; for (; kIp < 3; kIp++) { fuente(fs[kIp]); if (ancho(ip.c_str()) <= W - 4) break; }
+    fuente(fs[kIp]); int aIp = as[kIp];
+    y += aIp - altoLinea; textoCentro(y, ip.c_str(), COL.verde); y += altoLinea + (TAM == 0 ? 0 : 4);
+    snprintf(l, sizeof(l), "Señal %s (%d dBm)", S[barrasDeSenal(WiFi.RSSI())], WiFi.RSSI()); linea(y, l, COL.tenue, f);
+    if (TAM > 0) { snprintf(l, sizeof(l), "Tablero " VERSION); linea(y, l, COL.tenue, f); }
   } else if (hayRed() && !modoAP) {
     int nRedes = 0, orden = 0;
     for (int i = 0; i < 4; i++) if (ssidRed(i).length()) { nRedes++; if (i == redActual) orden = nRedes; }
@@ -2410,10 +2419,11 @@ void alConectar() {
   // 1.9.7: lo confirma («¡Conexión exitosa!», unos 3 s), saluda y la vuelta sigue con datos nuevos
   for (int k = 0; k < 25; k++) { dibujarConexionExitosa(WiFi.SSID().c_str(), WiFi.RSSI(), k); delay(110); }
   Serial.printf("[Wi-Fi] IP %s\n", WiFi.localIP().toString().c_str());
-  pasoActual = {P_SALUDO, 0}; subActual = 0; subTotal = 1;
-  for (int k = 0; k < nOrden; k++) if (orden[k].pag == P_SALUDO) posOrden = k;
+  // 2.0.31 (pedido suyo): luego la dirección IP, grande, unos 6 s; después el saludo y la vuelta
+  pasoActual = {P_INFO, 0}; subActual = 0; subTotal = 1;
+  for (int k = 0; k < nOrden; k++) if (orden[k].pag == P_SALUDO) posOrden = (k + nOrden - 1) % nOrden;   // lo que sigue es el saludo
   dibujarPaso(pasoActual, 0); mostrar();
-  inicioPaso = millis(); duracionPaso = 4000;
+  inicioPaso = millis(); duracionPaso = 6000;
 }
 
 void siguientePaso();

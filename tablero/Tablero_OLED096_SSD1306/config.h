@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.30 PARA: OLED de 0,96" (controlador SSD1306)
+//  VERSIÓN 2.0.31 PARA: OLED de 0,96" (controlador SSD1306)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.30"
+#define VERSION        "2.0.31"
 #define VERSION_FECHA  "27-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -151,7 +151,7 @@
 // De noche solo suenan y alumbran el tsunami y los sismos.
 #define SILENCIO_DESDE_DEF 22
 #define SILENCIO_HASTA_DEF 5
-#define PIN_BOTON      9    // botón BOOT de la placa: silencia la alarma y pasa de pantalla
+#define PIN_BOTON      9    // botón BOOT de la placa: toque corto silencia la alarma y pasa de pantalla; sostenido 2 s muestra la IP (2.0.31)
 #if PIN_BL == 8
 #define PIN_LED_PLACA  -1   // el GPIO 8 maneja la luz de fondo de la TFT
 #else
