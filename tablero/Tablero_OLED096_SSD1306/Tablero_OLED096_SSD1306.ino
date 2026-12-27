@@ -1914,14 +1914,21 @@ void dibujarInfo() {
     // 2.0.31 (27-dic, pedido suyo): la dirección IP grande, para leerla de lejos y escribirla en el
     // celular. Sale al sostener el botón BOOT 2 s (5 s desde la 2.0.32) y apenas la placa se conecta.
     static const char* const S[5] = {"muy débil", "débil", "regular", "buena", "excelente"};
-    snprintf(l, sizeof(l), "Red: %s", WiFi.SSID().c_str()); linea(y, l, COL.texto, f);
+    // 2.0.34 (pedido suyo: «Señal excelente…» salía cortada): cada línea completa; si no cabe, se
+    // quita lo que sobra (el «Red:», los dBm) o se usa la letra angosta, nunca puntos suspensivos
+    fuente(F_TXT); snprintf(l, sizeof(l), "Red: %s", WiFi.SSID().c_str());
+    if (ancho(l) > W - 4) snprintf(l, sizeof(l), "%s", WiFi.SSID().c_str());
+    const uint8_t* fr = f; fuente(F_TXT); if (ancho(l) > W - 4) fr = F_CHICA;
+    linea(y, l, COL.texto, fr);
     String ip = WiFi.localIP().toString();
     const uint8_t* fs[] = {F_GRANDE, u8g2_font_helvB12_tf, u8g2_font_helvB10_tf, F_TXT};   // la más grande que quepa
     const int as[] = {TAM == 0 ? 17 : (TAM == 1 ? 21 : 30), 15, 13, altoLinea};
     int kIp = 0; for (; kIp < 3; kIp++) { fuente(fs[kIp]); if (ancho(ip.c_str()) <= W - 4) break; }
     fuente(fs[kIp]); int aIp = as[kIp];
     y += aIp - altoLinea; textoCentro(y, ip.c_str(), COL.verde); y += altoLinea + (TAM == 0 ? 0 : 4);
-    snprintf(l, sizeof(l), "Señal %s (%d dBm)", S[barrasDeSenal(WiFi.RSSI())], WiFi.RSSI()); linea(y, l, COL.tenue, f);
+    snprintf(l, sizeof(l), "Señal %s (%d dBm)", S[barrasDeSenal(WiFi.RSSI())], WiFi.RSSI());
+    fuente(F_TXT); if (ancho(l) > W - 4) snprintf(l, sizeof(l), "Señal %s", S[barrasDeSenal(WiFi.RSSI())]);   // 2.0.34: sin los dBm si no caben
+    linea(y, l, COL.tenue, f);
     if (TAM > 0) { snprintf(l, sizeof(l), "Tablero " VERSION); linea(y, l, COL.tenue, f); }
   } else if (hayRed() && !modoAP) {
     int nRedes = 0, orden = 0;
@@ -2274,7 +2281,8 @@ void dibujarConexionExitosa(const char* red, int rssi, int fase) {
   lineaDesplazada(y, red, COL.texto, fase);
   y += TAM == 0 ? 10 : altoLinea + 2;
   char t[48]; snprintf(t, sizeof(t), "Señal %s (%d dBm)", S[b], rssi);
-  fuente(F_CHICA); textoCentro(y, t, COL.tenue);
+  fuente(F_CHICA); if (ancho(t) > W - 4) snprintf(t, sizeof(t), "Señal %s", S[b]);   // 2.0.34: completa, sin los dBm si no caben
+  textoCentro(y, t, COL.tenue);
   mostrar();
 }
 enum Arranque : uint8_t { ARR_NADA, ARR_BUSCAR, ARR_PROBAR, ARR_ESPERA, ARR_LISTO };
