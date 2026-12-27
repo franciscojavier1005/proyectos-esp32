@@ -288,19 +288,27 @@ long claveDia(const struct tm& t) { return (long)(t.tm_year + 1900) * 400 + t.tm
 bool bajarEfemeride() {
   time_t a = time(nullptr); if (a < 1700000000) return false;
   struct tm t; localtime_r(&a, &t);
-  char url[120]; snprintf(url, sizeof(url), "https://es.wikipedia.org/api/rest_v1/feed/onthisday/selected/%02d/%02d", t.tm_mon + 1, t.tm_mday);
-  JsonDocument filtro, doc; JsonObject f = filtro["selected"].add<JsonObject>(); f["text"] = true; f["year"] = true;
-  if (!pedirJson(url, filtro, doc)) { marcar(fEfe, false); return false; }
-  JsonArray sel = doc["selected"]; int n = sel.size(); if (n <= 0) { marcar(fEfe, false); return false; }
-  if (n > 40) n = 40;
-  const char* txt[40]; int anio[40];
-  for (int i = 0; i < n; i++) { txt[i] = sel[i]["text"] | ""; anio[i] = sel[i]["year"] | 0; }
-  int k = elegirEfemerideWiki(txt, n, t.tm_yday, 150);
-  if (k < 0) { marcar(fEfe, false); return false; }
-  if (anio[k] > 0) snprintf(efeWiki, sizeof(efeWiki), "%d: %s", anio[k], txt[k]); else snprintf(efeWiki, sizeof(efeWiki), "%s", txt[k]);
-  efeWikiDia = claveDia(t);
-  marcar(fEfe, true);
-  return true;
+  // 2.0.35 (pedido suyo: «un día como hoy» salía siempre lo mismo, el James Webb): la descarga
+  // fallaba y salía la lista fija. Wikipedia pide que el programa se presente con un nombre propio y
+  // una dirección (su norma para robots); con un nombre de navegador puede negar la respuesta. Si los
+  // destacados («selected») no llegan, se piden los hechos del día («events»).
+  static const char* AGENTE_WIKI = "TableroESP32C3/2.0 (https://github.com/franciscojavier1005/proyectos-esp32)";
+  for (const char* tipo : {"selected", "events"}) {
+    char url[120]; snprintf(url, sizeof(url), "https://es.wikipedia.org/api/rest_v1/feed/onthisday/%s/%02d/%02d", tipo, t.tm_mon + 1, t.tm_mday);
+    JsonDocument filtro, doc; JsonObject f = filtro[tipo].add<JsonObject>(); f["text"] = true; f["year"] = true;
+    if (!pedirJson(url, filtro, doc, nullptr, nullptr, AGENTE_WIKI)) continue;
+    JsonArray sel = doc[tipo]; int n = sel.size(); if (n <= 0) continue;
+    if (n > 40) n = 40;
+    const char* txt[40]; int anio[40];
+    for (int i = 0; i < n; i++) { txt[i] = sel[i]["text"] | ""; anio[i] = sel[i]["year"] | 0; }
+    int k = elegirEfemerideWiki(txt, n, t.tm_yday, 150);
+    if (k < 0) continue;
+    if (anio[k] > 0) snprintf(efeWiki, sizeof(efeWiki), "%d: %s", anio[k], txt[k]); else snprintf(efeWiki, sizeof(efeWiki), "%s", txt[k]);
+    efeWikiDia = claveDia(t);
+    marcar(fEfe, true);
+    return true;
+  }
+  marcar(fEfe, false); return false;
 }
 // ------------- versículo del día, de bible-api.com (1.9.3, 23-dic) -------------
 // Reina-Valera 1909 (dominio público), la misma cita que la matriz ese día. Una vez al día.
@@ -565,9 +573,14 @@ bool bajarMetal(int i) {
 int colcapMes = 0;
 bool bajarColcapBanrep(Cotiz& q) {
   WiFiClientSecure cli; HTTPClient http;
-  if (!abrir(http, cli, "https://totoro.banrep.gov.co/nsi-jax-ws/rest/data/ESTAT,DF_COLCAP_MONTHLY_LATEST,1.0/all/ALL/?detail=full")) { marcar(q.f, false); return false; }
+  // 2.0.35 (pedido suyo: el COLCAP salía sin datos): se piden solo las últimas observaciones
+  // (lastNObservations), así la respuesta es corta y cabe en la memoria; si el servidor no lo
+  // acepta, la consulta de siempre, con más tiempo. Si nada responde, queda el último cierre guardado.
+  bool ok = abrir(http, cli, "https://totoro.banrep.gov.co/nsi-jax-ws/rest/data/ESTAT,DF_COLCAP_MONTHLY_LATEST,1.0/all/ALL/?detail=full&lastNObservations=3");
+  if (!ok) ok = abrir(http, cli, "https://totoro.banrep.gov.co/nsi-jax-ws/rest/data/ESTAT,DF_COLCAP_MONTHLY_LATEST,1.0/all/ALL/?detail=full");
+  if (!ok) { marcar(q.f, false); return false; }
   String x; x.reserve(4000); Stream& st = http.getStream(); uint32_t t0 = millis();
-  while (millis() - t0 < 12000 && x.length() < 60000) {
+  while (millis() - t0 < 20000 && x.length() < 90000) {
     int d = st.available(); if (d <= 0) { if (!http.connected()) break; delay(2); continue; }
     while (d-- > 0) x += (char)st.read();
   }

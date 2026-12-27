@@ -247,7 +247,7 @@ static String datosJson() {
   num(d, "trm", trm);
   { JsonObject o = d["dolar"].to<JsonObject>(); if (!isnan(dolar.precio)) o["p"] = dolar.precio; if (!isnan(dolar.var)) o["var"] = dolar.var;
     JsonArray s = o["serie"].to<JsonArray>(); for (int i = 0; i < dolar.n; i++) s.add(roundf(dolar.serie[i] * 100) / 100); }
-  { cargarSemanasCacao(); JsonObject o = d["cacao"].to<JsonObject>(); o["ref"] = AJ.cacaoRef; o["kg"] = kiloCacaoTumaco(AJ.cacaoRef, AJ.cacaoSuma);
+  { cargarSemanasCacao(); JsonObject o = d["cacao"].to<JsonObject>(); o["ref"] = AJ.cacaoRef; o["kg"] = AJ.cacaoRef;   // 2.0.35: tal cual Agronet
     JsonArray s = o["sem"].to<JsonArray>();
     for (int i = 0; i < nSemCacao; i++) { int y, m, dd; civilDeDias(semCacao[i].dia, y, m, dd); snprintf(b, sizeof b, "%d/%d", dd, m); JsonArray f = s.add<JsonArray>(); f.add(b); f.add(semCacao[i].valor); } }
   { float tbr = !isnan(tasaBrOf) ? tasaBrOf : AJ.tasaBR; JsonObject e = d["econ"].to<JsonObject>();
@@ -472,8 +472,9 @@ static void paginaAjustes() {
   vaciar(h); h += F("<h2 id='s_mercados'>\U0001F4B9 Mercados</h2>");
   h += campo("monedas", "Monedas frente al peso (códigos ISO, máximo 10; se agrupan solas en Europa y otras, Asia y Latinoamérica)", AJ.txtMonedas);
   h += campo("acciones", "Acciones e índices (símbolos de Yahoo, máximo 20; los que empiezan con ^ salen en Índices)", AJ.txtAcciones, "text", "Índices: ^GSPC (S&amp;P 500), ^DJI (Dow Jones), ^IXIC (Nasdaq), ^SOX (semiconductores), ^COLCAP. Anthropic y OpenAI no cotizan en bolsa.");
-  vaciar(h); h += F("<h2 id='s_economia'>\U0001F3E6 Economía (datos manuales)</h2><p><small>El tablero no los descarga: póngalos aquí cuando el Banco "
-         "de la República decida la tasa o el DANE publique la inflación. Use punto o coma decimal.</small></p>");
+  vaciar(h); h += F("<h2 id='s_economia'>\U0001F3E6 Economía (respaldo)</h2><p><small>No hace falta escribir nada aquí: la tasa del Banco de la República, "
+         "la inflación, la usura, las tasas del Banco Popular y el cacao de Agronet se bajan solos y estas casillas solo se usan si la descarga falla. "
+         "El desempleo todavía se escribe a mano (el DANE lo publica en PDF y Excel).</small></p>");   // 2.0.35
   h += campo("tbr", "Tasa de política del Banco de la República (%)", String(AJ.tasaBR, 2));
   h += campo("tbra", "Tasa anterior (%) para la flecha", String(AJ.tasaBRAnt, 2));
   h += campo("infl", "Inflación anual (%)", String(AJ.inflacion, 2));
@@ -484,7 +485,6 @@ static void paginaAjustes() {
   h += campo("desemm", "Mes del dato de desempleo (corto, ej. oct)", AJ.desempleoMes);
   h += campo("cacref", "Cacao seco: último precio semanal de Agronet (COP por kg; la placa lo lee sola, esto es el respaldo)", String(AJ.cacaoRef, 0));
   h += campo("cacreff", "Mes de ese precio (corto, ej. dic)", AJ.cacaoRefFecha);
-  h += campo("cacsum", "Cacao: lo que se suma en Tumaco al precio de Agronet (COP por kg)", String(AJ.cacaoSuma, 0));
   h += campo("usura", "Tasa de usura (respaldo: el tablero la trae sola de la Superfinanciera)", String(AJ.usura, 2));
   h += campo("usuram", "Mes de la tasa de usura (corto, ej. dic)", AJ.usuraMes);
   h += campo("poplib", "Banco Popular, libranza (respaldo: se trae sola de la Superfinanciera)", String(AJ.popLibranza, 2));
@@ -669,7 +669,7 @@ static void escribirFormulario() {
   { String d = a("desemm"); d.trim(); if (d.length()) guardarTexto("desemm", d); }
   if (a("cacref").length()) guardarReal("cacref", real("cacref"));
   { String d = a("cacreff"); d.trim(); if (d.length()) guardarTexto("cacreff", d); }
-  if (a("cacsum").length()) guardarReal("cacsum", real("cacsum"));
+  // 2.0.35: ya no hay suma de Tumaco al cacao (cacsum)
   if (a("usura").length()) guardarReal("usura", real("usura"));
   String um = a("usuram"); um.trim(); if (um.length()) guardarTexto("usuram", um);
   if (a("poplib").length()) guardarReal("poplib", real("poplib"));

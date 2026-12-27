@@ -452,7 +452,7 @@ void cargarAjustes() {
   AJ.desempleoMes = p.getString("desemm", DESEMPLEO_MES_DEF);
   AJ.cacaoRef     = p.getFloat("cacref", CACAO_REF_DEF);
   AJ.cacaoRefFecha= p.getString("cacreff", CACAO_REF_FECHA_DEF);
-  AJ.cacaoSuma    = p.getFloat("cacsum", CACAO_SUMA_DEF);
+  AJ.cacaoSuma    = 0;   // 2.0.35 (pedido suyo): el cacao tal como lo publica Agronet, sin sumar nada (antes "cacsum")
   AJ.usura        = p.getFloat("usura", USURA_DEF);
   AJ.usuraMes     = p.getString("usuram", USURA_MES_DEF);
   AJ.popLibranza  = p.getFloat("poplib", POP_LIBRANZA_DEF);

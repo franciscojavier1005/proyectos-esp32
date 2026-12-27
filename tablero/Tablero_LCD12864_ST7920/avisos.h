@@ -206,11 +206,18 @@ void avisosIniciar() {
 // 2.0.32 (27-dic, pedido suyo): al encender o reiniciar, el LED RGB pasa por rojo, verde, azul y
 // las mezclas (amarillo, cian, magenta, blanco), para ver que cada color está conectado y con su
 // brillo. Dura lo mismo que la pantalla de arranque (unos 3 s) y termina apagado.
-void pruebaLuzArranque() {
+// 2.0.35 (pedido suyo: «que tarde un poco más cada color»): 1,2 s cada uno, sin detener la placa:
+// arranca con la pantalla de inicio y sigue sola mientras busca las redes y se conecta.
+static uint32_t luzPruebaDesde = 0; static int luzPruebaK = -1; bool luzPruebaActiva = false;
+#define LUZ_PRUEBA_MS 1200
+void luzPruebaTick() {
   static const uint8_t C[][3] = {{255,0,0},{0,255,0},{0,0,255},{255,180,0},{0,255,255},{255,0,255},{255,255,255}};
-  for (auto& c : C) { luzRGB(c[0], c[1], c[2]); delay(400); }
-  luzApagar(); delay(200);
+  if (!luzPruebaActiva) return;
+  int k = (millis() - luzPruebaDesde) / LUZ_PRUEBA_MS;
+  if (k >= 7) { luzApagar(); luzPruebaActiva = false; luzPruebaK = -1; return; }
+  if (k != luzPruebaK) { luzPruebaK = k; luzRGB(C[k][0], C[k][1], C[k][2]); }   // solo al cambiar de color
 }
+void pruebaLuzArranque() { luzPruebaActiva = true; luzPruebaDesde = millis(); luzPruebaK = -1; luzPruebaTick(); }
 
 // --------------------- sismos ya avisados (NVS) ----------------------
 // Se guardan los últimos 10 ID: tras un corte de luz no vuelve a sonar
