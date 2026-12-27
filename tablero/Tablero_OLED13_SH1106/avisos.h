@@ -84,7 +84,8 @@ static bool ledcListo = false;
 // fuerte y el tsunami no pasan por aquí: su sirena suena siempre a todo volumen (128).
 volatile int volPrueba = -1;                          // el botón «Probar» de Ajustes, sin guardar
 uint8_t volumenPct(int pct) { pct = constrain(pct, 0, 100); int v = (pct * 128 + 50) / 100; return (pct > 0 && v < 1) ? 1 : v; }
-uint8_t volumenMelodia() { return volumenPct(volPrueba >= 0 ? volPrueba : AJ.volumen); }
+volatile bool volSuave = false;                       // 2.0.32: la melodía de la siesta suena más bajito
+uint8_t volumenMelodia() { int pct = volPrueba >= 0 ? volPrueba : AJ.volumen; if (volSuave && volPrueba < 0) pct = pct * SIESTA_VOL_PCT / 100; return volumenPct(pct); }
 static void notaOn(uint16_t f, uint8_t vol) {
   if (PIN_MELODIA < 0 || !f) return;
   if (!ledcListo) { ledcAttach(PIN_MELODIA, 2000, 8); ledcListo = true; }
@@ -106,7 +107,7 @@ static void melodiaTick() {
   if (PIN_MELODIA < 0 || !m) return;
   if (melI >= 0 && millis() - melT < m[melI].ms) return;
   melI = melI + 1; melT = millis();
-  if (melI >= melN) { notaOff(); melAct = nullptr; volPrueba = -1; return; }
+  if (melI >= melN) { notaOff(); melAct = nullptr; volPrueba = -1; volSuave = false; return; }
   if (m[melI].f) { notaOn(m[melI].f, volumenMelodia()); notasTocadas++; } else notaOff();
 }
 uint32_t sirenaPasos = 0;                             // para las pruebas en el PC
@@ -119,6 +120,35 @@ static void sirenaTick() {
   uint32_t ph = (millis() - sirenaDesde) % 800;       // sube 400 ms y baja 400 ms
   uint16_t f = 1800 + (uint16_t)((ph < 400 ? ph : 800 - ph) * 9 / 2);
   notaOn(f, 128); sonando = true; sirenaPasos++; sirenaUltimaF = f;
+}
+// 2.0.32 (27-dic, pedido suyo): la hora en punto fuera de Navidad. Tres melodías que rotan, una
+// distinta cada hora (escuchadas por él en audio), y en la siesta dos relajantes, bajito.
+static const Nota HORA_WESTMINSTER[] = {{1661,400},{0,60},{1480,400},{0,60},{1319,400},{0,60},{988,800},{0,300},
+                                        {1319,400},{0,60},{1480,400},{0,60},{1661,400},{0,60},{1319,800}};   // carillón de Westminster (dominio público)
+static const Nota HORA_ARPEGIO[]     = {{1047,180},{0,40},{1319,180},{0,40},{1568,180},{0,40},{2093,450},{0,150},{2093,250}};
+static const Nota HORA_DINGDONG[]    = {{1568,450},{0,80},{1319,650},{0,250},{1568,450},{0,80},{1319,800}};
+static const Nota SIESTA_CUNA[]      = {{659,300},{0,70},{659,300},{0,70},{784,900},{0,70},{659,300},{0,70},{659,300},{0,70},{784,900},{0,250},
+                                        {659,300},{0,70},{784,300},{0,70},{1047,600},{0,70},{988,600},{0,70},{880,600},{0,70},{880,600},{0,70},{784,1000}};   // canción de cuna de Brahms (dominio público)
+static const Nota SIESTA_CAMPANAS[]  = {{1047,900},{0,200},{784,900},{0,200},{659,1300}};
+struct MelodiaHora { const char* nombre; const Nota* m; int n; };
+static const MelodiaHora MEL_HORA[]   = {{"Carillón de Westminster", HORA_WESTMINSTER, N_MEL(HORA_WESTMINSTER)},
+                                         {"Arpegio de reloj", HORA_ARPEGIO, N_MEL(HORA_ARPEGIO)}, {"Ding-dong", HORA_DINGDONG, N_MEL(HORA_DINGDONG)}};
+static const MelodiaHora MEL_SIESTA[] = {{"Canción de cuna (Brahms)", SIESTA_CUNA, N_MEL(SIESTA_CUNA)}, {"Campanadas lentas", SIESTA_CAMPANAS, N_MEL(SIESTA_CAMPANAS)}};
+// Toca la melodía número cual (rotan) y devuelve su nombre; ms = lo que dura
+const char* tocarHora(int cual, bool siesta, uint32_t* ms) {
+  const MelodiaHora* L = siesta ? MEL_SIESTA : MEL_HORA; int n = siesta ? 2 : 3;
+  const MelodiaHora& m = L[((cual % n) + n) % n];
+  uint32_t t = 0; for (int i = 0; i < m.n; i++) t += m.m[i].ms; if (ms) *ms = t;
+  tocarMelodia(m.m, m.n); if (melAct == m.m) volSuave = siesta;
+  return m.nombre;
+}
+// 2.0.32 (pedido suyo: probarlas en la placa): Ajustes toca cualquiera de las cinco (0-2 de la hora,
+// 3-4 de la siesta), aunque el sonido esté apagado o sea de noche; la de la siesta, bajito como sonará.
+void probarMelodiaHora(int k, int pct) {
+  if (PIN_MELODIA < 0 || k < 0 || k > 4) return;
+  const MelodiaHora& m = k < 3 ? MEL_HORA[k] : MEL_SIESTA[k - 3];
+  pct = constrain(pct, 0, 100); if (k >= 3) pct = pct * SIESTA_VOL_PCT / 100;
+  volPrueba = pct; melN = m.n; melI = -1; melT = millis(); melAct = m.m;
 }
 void callarMelodia() { if (PIN_MELODIA >= 0 && melAct) { notaOff(); melAct = nullptr; } }
 // 2.0.4 (pedido suyo: «una melodía suave, agradable, relajante mientras se está conectando»):
@@ -170,6 +200,15 @@ void avisosIniciar() {
   if (AJ.tipoLuz == 2 || AJ.tipoLuz == 3 || AJ.tipoLuz == 5) { pinMode(PIN_LUZ, OUTPUT); pinMode(PIN_LUZ_VERDE, OUTPUT); pinMode(PIN_LUZ_AZUL, OUTPUT); }
   else if (AJ.tipoLuz == 4) pinMode(PIN_LUZ, OUTPUT);
   luzApagar();
+}
+
+// 2.0.32 (27-dic, pedido suyo): al encender o reiniciar, el LED RGB pasa por rojo, verde, azul y
+// las mezclas (amarillo, cian, magenta, blanco), para ver que cada color está conectado y con su
+// brillo. Dura lo mismo que la pantalla de arranque (unos 3 s) y termina apagado.
+void pruebaLuzArranque() {
+  static const uint8_t C[][3] = {{255,0,0},{0,255,0},{0,0,255},{255,180,0},{0,255,255},{255,0,255},{255,255,255}};
+  for (auto& c : C) { luzRGB(c[0], c[1], c[2]); delay(400); }
+  luzApagar(); delay(200);
 }
 
 // --------------------- sismos ya avisados (NVS) ----------------------

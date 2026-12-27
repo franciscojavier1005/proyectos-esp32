@@ -8,7 +8,7 @@
 #include <nvs.h>              // 2.0.17: guardar directo y saber el motivo de un fallo
 #include "config.h"
 
-#define MAX_CIUDADES 20   // 1.9: 5 de Colombia y 15 del mundo = 5 pantallas llenas en la OLED
+#define MAX_CIUDADES 24   // 2.0.32: 5 de Colombia y 19 del mundo = 6 pantallas llenas de 4 en 128x64
 #define MAX_TEMAS    40   // 2.0.1: 37 de fábrica (con NASA). 1.9: 36 de fábrica (con Mercado del cacao) y sitio para 4 más. 1.4 (20-dic): más categorías de noticias (cine, música, audio, mundo)
 #define MAX_MONEDAS  10
 #define MAX_ACCIONES 20
@@ -72,6 +72,7 @@ struct Ajustes {
 #define N_BUSQ 4
   char busqNombre[N_BUSQ][20]; String busqConsulta[N_BUSQ]; String txtBusq[N_BUSQ];
   int dolarBajo, dolarAlto;                                           // 1.4: aviso si el dólar baja de esto (COP)
+  int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.32: minutos desde medianoche
   bool  alClima; int silDesde, silHasta;   // alerta de lluvia/tormenta y silencio de noche
   int   tsuRadio; float pujaUmbral, dolarUmbral;
   Equipo equipos[MAX_EQUIPOS]; int nEquipos; String txtEquipos; String f1Equipo;
@@ -470,6 +471,8 @@ void cargarAjustes() {
   AJ.parpadeo     = p.getBool("parp", true);
   AJ.zumbarAlertas= p.getBool("azum", true);
   AJ.volumen = constrain(p.getInt("vol", VOLUMEN_PCT_DEF), 0, 100);   // 2.0.27
+  AJ.siestaDesde = constrain(p.getInt("sied", SIESTA_DESDE_DEF), 0, 1439);   // 2.0.32
+  AJ.siestaHasta = constrain(p.getInt("sieh", SIESTA_HASTA_DEF), 0, 1439);
   AJ.alClima      = p.getBool("aclima", true);
   AJ.silDesde     = constrain(p.getInt("sild", SILENCIO_DESDE_DEF), 0, 23);
   AJ.silHasta     = constrain(p.getInt("silh", SILENCIO_HASTA_DEF), 0, 23);

@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.31 PARA: LCD gráfica 12864 (controlador ST7920)
+//  VERSIÓN 2.0.33 PARA: LCD gráfica 12864 (controlador ST7920)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.31"
+#define VERSION        "2.0.33"
 #define VERSION_FECHA  "27-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -30,6 +30,19 @@
 // 2.0.29 (26-dic, pedido suyo): en la OLED 0,96 los textos largos (titulares, noticias, avisos,
 // párrafos) van en letra delgada, como prueba: en negrita se veían apeñuscados. En la OLED 1,3 y
 // en la LCD 12864 todo va en negrita, también los titulares y avisos que antes se achicaban a delgada.
+// 2.0.32 (27-dic, pedido suyo): en la LCD 12864 las líneas de las gráficas van de un punto de grosor;
+// en las OLED 0,96 y 1,3 se quedan gruesas (dos puntos), porque en pantalla tan pequeña se ven mejor.
+#if defined(PANTALLA_ST7920_128x64)
+#define LINEA_DELGADA 1
+#else
+#define LINEA_DELGADA 0
+#endif
+// La curva del «Dólar semana» va delgada también en la OLED 0,96, a modo de prueba (27-dic, pedido suyo).
+#if defined(PANTALLA_ST7920_128x64) || defined(PANTALLA_SSD1306_128x64)
+#define LINEA_SEMANA_DELGADA 1
+#else
+#define LINEA_SEMANA_DELGADA 0
+#endif
 #if defined(PANTALLA_SSD1306_128x64)
 #define LETRA_PARRAFO_DELGADA 1
 #else
@@ -120,6 +133,11 @@
 // del pulso). Las melodías van a media fuerza y el tono de espera al conectar, bajito.
 #define VOLUMEN_MELODIA  48   // 2.0.27: ya no se usa; el volumen se elige en Ajustes (VOLUMEN_PCT_DEF)
 #define VOLUMEN_PCT_DEF  38   // 2.0.27: volumen de melodías y avisos de fábrica, en % (38 % = 48 de 128)
+// 2.0.32 (27-dic, pedido suyo): siesta de mediodía. En esa franja la hora en punto suena bajito y con
+// una melodía relajante. Minutos desde medianoche (13:30 = 810, 16:00 = 960); se cambia en Ajustes.
+#define SIESTA_DESDE_DEF 810
+#define SIESTA_HASTA_DEF 960
+#define SIESTA_VOL_PCT   35   // en la siesta, la melodía suena al 35 % del volumen elegido
 #define VOLUMEN_ESPERA   12
 #define PIN_LUZ        0    // LED RGB: pin del ROJO | LED rojo simple: su pin
 #define PIN_LUZ_VERDE  20   // solo LED RGB de 4 patas
@@ -239,10 +257,16 @@
 // 1.9 (22-dic): + Brasilia, São Paulo y Río de Janeiro, y Sídney para que la última pantalla
 // quede llena: 20 ciudades = 5 pantallas completas de 4 en la OLED.
 #define CIUDADES_DEF         "Bogotá;4.711;-74.072\nCali;3.452;-76.532\nPasto;1.214;-77.281\nPereira;4.813;-75.696\nMedellín;6.244;-75.581\n" \
-                             "Buenos Aires;-34.603;-58.381\nLima;-12.046;-77.043\nBrasilia;-15.794;-47.882\nSão Paulo;-23.551;-46.633\n" \
-                             "Río de Janeiro;-22.907;-43.173\nCiudad de México;19.433;-99.133\nSan José;9.928;-84.091\n" \
-                             "La Habana;23.113;-82.366\nNueva York;40.713;-74.006\nParís;48.857;2.352\nMadrid;40.417;-3.704\n" \
-                             "Tokio;35.690;139.692\nPekín;39.904;116.407\nSeúl;37.567;126.978\nSídney;-33.869;151.209"
+                             "Caracas;10.481;-66.904\nLima;-12.046;-77.043\nBrasilia;-15.794;-47.882\nSão Paulo;-23.551;-46.633\n" \
+                             "Río de Janeiro;-22.907;-43.173\nBuenos Aires;-34.603;-58.381\nSan José;9.928;-84.091\n" \
+                             "Ciudad de México;19.433;-99.133\nLa Habana;23.113;-82.366\nNueva York;40.713;-74.006\n" \
+                             "Londres;51.507;-0.128\nParís;48.857;2.352\nMadrid;40.417;-3.704\nMúnich;48.137;11.575\nMoscú;55.756;37.617\n" \
+                             "Tokio;35.690;139.692\nPekín;39.904;116.407\nSeúl;37.567;126.978\nSídney;-33.869;151.209"   // 2.0.32: 24, por continentes
+// 2.0.32 (27-dic, pedido suyo): ciudades de reserva. Si una de la lista no trae datos en esa
+// consulta, entra una de estas en su lugar, para que ninguna pantalla de ciudades quede incompleta.
+#define N_RESERVA 6
+#define CIUDADES_RESERVA_DEF { {"Nueva Delhi", 28.614f, 77.209f}, {"Tel Aviv", 32.085f, 34.782f}, {"Teherán", 35.689f, 51.389f}, \
+                               {"Pretoria", -25.747f, 28.188f}, {"El Cairo", 30.044f, 31.236f}, {"Roma", 41.903f, 12.496f} }
 // 1.9 (22-dic): estado del mar (Open-Meteo Marine). Puntos un poco mar adentro frente a cada
 // lugar de la costa de Nariño: {nombre, nombre corto para la OLED, latitud, longitud}.
 // Son aproximados: si alguno sale sin dato ("--"), muévalo un poco más hacia el mar (oeste).

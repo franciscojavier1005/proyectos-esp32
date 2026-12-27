@@ -104,7 +104,7 @@ void dibujarHorasGrafica() {
   for (int i = 0; i < n; i++) {
     if (isnan(clima.horaTemp[i])) { px = -1; continue; }
     int x = X(i), y = Y(clima.horaTemp[i]);
-    if (px >= 0) { dsp.drawLine(px, py, x, y, COL.ambar); if (TAM > 0) dsp.drawLine(px, py + 1, x, y + 1, COL.ambar); }   // 2.0.29: una sola línea en 128x64
+    if (px >= 0) { dsp.drawLine(px, py, x, y, COL.ambar); if (TAM > 0) dsp.drawLine(px, py + 1, x, y + 1, COL.ambar); }   // 2.0.29: una sola línea en 128x64 (OLED y LCD)
     px = x; py = y;
   }
   for (int i = 0; i < n; i++) if (!isnan(clima.horaTemp[i])) {
@@ -171,7 +171,7 @@ static void dibujarViento() {
     float ang = (clima.vientoDir + 180.0f) * 3.14159f / 180.0f;   // viene de vientoDir: la flecha apunta a donde va
     float dx = sinf(ang), dy = -cosf(ang); int L = r - (TAM == 0 ? 5 : 8), pta = TAM == 0 ? 6 : 12, an = TAM == 0 ? 4 : 7;
     int x1 = cx + (int)(dx * L), y1 = cy + (int)(dy * L), x0 = cx - (int)(dx * L), y0 = cy - (int)(dy * L);
-    for (int g = -1; g <= (TAM == 0 ? 0 : 1); g++) dsp.drawLine(x0 + g, y0, x1 + g, y1, COL.ambar);
+    for (int g = (LINEA_DELGADA ? 0 : -1); g <= (TAM == 0 ? 0 : 1); g++) dsp.drawLine(x0 + g, y0, x1 + g, y1, COL.ambar);   // 2.0.32: una sola línea solo en la LCD 12864
     dsp.fillTriangle(x1, y1, x1 - (int)(dx * pta + dy * an), y1 - (int)(dy * pta - dx * an), x1 - (int)(dx * pta - dy * an), y1 - (int)(dy * pta + dx * an), COL.ambar);
   }
   int xt = cx + r + (TAM == 0 ? 6 : 14); char v[24];
