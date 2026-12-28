@@ -140,7 +140,8 @@ const char* cieloCorto(int c) {
 struct Fila { char et[28]; char val[28]; char ext[24]; char nota[16]; char nota2[10]; char nota3[6]; uint16_t cv, ce; int8_t tend; int16_t ico; bool dia; bool inv; bool alarma; bool resalta; };
 #define MAX_FILAS 28   // 2.0.32: 24 ciudades
 Fila filas[MAX_FILAS]; int nFilas = 0;
-void filasLimpiar() { nFilas = 0; }
+int filaOla = -1, estOla = 0;   // 2.0.37: fila que lleva la ola del estado del mar
+void filasLimpiar() { nFilas = 0; filaOla = -1; }
 void agregar(const char* et, const char* val, uint16_t cv = 0xFFFF, const char* ext = "", uint16_t ce = 0xFFFF) {
   if (nFilas >= MAX_FILAS) return;
   Fila& f = filas[nFilas++];
@@ -233,12 +234,13 @@ void dibujarFilas(const char* titulo, uint16_t color, int sub) {
     notaTxt = notasCaben ? f.nota : nullptr; notaTxt2 = notasCaben ? f.nota2 : nullptr; notaTxt3 = notasCaben ? f.nota3 : nullptr;
     valorAlarma = f.alarma;                            // 1.9.9
     valorResalta = f.resalta;                          // 2.0.3: el dólar, siempre destacado
+    olaEnFila = (i == filaOla) ? estOla : -1;          // 2.0.37
     fila(y, f.et, f.val, f.cv, hayExtra ? f.ext : nullptr, f.ce, wExtra, f.tend, hayTend,
          hayIco ? (f.ico == -2 ? -1 : f.ico) : -2, f.dia,
          f.inv ? COL.rojo : 0xFFFF, f.inv ? COL.verde : 0xFFFF);
     y += alto - altoLinea;
   }
-  valorAlarma = false; valorResalta = false;
+  valorAlarma = false; valorResalta = false; olaEnFila = -1;
   notaTxt = notaTxt2 = notaTxt3 = nullptr;
   if (nFilas == 0) linea(y, "Cargando datos...", COL.tenue);
   int n = subpantallasFilas();
@@ -650,7 +652,13 @@ void llenarMar() {
   if (!isnan(fp)) { fmtNum(fp, 1, e, sizeof(e)); strlcat(e, " m", sizeof(e)); } else e[0] = 0;
   { char est[32]; snprintf(est, sizeof(est), "%s", TAM == 0 ? (n >= 2 ? "Mar de leva" : (n == 1 ? "Movido" : "Calma")) : textoNivelMar(n));
     if (n >= 2 && AJ.alPuja) mayusculas(est);                    // 2.0: la alarma en MAYÚSCULAS
-    agregar(TAM == 0 ? "Hoy" : "Estado hoy", est, cn, TAM == 0 ? "" : e); }
+    agregar(TAM == 0 ? "Hoy" : "Estado hoy", est, cn, TAM == 0 ? "" : e);
+    // 2.0.37 (pedido suyo): en el hueco de esta fila, una ola que se mueve con la forma del mar según
+    // la fuente: calma casi plana, picado con rizos cortos, oleaje con crestas, leva con crestas grandes
+    int eo = estadoMarOnda(mar[0].ola, nivelMar(mar[0].ola, mar[0].fondo, mar[0].periodo));
+    if (n >= 2) eo = 3; else if (n == 1 && eo < 1) eo = 2;
+    if (eo < 0) eo = n >= 2 ? 3 : (n == 1 ? 2 : 0);
+    filaOla = nFilas - 1; estOla = eo; }
   if (n >= 2 && AJ.alPuja) filas[nFilas - 1].alarma = true;      // 1.9.9: mar de leva: parpadea y suena
   for (int i = 0; i < N_PUNTOS_MAR; i++) {
     num(mar[i].ola, 1, v, sizeof(v)); if (!isnan(mar[i].ola)) strlcat(v, " m", sizeof(v));
@@ -716,7 +724,7 @@ void dibujarLluvia() {
     int xc = i * anchoCol + anchoCol / 2;
     texto(xc - ancho(dia) / 2, yDia, dia, COL.texto);
     if (isnan(mm[i])) { texto(xc - ancho("--") / 2, yBase, "--", COL.tenue); continue; }
-    int alto = (int)((yBase - yTecho) * (mm[i] / mx) + 0.5f);
+    int alto = (int)((yBase - yTecho) * (mm[i] / mx) * revelado() + 0.5f);   // 2.0.37: las barras crecen al entrar
     if (alto < 1) alto = 1;                          // 0 mm: una rayita sobre el piso
     int ab = anchoCol - (TAM == 0 ? 8 : 14);
     if (atras == 0) dsp.drawRect(xc - ab / 2, yBase - alto, ab, alto, cBarra);   // hoy: hueca
@@ -801,7 +809,7 @@ void dibujarCiudadesCols(int sub) {
                   xA = xM - wM - aire; }
   for (int r = desde; r < hasta; r++) {
     CiudadDato& c = ciudadDato[filaCiudad[r]];
-    icono(2, y - altoLinea + 2, s, c.codigo, true);
+    iconoAnimado(2, y - altoLinea + 2, s, c.codigo, true); pantallaAnimada = true;   // 2.0.37 (pedido suyo): el sol gira, la nube pasa, la lluvia cae
     fuente(F_TXT); char et[24]; snprintf(et, sizeof(et), "%s", filas[r].et); mayusculas(et); texto(xe, y, et, COL.texto);
     if (sinGrado) snprintf(mm, sizeof(mm), "%.0f/%.0f", c.max, c.min); else snprintf(mm, sizeof(mm), "%.0f°/%.0f°", c.max, c.min);
     snprintf(ah, sizeof(ah), "%.0f°", c.temp);
@@ -1501,7 +1509,8 @@ void dibujarDolar() {
   int total = vivo ? (n > 27 ? n : 27) : n;
   int xAnt = -1, yAnt = -1;
   uint16_t cLinea = ES_COLOR ? (t < 0 ? COL.rojo : COL.verde) : 1;
-  for (int i = 0; i < n; i++) {
+  int nVer = (int)ceilf(n * revelado());             // 2.0.37 (pedido suyo): la línea se dibuja sola al entrar
+  for (int i = 0; i < nVer; i++) {
     if (isnan(serie[i])) continue;
     int x = gIzq + (int)((long)(gDer - gIzq - 1) * i / (total > 1 ? total - 1 : 1));
     int yy = yEnEscala(serie[i], es, gArriba, gAbajo);
@@ -1543,7 +1552,8 @@ void dibujarSemana() {
   textoDer(W - 1, gAbajo, sMin, COL.tenue);
   uint16_t cLinea = ES_COLOR ? (t < 0 ? COL.rojo : COL.verde) : 1;
   int xAnt = -1, yAnt = -1;
-  for (int i = 0; i < n; i++) {
+  int nVer = (int)ceilf(n * revelado()); if (nVer < 1) nVer = 1;   // 2.0.37: la línea avanza día por día al entrar
+  for (int i = 0; i < nVer; i++) {
     int x = gIzq + (int)((long)(gDer - gIzq - 2) * i / (n - 1));
     int yy = yEnEscala(serie[i], es, gArriba, gAbajo);
     dsp.fillCircle(x, yy, TAM == 2 ? 3 : 1, cLinea);                 // un punto por día

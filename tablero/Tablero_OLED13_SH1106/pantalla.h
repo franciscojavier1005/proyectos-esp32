@@ -610,6 +610,38 @@ const char* notaTxt = nullptr; const char* notaTxt2 = nullptr; const char* notaT
 // sitio: cada medio segundo se alterna el texto normal y el texto en un recuadro lleno (invertido).
 bool hayAlarmaEnPantalla = false, faseAlarma = false, valorAlarma = false, valorResalta = false;
 bool pantallaAnimada = false;                      // 2.0: la pantalla se redibuja cada medio segundo (sin sonido)
+// 2.0.37 (pedido suyo: animar todo lo que se pueda, también en la LCD): las gráficas se dibujan
+// solas al entrar (la línea avanza y las barras crecen) durante 1,6 s. En la LCD 12864, que se
+// redibuja cada medio segundo, son 3 o 4 cuadros y no se traba. Devuelve de 0 (empieza) a 1 (completa).
+extern uint32_t inicioPaso; uint16_t msRevelar = 1600;
+float revelado() {
+  if (!msRevelar) return 1.0f;
+  uint32_t t = millis() - inicioPaso;
+  if (t >= msRevelar) return 1.0f;
+  pantallaAnimada = true;
+  float f = (float)t / msRevelar; return f < 0.15f ? 0.15f : f;
+}
+// 2.0.37 (pedido suyo): una ola pequeña que se mueve, con la forma del estado del mar que da la
+// fuente (Open-Meteo Marine): 0 calma (casi plana), 1 picado (rizos cortos), 2 oleaje (crestas),
+// 3 mar de leva (crestas grandes). Va en el hueco de la fila «Hoy» del estado del mar.
+int olaEnFila = -1;                                // la ola va en esta fila (estado 0..3) o en ninguna (-1)
+extern uint32_t faseOnda;
+void olaMini(int x0, int x1, int yc, int est) {
+  if (x1 - x0 < 10) return;
+  pantallaAnimada = true;
+  int amp = est >= 3 ? 4 : (est == 2 ? 3 : (est == 1 ? 2 : 1));
+  int lam = est >= 3 ? 14 : (est == 2 ? 10 : (est == 1 ? 5 : 16));
+  uint16_t c = ES_COLOR ? (est >= 3 ? COL.rojo : (est == 2 ? COL.ambar : COL.azul)) : 1;
+  int yPrev = -1;
+  for (int x = x0; x <= x1; x++) {
+    float fz = 2 * 3.14159f * (x - x0 + (faseOnda % lam) * (lam / 4 + 1)) / lam, o = sinf(fz);
+    if (est >= 2) o = o > 0 ? o * o : -0.4f * o * o;                  // crestas puntudas
+    else if (est == 1) o = o > 0 ? 1 : -1;                             // picado: dientes cortos
+    int y = yc - (int)lroundf(amp * o);
+    if (yPrev >= 0) dsp.drawLine(x - 1, yPrev, x, y, c); else dsp.drawPixel(x, y, c);
+    yPrev = y;
+  }
+}
 // 2.0.1: texto que parpadea sin ser alarma (fecha especial): igual, pero no suena el zumbador
 void textoParpadeo(int x, int y, const char* t, uint16_t c) {
   pantallaAnimada = true;
@@ -666,7 +698,7 @@ bool fila(int& y, const char* etiqueta, const char* valor, uint16_t cValor = COL
     flecha(xr - af + 3, y, tend, cSube, cBaja);
     xr -= af;
   }
-  if (ico >= 0) icono(2, y - altoLinea + 2, s, ico, dia);
+  if (ico >= 0) { iconoAnimado(2, y - altoLinea + 2, s, ico, dia); pantallaAnimada = true; }   // 2.0.37: los íconos se mueven
   fuente(fEt);
   recortarAncho(et, xr - wv - 4 - xe);
   texto(xe, y, et, TAM == 0 ? COL.texto : COL.tenue);
@@ -675,6 +707,10 @@ bool fila(int& y, const char* etiqueta, const char* valor, uint16_t cValor = COL
   if (valorAlarma) textoAlarma(xr - ancho(valor), y, valor, cValor);   // 1.9.9: la alarma parpadea
   else if (valorResalta) { pantallaAnimada = true; if (!faseAlarma) texto(xr - ancho(valor), y, valor, ES_COLOR ? COL.verde : 1); }   // 2.0.35 (pedido suyo): parpadea el número, no el fondo   // 2.0.4 (pedido suyo): el dólar parpadea, como el cacao (sin sonar)
   else textoDer(xr, y, valor, cValor);
+  if (olaEnFila >= 0) {                              // 2.0.37: la ola del estado del mar, en el hueco
+    fuente(F_TXT); int x0 = finEt + (TAM == 0 ? 5 : 10), x1 = xr - ancho(valor) - (TAM == 0 ? 5 : 10);
+    olaMini(x0, x1, y - u8f.getFontAscent() / 2, olaEnFila);
+  }
   if (notaTxt && notaTxt[0]) {                       // en el hueco entre la etiqueta y los números
     int x0 = notaX > finEt + 2 ? notaX : finEt + 2, lim = xr - ancho(valor) - (TAM == 0 ? 2 : 8);   // 2.0: 2 px en 128x64
     fuente(fuenteNota());
