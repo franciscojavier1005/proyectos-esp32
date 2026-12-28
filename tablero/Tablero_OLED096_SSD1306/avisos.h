@@ -127,13 +127,14 @@ static const Nota HORA_WESTMINSTER[] = {{1661,400},{0,60},{1480,400},{0,60},{131
                                         {1319,400},{0,60},{1480,400},{0,60},{1661,400},{0,60},{1319,800}};   // carillón de Westminster (dominio público)
 static const Nota HORA_ARPEGIO[]     = {{1047,180},{0,40},{1319,180},{0,40},{1568,180},{0,40},{2093,450},{0,150},{2093,250}};
 static const Nota HORA_DINGDONG[]    = {{1568,450},{0,80},{1319,650},{0,250},{1568,450},{0,80},{1319,800}};
-static const Nota SIESTA_CUNA[]      = {{659,300},{0,70},{659,300},{0,70},{784,900},{0,70},{659,300},{0,70},{659,300},{0,70},{784,900},{0,250},
-                                        {659,300},{0,70},{784,300},{0,70},{1047,600},{0,70},{988,600},{0,70},{880,600},{0,70},{880,600},{0,70},{784,1000}};   // canción de cuna de Brahms (dominio público)
-static const Nota SIESTA_CAMPANAS[]  = {{1047,900},{0,200},{784,900},{0,200},{659,1300}};
+// 2.0.39 (28-dic, pedido suyo: las de antes eran muy básicas): dos piezas más elegantes y completas,
+// bajito; las mismas notas que la matriz 2.0.37 (dominio público).
+static const Nota SIESTA_BRAHMS[] = {{523,113}, {0,35}, {659,113}, {0,35}, {784,113}, {0,35}, {1047,235}, {0,35}, {0,270}, {659,190}, {0,35}, {659,190}, {0,35}, {784,865}, {0,35}, {659,190}, {0,35}, {659,190}, {0,35}, {784,865}, {0,35}, {659,190}, {0,35}, {784,190}, {0,35}, {1047,415}, {0,35}, {988,640}, {0,35}, {880,190}, {0,35}, {880,415}, {0,35}, {784,415}, {0,35}, {587,190}, {0,35}, {659,190}, {0,35}, {698,415}, {0,35}, {587,415}, {0,35}, {587,190}, {0,35}, {659,190}, {0,35}, {698,865}, {0,35}, {587,190}, {0,35}, {698,190}, {0,35}, {988,190}, {0,35}, {880,190}, {0,35}, {784,415}, {0,35}, {988,415}, {0,35}, {1047,865}, {0,35}, {523,190}, {0,35}, {523,190}, {0,35}, {1047,865}, {0,35}, {880,190}, {0,35}, {698,190}, {0,35}, {784,865}, {0,35}, {659,190}, {0,35}, {523,190}, {0,35}, {698,415}, {0,35}, {784,415}, {0,35}, {880,415}, {0,35}, {784,865}, {0,35}, {523,190}, {0,35}, {523,190}, {0,35}, {1047,865}, {0,35}, {880,190}, {0,35}, {698,190}, {0,35}, {784,865}, {0,35}, {659,190}, {0,35}, {523,190}, {0,35}, {698,415}, {0,35}, {659,415}, {0,35}, {587,415}, {0,35}, {523,1315}};
+static const Nota SIESTA_SATIE[] = {{740,575}, {0,45}, {880,575}, {0,45}, {784,575}, {0,45}, {740,575}, {0,45}, {554,575}, {0,45}, {494,575}, {0,45}, {554,575}, {0,45}, {587,575}, {0,45}, {440,1505}, {0,45}, {370,1815}, {0,45}, {0,620}, {740,575}, {0,45}, {880,575}, {0,45}, {784,575}, {0,45}, {740,575}, {0,45}, {554,575}, {0,45}, {494,575}, {0,45}, {554,575}, {0,45}, {587,575}, {0,45}, {440,1505}, {0,45}, {554,1505}, {0,45}, {740,1505}, {0,45}, {659,2435}};
 struct MelodiaHora { const char* nombre; const Nota* m; int n; };
 static const MelodiaHora MEL_HORA[]   = {{"Carillón de Westminster", HORA_WESTMINSTER, N_MEL(HORA_WESTMINSTER)},
                                          {"Arpegio de reloj", HORA_ARPEGIO, N_MEL(HORA_ARPEGIO)}, {"Ding-dong", HORA_DINGDONG, N_MEL(HORA_DINGDONG)}};
-static const MelodiaHora MEL_SIESTA[] = {{"Canción de cuna (Brahms)", SIESTA_CUNA, N_MEL(SIESTA_CUNA)}, {"Campanadas lentas", SIESTA_CAMPANAS, N_MEL(SIESTA_CAMPANAS)}};
+static const MelodiaHora MEL_SIESTA[] = {{"Canción de cuna de Brahms", SIESTA_BRAHMS, N_MEL(SIESTA_BRAHMS)}, {"Gymnopédie n.º 1 de Satie", SIESTA_SATIE, N_MEL(SIESTA_SATIE)}};
 // Toca la melodía número cual (rotan) y devuelve su nombre; ms = lo que dura
 const char* tocarHora(int cual, bool siesta, uint32_t* ms) {
   const MelodiaHora* L = siesta ? MEL_SIESTA : MEL_HORA; int n = siesta ? 2 : 3;

@@ -576,7 +576,7 @@ static void paginaAjustes() {
   // 2.0.32 (pedido suyo): escuchar en el zumbador cada melodía de la hora en punto
   h += F("<label>🕐 Melodías de la hora en punto (fuera de Navidad rotan las tres; en la siesta, las dos suaves, bajito)</label>"
          "<div style='display:flex;flex-wrap:wrap;gap:6px'>");
-  { const char* N[] = {"Westminster", "Arpegio", "Ding-dong", "Siesta: cuna", "Siesta: campanas"};
+  { const char* N[] = {"Westminster", "Arpegio", "Ding-dong", "Siesta: Brahms", "Siesta: Satie"};   // 2.0.39: siesta más elegante
     for (int k = 0; k < 5; k++) { h += "<button type='button' style='width:auto;margin:0' onclick=\"fetch('/probar-melodia?m=" + String(k) + "&vol='+document.getElementById('vol').value)\">🎵 "; h += N[k]; h += "</button>"; } }
   h += F("</div>");
   { char d[8], t[8]; snprintf(d, sizeof d, "%02d:%02d", AJ.siestaDesde / 60, AJ.siestaDesde % 60); snprintf(t, sizeof t, "%02d:%02d", AJ.siestaHasta / 60, AJ.siestaHasta % 60);
