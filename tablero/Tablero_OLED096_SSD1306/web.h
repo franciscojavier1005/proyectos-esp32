@@ -594,7 +594,8 @@ static void paginaAjustes() {
              "Valor de partida. Ajústelo mirando las pleamares de la pantalla de marea en los días de aguaje.");
   caja("adol", AJ.alDolar, "Dólar: movimiento fuerte en el día");
   h += campo("dolp", "Dólar: avisar si se mueve más de (%)", String(AJ.dolarUmbral, 1), "text");
-  h += campo("parp", "Divisas: el dólar y la TRM titilan si cambian en el día más de (%)", String(AJ.parpUmbral, 1), "text");   // 2.0.41
+  h += campo("parpu", "Divisas: el dólar y la TRM titilan si cambian en el día más de (%)", String(AJ.parpUmbral, 1), "text");   // 2.0.41
+  h += campo("uval", "Índice UV: aviso animado (gorra y bloqueador) desde", String(AJ.uvAlerta), "number");   // 2.0.42
   caja("aulti", AJ.alUltima, "Alertas por noticias: última hora, energía (Cedenar) y agua (Aguas de Tumaco). La placa no sabe qué es grave de verdad");
   h += campo("ultmax", "Avisos por día como máximo, en cada búsqueda", String(AJ.ultimaMax), "number");
   h += campo("busq1", "Búsqueda 1 (NOMBRE|búsqueda; vacía = apagada)", AJ.txtBusq[0]);
@@ -701,7 +702,8 @@ static void escribirFormulario() {
   if (a("tsurad").length()) guardarEntero("tsurad", a("tsurad").toInt());
   if (a("pujam").length()) guardarReal("pujam", real("pujam"));
   if (a("dolp").length()) guardarReal("dolp", real("dolp"));
-  if (a("parp").length()) guardarReal("parp", real("parp"));   // 2.0.41
+  if (a("parpu").length()) guardarReal("parpu", real("parpu"));   // 2.0.42: clave propia
+  if (a("uval").length()) { int u = a("uval").toInt(); if (u >= 1 && u <= 15) guardarEntero("uval", u); }   // 2.0.42
   t = a("equipos"); t.replace("\r", ""); guardarTextoODefecto("equipos", t, EQUIPOS_DEF);
   String eq = a("f1eq"); eq.trim(); guardarTextoODefecto("f1eq", eq, F1_EQUIPO_DEF);
   guardarEntero("luz", a("luz").toInt()); guardarEntero("brillo", a("brillo").toInt()); guardarEntero("lluvia", a("lluvia").toInt());

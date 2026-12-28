@@ -266,6 +266,14 @@ bool bajarMar() {
   return buenos > 0;
 }
 // El peor estado del mar de hoy entre los siete puntos (con el máximo del día)
+// 2.0.42 (falla que él vio: la marea decía «Calma» todo el tiempo aunque hubiera olas): el estado de
+// ahora se tomaba solo del primer punto (Bocagrande, al abrigo de la bahía en el modelo, con olas
+// pequeñas). Ahora se toma el punto de la costa con la ola más alta en este momento.
+int puntoMarRep() {
+  int k = -1;
+  for (int i = 0; i < N_PUNTOS_MAR; i++) if (!isnan(mar[i].ola) && (k < 0 || mar[i].ola > mar[k].ola)) k = i;
+  return k;
+}
 int nivelMarHoy(float* fondoPeor = nullptr) {
   int peor = 0; float fp = NAN;
   for (int i = 0; i < N_PUNTOS_MAR; i++) {

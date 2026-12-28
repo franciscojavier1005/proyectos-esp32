@@ -187,6 +187,19 @@ static void dibujarViento() {
   if (!isnan(clima.presion)) { y += paso; num(clima.presion, 0, v, sizeof v); strlcat(v, " hPa", sizeof v); fuente(TAM == 0 ? F_CHICA : F_TXT); texto(xt, y, v, COL.tenue); }
 }
 
+// 2.0.42: una gorra (copa y visera) que sube y baja un poco; y = base de la visera
+static void gorraAnimada(int x, int y, int w, int h, uint16_t c) {
+  // una gorra de lado: copa redonda, banda y visera larga hacia la derecha; sube y baja 1 px
+  pantallaAnimada = true;
+  y += (faseIcono & 1) ? -1 : 0;
+  int r = h - 2; if (r < 3) r = 3;                  // radio de la copa
+  int cx = x + r, by = y - 2;                       // centro de la copa sobre la banda
+  for (int yy = 0; yy <= r; yy++) { int hw = (int)lroundf(sqrtf((float)(r * r - yy * yy))); dsp.drawFastHLine(cx - hw, by - yy, 2 * hw + 1, c); }
+  dsp.fillCircle(cx, by - r - 1, TAM == 0 ? 0 : 1, c);            // el botón
+  dsp.drawFastHLine(x, by + 1, 2 * r + 1, c);                     // la banda
+  int xv = cx + r, lv = w - 2 * r - 1; if (lv < 4) lv = 4;        // la visera, un poco caída en la punta
+  dsp.drawFastHLine(xv, by + 1, lv, c); dsp.drawFastHLine(xv + lv / 2, by + 2, lv - lv / 2, c);
+}
 static void dibujarUV() {
   int top = cabecera(TAM == 0 ? "Radiación UV" : "Índice UV de hoy", COL.ambar, horaCab ? horaCab : horaTxt);
   float uv = !isnan(clima.uv) ? clima.uv : 0, um = uvMaxHoy();
@@ -196,6 +209,9 @@ static void dibujarUV() {
   fuente(TAM == 0 ? F_GRANDE : F_ENORME); texto(2, yN, v, cu);
   int xn = 2 + ancho(v) + 5; fuente(F_TXT); texto(xn, yN, nivelUV(uv), cu);
   if (!isnan(um)) { char m[20], u2[8]; fmtNum(um, 0, u2, sizeof u2); snprintf(m, sizeof m, "máx hoy %s", u2); fuente(F_CHICA); textoDer(W - 2, top + aC + 3, m, COL.texto); }
+  // 2.0.42 (pedido suyo): con el sol peligroso para la piel (índice desde el de Ajustes, 8 de fábrica),
+  // una gorra que se mueve junto al nivel y el consejo de abajo titilando
+  bool peligro = uv >= AJ.uvAlerta;
   // escala 0 a 13, de verde a morado
   int x0 = 4, x1 = W - 4, h = TAM == 0 ? 7 : (H - top) / 5, y = yN + (TAM == 0 ? 6 : 24) + h;
   const int lim[6] = {0, 3, 6, 8, 11, 13};
@@ -212,7 +228,14 @@ static void dibujarUV() {
   int xu = XU(uv), t = TAM == 0 ? 4 : 10;
   dsp.fillTriangle(xu, y + 2, xu - t, y + 2 + t + 2, xu + t, y + 2 + t + 2, COL.texto);    // ahora
   if (!isnan(um) && fabsf(um - uv) >= 0.5f) { int xm = XU(um); dsp.fillTriangle(xm, y - h - 2, xm - t + 1, y - h - 2 - t, xm + t - 1, y - h - 2 - t, COL.tenue); }  // máximo del día
-  fuente(TAM == 0 ? F_CHICA : F_TXT); textoCentro(H - (TAM == 0 ? 2 : 6), consejoUV(!isnan(um) ? um : uv, TAM == 0), COL.texto);
+  fuente(TAM == 0 ? F_CHICA : F_TXT);
+  const char* cs = peligro ? (TAM == 0 ? "Gorra y bloqueador" : "Peligro: gorra, bloqueador y sombra") : consejoUV(!isnan(um) ? um : uv, TAM == 0);
+  int yC = H - (TAM == 0 ? 2 : 6);
+  if (peligro) {                                   // abajo: la gorra que se mueve y el consejo titilando
+    int gw = TAM == 0 ? 17 : 32, gh = TAM == 0 ? 7 : 14, wt = ancho(cs), x = (W - (gw + 4 + wt)) / 2; if (x < 1) x = 1;
+    gorraAnimada(x, yC, gw, gh, COL.rojo);
+    textoParpadeo(x + gw + 4, yC, cs, COL.rojo);
+  } else textoCentro(yC, cs, COL.texto);
 }
 
 static void dibujarSol() {

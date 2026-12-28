@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.41 PARA: OLED de 1,3" (controlador SH1106)
+//  VERSIÓN 2.0.42 PARA: OLED de 1,3" (controlador SH1106)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.41"
+#define VERSION        "2.0.42"
 #define VERSION_FECHA  "28-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -367,6 +367,8 @@
 #define TSUNAMI_RADIO_DEF   5000          // km: boletines de amenaza de tsunami de NOAA en este radio
 #define PUJA_UMBRAL_DEF     1.9           // m: pleamar del modelo por encima de esto = "puja muy alta"
 #define DOLAR_UMBRAL_DEF    1.5           // %: movimiento del dólar en el día que dispara la alerta
+#define SENSACION_TITILA    35.0          // 2.0.42 (pedido suyo): la sensación térmica titila cuando pasa de 35 °C
+#define UV_ALERTA_DEF       8             // 2.0.42: índice UV desde el que sale el aviso animado (8 = muy alto, OMS)
 #define PARPADEO_UMBRAL_DEF 1.0           // 2.0.41: % de cambio en el día desde el que el dólar y la TRM titilan en la lista de divisas
 // Equipos para la alerta de gol: "liga|nombre" por línea. Liga = código de ESPN:
 // col.1 Liga BetPlay, col.copa Copa BetPlay, ger.1 Bundesliga, uefa.champions Champions,

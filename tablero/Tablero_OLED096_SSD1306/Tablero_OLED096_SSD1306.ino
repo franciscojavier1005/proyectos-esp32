@@ -37,7 +37,7 @@
 // y dibujarPaso(const Paso&...) necesita conocer Paso.
 enum Pag { P_DIVISAS, P_TUMACO, P_DETALLE, P_HORAS, P_DIAS, P_CIUDADES, P_CRIPTO, P_MATERIAS,
            P_ACCIONES, P_SISMOS, P_LUNA, P_GUIA, P_NOTICIA, P_DOLAR, P_ECONOMIA, P_ALERTA, P_ALERTA2, P_INFO, P_SEMANA, P_INDICES, P_LLUVIA, P_CACAO, P_BUSQ, P_FECHA, P_RELOJ, P_NOCHE,
-           P_MAR, P_SALUDO, P_FAMILIA, P_RECORDAR, P_MUNDO, P_ONDA, P_DOLAREURO };   // 2.0.35: el dólar TRM y el euro en cuadros   // 2.0: hora en el mundo y la onda de la marea   // 1.9: estado del mar, saludo, textos del día, recordatorio de la noche   // 1.6: P_RELOJ y P_NOCHE = modo noche   // 1.5: P_FECHA = hoy, con el día de la semana y el festivo   // 1.4 (20-dic): cacao aparte; P_BUSQ = Última hora, Colombia gana, Cedenar, Aguas
+           P_MAR, P_SALUDO, P_FAMILIA, P_RECORDAR, P_MUNDO, P_ONDA, P_DOLAREURO, P_OLAS };   // 2.0.42: P_OLAS = la ola de ahora dibujada   // 2.0.35: el dólar TRM y el euro en cuadros   // 2.0: hora en el mundo y la onda de la marea   // 1.9: estado del mar, saludo, textos del día, recordatorio de la noche   // 1.6: P_RELOJ y P_NOCHE = modo noche   // 1.5: P_FECHA = hoy, con el día de la semana y el festivo   // 1.4 (20-dic): cacao aparte; P_BUSQ = Última hora, Colombia gana, Cedenar, Aguas
 struct Paso { uint8_t pag; uint8_t arg; };
 int lineasPag = 0, capacidadPag = 0;              // 2.0.35: cuánto texto tiene la pantalla de texto que se dibujó
 // 1.9: categorías de los textos del día para la familia (P_FAMILIA, arg = categoría)
@@ -322,7 +322,7 @@ void construirOrden() {
   p(P_FECHA);
   p(P_TUMACO); p(P_DETALLE); p(P_HORAS); p(P_LLUVIA); p(P_DIAS); p(P_CIUDADES);
   // 2. Luna y mareas (con el saber tradicional: sembrar, podar, cosechar, pescar)
-  if (AJ.verCampo) { p(P_LUNA); p(P_ONDA); p(P_MAR); p(P_GUIA); }   // 1.9: el estado del mar junto a la marea; 2.0: la onda
+  if (AJ.verCampo) { p(P_LUNA); p(P_ONDA); p(P_OLAS); p(P_MAR); p(P_GUIA); }   // 2.0.42: la ola de ahora, junto a la marea   // 1.9: el estado del mar junto a la marea; 2.0: la onda
   // 3. Sismos que pueden afectar a Tumaco (y su impacto)
   if (AJ.verSismos && !tsu) p(P_SISMOS);
   // 1.9 (22-dic): para la familia: versículo, dato curioso, efeméride, frases, historia de
@@ -548,9 +548,10 @@ static void cuadroValor(int y0, int h, const char* et, float v, int tend, float 
   char t[24]; const uint8_t* fv = F_TXT;
   const uint8_t* cand[] = {F_ENORME, F_GRANDE, u8g2_font_helvB12_tf, u8g2_font_helvB10_tf, F_TXT};
   bool listo = false;
-  for (int dec = 2; dec >= 0 && !listo; dec -= 2)
-    for (auto f : cand) { if (isnan(v)) snprintf(t, sizeof(t), "--"); else { num(v, dec, t, sizeof(t)); conPesos(t, sizeof(t)); }
-      fuente(f); if (ancho(t) <= libre && u8f.getFontAscent() <= h - 4) { fv = f; listo = true; break; } }
+  // 2.0.42 (pedido suyo): en los cuadros, el valor redondo, sin decimales («para saber cuánto toca pagar»)
+  for (auto f : cand) { if (isnan(v)) snprintf(t, sizeof(t), "--"); else { num(v, 0, t, sizeof(t)); conPesos(t, sizeof(t)); }
+    fuente(f); if (ancho(t) <= libre && u8f.getFontAscent() <= h - 4) { fv = f; listo = true; break; } }
+  (void)listo;
   fuente(fv); int aV = u8f.getFontAscent();
   int xV = W - xE - ancho(t), yV = y0 + (h + aV) / 2;
   bool titila = !isnan(pct) && fabsf(pct) > AJ.parpUmbral;
@@ -671,7 +672,8 @@ void llenarMar() {
     agregar(TAM == 0 ? "Hoy" : "Estado hoy", est, cn, TAM == 0 ? "" : e);
     // 2.0.37 (pedido suyo): en el hueco de esta fila, una ola que se mueve con la forma del mar según
     // la fuente: calma casi plana, picado con rizos cortos, oleaje con crestas, leva con crestas grandes
-    int eo = estadoMarOnda(mar[0].ola, nivelMar(mar[0].ola, mar[0].fondo, mar[0].periodo));
+    int kM = puntoMarRep(); const PuntoMar& pm = mar[kM < 0 ? 0 : kM];   // 2.0.42: la ola más alta de la costa ahora
+    int eo = estadoMarOnda(pm.ola, nivelMar(pm.ola, pm.fondo, pm.periodo));
     if (n >= 2) eo = 3; else if (n == 1 && eo < 1) eo = 2;
     if (eo < 0) eo = n >= 2 ? 3 : (n == 1 ? 2 : 0);
     filaOla = nFilas - 1; estOla = eo; }
@@ -893,7 +895,9 @@ void dibujarTumaco() {
   fuente(F_TXT);
   int yc = y1;
   if (hayMM) textoDer(W - 2, yc, l, COL.tenue);
-  yc += dyC; textoDer(W - 2, yc, sen, COL.ambar);
+  yc += dyC;
+  if (!isnan(clima.sensacion) && clima.sensacion > SENSACION_TITILA) textoParpadeo(W - 2 - ancho(sen), yc, sen, COL.ambar);   // 2.0.42 (pedido suyo): más de 35 °C
+  else textoDer(W - 2, yc, sen, COL.ambar);
   yc += dyC; textoDer(W - 2, yc, hr, COL.azul);
   // debajo: el cielo en palabras y la lluvia
   int y = top + s + (TAM == 0 ? 10 : altoLinea);
@@ -1678,19 +1682,22 @@ void dibujarOnda() {
   // 2.0.1 (pedido suyo): el estado del mar se ve en la curva. Con la ola del pronóstico marino
   // (Open-Meteo Marine, primer punto de la costa): calma = curva lisa; picado = rizos chicos;
   // oleaje = crestas; mar de leva = crestas grandes. Las crestas corren cada medio segundo.
-  int est = estadoMarOnda(mar[0].ola, nivelMar(mar[0].ola, mar[0].fondo, mar[0].periodo));
-  int amp = est == 3 ? (TAM == 0 ? 4 : 6) : est == 2 ? (TAM == 0 ? 2 : 3) : est == 1 ? 1 : 0;
-  int lam = est == 1 ? 6 : (est == 2 ? 10 : 12);
+  // 2.0.42: el punto de la costa con la ola más alta ahora (antes solo Bocagrande, que casi siempre
+  // daba calma); en calma, una onda larga y suave que se mueve despacio (antes la curva quieta)
+  int kM = puntoMarRep(); const PuntoMar& pm = mar[kM < 0 ? 0 : kM];
+  int est = estadoMarOnda(pm.ola, nivelMar(pm.ola, pm.fondo, pm.periodo));
+  int amp = est == 3 ? (TAM == 0 ? 4 : 6) : est == 2 ? (TAM == 0 ? 3 : 4) : est == 1 ? 2 : 1;
+  int lam = est == 1 ? 6 : (est == 2 ? 12 : (est == 3 ? 16 : 26));
   int yPrev = -1;
   for (int x = x0; x <= x1; x++) {
     float h = alturaMareaEn(a - antes + (antes + despues) * (x - x0) / (x1 - x0)); if (isnan(h)) { yPrev = -1; continue; }
     int y = yDe(h);
-    if (amp) { float fz = 2 * PI_L * (x + (faseOnda % lam) * (lam / 3 + 1)) / lam; float o = sinf(fz);
+    if (amp && est >= 0) { float fz = 2 * PI_L * (x + (est == 0 ? (int)(faseOnda % lam) : (int)(faseOnda % lam) * (lam / 3 + 1))) / lam; float o = sinf(fz);
                if (est >= 2) o = o > 0 ? o * o : -0.4f * o * o;           // crestas puntudas, valles suaves
                y -= (int)lroundf(amp * o); if (y < yT - 3) y = yT - 3; }
     if (yPrev >= 0) dsp.drawLine(x - 1, yPrev, x, y, cOnda); else dsp.drawPixel(x, y, cOnda);
     if (ES_COLOR) dsp.drawFastVLine(x, y + 1, yB - y, RGB565(0x2A, 0x45, 0x66));   // agua debajo, suave
-    else if ((x & 3) == 0) for (int yy = y + 3; yy <= yB; yy += 3) dsp.drawPixel(x, yy, 1);   // punteado en la OLED
+    // 2.0.42: sin el punteado de antes en la OLED y la LCD (se veían «bolitas»)
     yPrev = y;
   }
   // el punto de ahora (late) y su línea
@@ -1709,11 +1716,69 @@ void dibujarOnda() {
   if (est >= 0) {
     bool baja = (hNow - mn) < 0.2f * (mx - mn);
     const char* pal = est == 3 ? "LEVA" : est == 2 ? "Oleaje" : est == 1 ? "Picado" : (baja ? "Somero" : "Calma");
-    char ol[12]; fmtNum(mar[0].ola, 1, ol, sizeof(ol)); snprintf(l, sizeof(l), "%s %s m", pal, ol);
+    char ol[12]; fmtNum(pm.ola, 1, ol, sizeof(ol)); snprintf(l, sizeof(l), "%s %s m", pal, ol);
     if (W - 2 - ancho(l) <= xA + wA + 3) snprintf(l, sizeof(l), "%s", pal);
     uint16_t cE = est == 3 ? COL.rojo : est == 2 ? COL.ambar : (est == 1 ? COL.texto : COL.verde);
     if (est == 3) textoParpadeo(W - 2 - ancho(l), yH, l, cE); else textoDer(W - 2, yH, l, cE);
   } else { horaDe(a + despues, hm, sizeof(hm)); if (W - 2 - ancho(hm) > xA + wA + 4) textoDer(W - 2, yH, hm, COL.tenue); }
+}
+// 2.0.42 (pedido suyo): pantalla de la ola de ahora. A la izquierda, la ola dibujada y en
+// movimiento según el oleaje del modelo (Open-Meteo Marine, no oficial: lleva asterisco): en
+// calma, una onda larga y suave que se mueve despacio; picado, olitas cortas y puntudas; olas
+// altas, crestas grandes; mar de leva, crestas muy grandes que rompen. A la derecha: la altura,
+// el estado, el tipo de ola que llega (de fondo o de viento) y cada cuánto llega (período).
+// Se toma el punto de la costa con la ola más alta ahora.
+void dibujarOlas() {
+  pantallaAnimada = true;
+  int top = cabecera(TAM == 0 ? "Olas ahora" : "Las olas ahora", COL.azul, horaCab ? horaCab : horaTxt);
+  int k = puntoMarRep();
+  if (k < 0) { texto(2, top + altoLinea, "Cargando el mar...", COL.tenue); return; }
+  const PuntoMar& pm = mar[k];
+  int niv = nivelMar(pm.ola, pm.fondo, pm.periodo), est = estadoMarOnda(pm.ola, niv);
+  float viento = (!isnan(pm.fondo) && pm.ola > pm.fondo) ? sqrtf(pm.ola * pm.ola - pm.fondo * pm.fondo) : NAN;
+  bool deFondo = !isnan(pm.fondo) && (isnan(viento) || pm.fondo >= viento);
+  char o[12], l1[16], l3[20], l4[24];
+  fmtNum(pm.ola, 1, o, sizeof(o)); snprintf(l1, sizeof(l1), "%s m", o);
+  const char* pal = est == 3 ? (TAM == 0 ? "LEVA" : "MAR DE LEVA") : est == 2 ? "Altas" : est == 1 ? "Picado" : "Calma";
+  snprintf(l3, sizeof(l3), "%s", deFondo ? (TAM == 0 ? "De fondo" : "Mar de fondo") : (TAM == 0 ? "De viento" : "Olas de viento"));
+  if (!isnan(pm.periodo)) snprintf(l4, sizeof(l4), "cada %.0f s", pm.periodo); else l4[0] = 0;
+  // la columna de la derecha
+  fuente(F_GRANDE); int wC = ancho(l1); fuente(F_TXT);
+  if (ancho(pal) > wC) wC = ancho(pal); if (ancho(l3) > wC) wC = ancho(l3); if (ancho(l4) > wC) wC = ancho(l4);
+  int xC = W - 2 - wC, dy = TAM == 0 ? 11 : altoLinea + 4;
+  int y = top + (TAM == 0 ? 14 : 26);
+  fuente(F_GRANDE); textoDer(W - 2, y, l1, COL.texto);
+  fuente(F_TXT); y += dy;
+  uint16_t cE = est == 3 ? COL.rojo : est == 2 ? COL.ambar : (est == 1 ? COL.texto : COL.verde);
+  if (est == 3) textoParpadeo(W - 2 - ancho(pal), y, pal, cE); else textoDer(W - 2, y, pal, cE);
+  y += dy; textoDer(W - 2, y, l3, COL.tenue);
+  if (l4[0]) { y += dy; if (y <= H - 1) textoDer(W - 2, y, l4, COL.tenue); }
+  // la ola, a la izquierda
+  int x0 = 2, x1 = xC - (TAM == 0 ? 5 : 10), yA = top + 3, yB = H - 3;
+  if (x1 - x0 < 20) return;
+  int alto = yB - yA;
+  int amp = est == 3 ? alto * 42 / 100 : est == 2 ? alto * 28 / 100 : est == 1 ? alto * 14 / 100 : alto * 12 / 100;
+  if (amp < 1) amp = 1;
+  int lam = est == 3 ? (x1 - x0) * 7 / 10 : est == 2 ? (x1 - x0) / 2 : est == 1 ? (TAM == 0 ? 8 : 14) : (x1 - x0);
+  if (lam < 6) lam = 6;
+  int paso = est == 0 ? 1 : (lam / 6 + 1);                       // en calma se mueve despacio
+  int yM = est == 0 ? yA + (yB - yA) / 2 : yB - amp - (TAM == 0 ? 3 : 6);   // nivel medio del agua (en calma, a media altura)
+  uint16_t cO = ES_COLOR ? COL.azul : 1;
+  int yPrev = -1;
+  for (int x = x0; x <= x1; x++) {
+    float fz = 2 * 3.14159f * (float)(x - x0 + (int)(faseOnda % 1000) * paso) / lam, s = sinf(fz), v;
+    if (est >= 2) v = s > 0 ? s * s * s : -0.35f * s * s;       // crestas altas y puntudas, valles anchos
+    else if (est == 1) { float f = fz / (2 * 3.14159f); f -= floorf(f); v = f < 0.5f ? 4 * f - 1 : 3 - 4 * f; }   // dientes cortos
+    else v = s;                                                    // onda larga y suave
+    int yy = yM - (int)lroundf(amp * v);
+    if (yy < yA) yy = yA;
+    if (yPrev >= 0) dsp.drawLine(x - 1, yPrev, x, yy, cO); else dsp.drawPixel(x, yy, cO);
+    if (TAM > 0 || est >= 2) dsp.drawPixel(x, yy + 1, cO);         // la línea de la ola, más firme
+    if (ES_COLOR) dsp.drawFastVLine(x, yy + 2, yB - yy - 1, RGB565(0x2A, 0x45, 0x66));
+    else if ((x % 3) == 0) dsp.drawFastVLine(x, yy + 3, yB - yy - 2, 1);   // el agua: rayas finas
+    yPrev = yy;
+  }
+  dsp.drawFastHLine(x0, yB, x1 - x0 + 1, cO);
 }
 void dibujarLunaMarea(int sub) {
   double edad = edadLuna(ahoraUTC());
@@ -2105,6 +2170,7 @@ int subpantallas(const Paso& s) {
     case P_FAMILIA:  return paginasFamilia(s.arg);
     case P_RECORDAR: { if (!horaRecordatorio()) return 0; char b[200]; textoRecordatorio(b, sizeof b); return formaNoticia(b).paginas; }
     case P_MUNDO:    llenarMundo(); return nFilas ? (TAM == 0 ? 1 : subpantallasFilas()) : 0;   // 2.0; 2.0.32: en 128x64, una tabla
+    case P_OLAS:     return puntoMarRep() >= 0 ? 1 : 0;                           // 2.0.42
     case P_ONDA:     return hayOnda() ? 1 : 0;                                   // 2.0
     default:         return 1;
   }
@@ -2134,7 +2200,7 @@ void marcarPagina(const Paso& s) {
 bool pantallaNoOficial(const Paso& s) {
   switch (s.pag) {
     case P_DIVISAS: case P_CRIPTO: case P_MATERIAS: case P_ACCIONES: case P_INDICES: case P_SEMANA: case P_CACAO:   // Yahoo, ExchangeRate-API, CoinGecko, Gold API
-    case P_TUMACO: case P_DETALLE: case P_HORAS: case P_DIAS: case P_CIUDADES: case P_LUNA: case P_NOCHE: case P_MAR: case P_ONDA:   // pronóstico y marea: modelos (Open-Meteo, MET Norway)
+    case P_TUMACO: case P_DETALLE: case P_HORAS: case P_DIAS: case P_CIUDADES: case P_LUNA: case P_NOCHE: case P_MAR: case P_ONDA: case P_OLAS:   // pronóstico y marea: modelos (Open-Meteo, MET Norway)
       return true;
     case P_DOLAR:   return dolarEnVivo();          // el dólar en vivo es de Yahoo; la TRM es oficial
     case P_SISMOS: case P_ALERTA: return !sismosOficial;
@@ -2183,6 +2249,7 @@ void dibujarPaso(const Paso& s, int sub) {
     case P_MAR:      llenarMar(); dibujarFilas(TAM == 0 ? "Mar: olas" : "Estado del mar", COL.azul, sub); break;   // 1.9
     case P_MUNDO:    if (TAM == 0) { dibujarMundoTabla(); break; }   // 2.0.32: tabla en una pantalla
                      llenarMundo(); dibujarFilas("La hora en el mundo", COL.verde, sub); break;   // 2.0
+    case P_OLAS:     dibujarOlas(); break;                                                                                    // 2.0.42
     case P_ONDA:     dibujarOnda(); break;                                                                                    // 2.0
     case P_SALUDO:   dibujarSaludo(); break;
     case P_FAMILIA:  dibujarFamilia(s.arg, sub); break;
