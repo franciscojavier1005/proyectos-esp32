@@ -215,6 +215,8 @@ static const char* TEMAS_DEF =
 #define UMBRAL_BRUSCO_DEF  5.0
 // 2.0: estado del mar (Open-Meteo Marine, no oficial; la DIMAR no tiene un servicio que la placa
 // pueda leer). Olas en metros; "mar de leva" = mar de fondo alto, aunque no haya puja.
+#define ST_ALERTA_DEF      35.0      // 2.0.39: la sensación térmica titila cuando pasa de esto (°C), pedido suyo
+#define UV_ALERTA_DEF      8.0       // 2.0.39: índice UV desde el que sale la gorra y el bloqueador (8 = muy alto, OMS)
 #define OLEAJE_FUERTE_M    1.5       // olas desde esta altura = oleaje fuerte
 #define MAR_LEVA_M         1.8       // mar de fondo desde esta altura = mar de leva
 #define MAR_LEVA_FONDO_M   1.2       // ...o desde esta altura si las olas son muy largas:

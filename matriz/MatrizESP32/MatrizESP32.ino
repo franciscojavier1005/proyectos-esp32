@@ -199,7 +199,7 @@ volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alar
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.38"
+#define VERSION "2.0.39"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -222,7 +222,8 @@ struct Ajustes {
   String temasTxt, inflMes, desempMes, usuraMes, cacaoRefMes;
   float tasaBR, inflacion, inflacionAnt, desempleo, desempleoAnt, usura, cacaoRef;   // 2.0.34: sin cacaoSuma
   float dolarMin, dolarMax, cacaoBase, cacaoPct, popLib, popCdt;            // 1.3: umbrales y respaldo del Popular
-  float umbral; bool verTasas, familia;                                      // 2.0: cambio brusco (%), tasas de crédito, mensajes del día
+  float umbral, stAlerta, uvAlerta; bool verTasas, familia;   // 2.0.39: stAlerta, uvAlerta
+                                       // 2.0: cambio brusco (%), tasas de crédito, mensajes del día
 } AJ;
 // 1.3: noticias por temas (Google Noticias): de cada tema, el titular más reciente
 #define MAX_TEMAS 48          // 2.0: 44 de fábrica (los tres del mercado del cacao) y espacio para 4 más
@@ -299,7 +300,7 @@ static const ClaveR CLAVES_RESPALDO[] = {
   {"ahorro",'i'},{"atenm",'i'},{"bnoche",'i'},{"brillo",'i'},{"cacseg",'i'},{"eqv",'i'},{"fichd",'i'},{"nochem",'i'},{"sildm",'i'},
   {"silhm",'i'},{"temasv",'i'},{"vel",'i'},{"wpot",'i'},{"luztipo",'i'},{"luzseg",'i'},{"luzbri",'i'},
   {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},{"vol",'i'},{"sied",'i'},{"sieh",'i'},
-  {"brusco",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
+  {"brusco",'f'},{"stal",'f'},{"uval",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
   {"infl",'f'},{"infla",'f'},{"popcdt",'f'},{"poplib",'f'},{"tbr",'f'},{"usura",'f'}};
 bool respaldoRecuperado = false; int respaldoDatos = 0; bool urlCambiada = false;   // 2.0.31
 static String leerArchivoTexto(const char* ruta) {
@@ -437,6 +438,7 @@ void cargarAjustes() {
   AJ.cacaoBase = p.getFloat("cacbase", 0);            AJ.cacaoPct = p.getFloat("cacpct", CACAO_PCT_DEF);   // 0 = se toma el de hoy
   AJ.popLib    = p.getFloat("poplib", POP_LIBRANZA_DEF); AJ.popCdt = p.getFloat("popcdt", POP_CDT_DEF);
   AJ.umbral    = constrain(p.getFloat("brusco", UMBRAL_BRUSCO_DEF), 0.5f, 50.0f);   // 2.0
+  AJ.stAlerta  = constrain(p.getFloat("stal", ST_ALERTA_DEF), 25.0f, 50.0f); AJ.uvAlerta = constrain(p.getFloat("uval", UV_ALERTA_DEF), 1.0f, 15.0f);   // 2.0.39
   AJ.verTasas  = p.getBool("vtasas", false); AJ.familia = p.getBool("famil", true);  // 2.0
   AJ.urlAct = p.getString("urlact", URL_ACTUALIZA_DEF); AJ.urlAct.trim();
   // 2.0.31 (26-dic, pedido suyo): la prueba por GitHub salió bien dos veces; si quedó la carpeta de prueba
@@ -2388,11 +2390,18 @@ bool armarMensajeBase(int k) {
       if (!isnan(tMax) && !isnan(tMin)) { snprintf(b, sizeof(b), "Máx %.0f" GRADO " Mín %.0f" GRADO "*", tMax, tMin); parte(b); }
       if (!isnan(lluviaProb)) { snprintf(b, sizeof(b), "Lluvia hoy %.0f%%*", lluviaProb); parte(b); }
       if (!isnan(presion)) { snprintf(b, sizeof(b), "%.0f hPa*", presion); parte(b); }
-      if (!isnan(sensacion)) { snprintf(b, sizeof(b), "Sensación térmica %.0f" GRADO "C*", sensacion); parte(b); }
+      if (!isnan(sensacion)) {
+        if (sensacion > AJ.stAlerta) {                          // 2.0.39 (28-dic, pedido suyo): desde 35 °C la sensación térmica titila
+          parte("Sensación térmica alta*"); snprintf(b, sizeof(b), "ST %.0f" GRADO, sensacion); parteParpadea(b, 5000, sensacion);
+        } else { snprintf(b, sizeof(b), "Sensación térmica %.0f" GRADO "C*", sensacion); parte(b); }
+      }
       if (!isnan(viento)) { snprintf(b, sizeof(b), "Viento %.0f km/h*", viento); parte(b); }
       if (!isnan(uv) && uv > 0 && dia) {                      // 1.3: el UV solo de día
         const char* n = uv < 3 ? "bajo" : uv < 6 ? "moderado" : uv < 8 ? "alto" : uv < 11 ? "muy alto" : "extremo";
-        snprintf(b, sizeof(b), "UV %.0f %s*", uv, n); parte(b); }
+        // 2.0.39: con UV muy alto (8 o más de fábrica, en Ajustes), la gorra y el bloqueador animados y el consejo
+        if (uv >= AJ.uvAlerta) snprintf(b, sizeof(b), "UV %.0f %s %s Use gorra y bloqueador*", uv, n, ICONO_PROTEGER);
+        else snprintf(b, sizeof(b), "UV %.0f %s*", uv, n);
+        parte(b); }
       if (amanecer[0] && atardecer[0]) { snprintf(b, sizeof(b), "Sol sale %s am, se oculta %s pm*", amanecer, atardecer); parte(b); }
       return true;
     }
@@ -3026,6 +3035,8 @@ void paginaInicio() {
   // 1.3: umbrales, economía y cacao (como el tablero)
   h += F("<h2 id='umbrales'>📊 Umbrales</h2>");
   // 2.0: los ocho de su interés siempre se detienen; los demás, solo con un cambio brusco
+  h += campo("stal", "🌡️ La sensación térmica titila cuando pasa de estos grados", String(AJ.stAlerta, 0));   // 2.0.39
+  h += campo("uval", "🧢 Con el índice UV desde este valor sale la gorra y el bloqueador (8 = muy alto, según la OMS)", String(AJ.uvAlerta, 0));
   h += campo("brusco", "Los demás indicadores salen solo si cambian más de este % en el día (dólar, euro, bitcoin, Brent, cacao de Colombia, tasa BanRep, inflación y café salen siempre)", String(AJ.umbral, 1));
   h += String("<label><input type='checkbox' name='vtasas' style='width:auto'") + (AJ.verTasas ? " checked" : "") +
        "> Mostrar también las tasas de crédito (usura, interés corriente, libranza, CDT)</label>";
@@ -3130,6 +3141,7 @@ void guardar() {
   p.putFloat("desem", num("desem", AJ.desempleo)); p.putFloat("desema", num("desema", AJ.desempleoAnt));
   p.putFloat("usura", num("usura", AJ.usura)); p.putFloat("poplib", num("poplib", AJ.popLib)); p.putFloat("popcdt", num("popcdt", AJ.popCdt));
   p.putFloat("cacref", num("cacref", AJ.cacaoRef)); p.remove("cacsum");   // 2.0.34: ya no se suma nada
+  p.putFloat("stal", constrain(num("stal", AJ.stAlerta), 25.0f, 50.0f)); p.putFloat("uval", constrain(num("uval", AJ.uvAlerta), 1.0f, 15.0f));   // 2.0.39
   p.putFloat("brusco", constrain(num("brusco", AJ.umbral), 0.5f, 50.0f)); p.putBool("vtasas", servidor.hasArg("vtasas")); p.putBool("famil", servidor.hasArg("famil"));   // 2.0
   { String u = servidor.arg("urlact"); u.trim(); p.putString("urlact", u); p.putBool("autoact2", servidor.hasArg("autoact")); }   // 2.0.14; 2.0.23: clave nueva (apagada de fábrica)
   { auto txt = [&](const char* k) { String v = servidor.arg(k); v.trim(); p.putString(k, v); };   // 2.0.16
