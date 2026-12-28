@@ -38,7 +38,11 @@ extern bool zumbadorActivo;
 extern int zumbadorModo;   // 2.0.25: 0 pasivo, 1 activo, 2 los dos (pasivo GPIO 10 y activo PIN_ZUMBADOR2)
 // 2.0.28: mientras suena una melodía, cada pausa llama a mientrasSuena (la matriz hace parpadear el aviso)
 extern void (*mientrasSuena)();
-static void pausaZ(uint32_t ms) { uint32_t t0 = millis(); while (millis() - t0 < ms) { if (mientrasSuena) mientrasSuena(); delay(1); } }
+// 2.0.38 (28-dic, pedido suyo): un toque corto del botón BOOT silencia la alarma que está sonando. La
+// interrupción del botón pone cortarSonido; desde ahí no suena ni una nota más de esa melodía (la pausa
+// termina de una vez y los tonos no prenden). Cada sonido nuevo empieza con cortarSonido = false.
+extern volatile bool cortarSonido;
+static void pausaZ(uint32_t ms) { uint32_t t0 = millis(); while (millis() - t0 < ms && !cortarSonido) { if (mientrasSuena) mientrasSuena(); delay(1); } }
 // 2.0.31 (26-dic, pedido suyo): volumen de melodías y avisos en Ajustes (10 a 100 %). El pasivo suena con PWM
 // propio (LEDC, 10 bits): el volumen es el ancho del pulso (50 % = todo el volumen). Sismo y tsunami, siempre a
 // todo volumen. El activo solo prende o apaga: no se le puede bajar el volumen.
@@ -48,19 +52,20 @@ static inline uint32_t zDuty() { int v = sonandoUrgente ? 100 : volSuave ? volum
   uint32_t d = 512UL * v * v / 10000UL; return d < 3 ? 3 : d; }   // al cuadrado: la mitad del volumen suena como la mitad
 static void zTono(int pin, unsigned f) {
   if (pin < 0) return;
+  if (cortarSonido) f = 0;                         // 2.0.38: silenciada con el botón
   if (!f) { if (zLedcListo) ledcWrite(pin, 0); return; }
   if (!zLedcListo) { zLedcListo = ledcAttach(pin, f, 10); if (!zLedcListo) { tone(pin, f); return; } }
   else ledcChangeFrequency(pin, f, 10);
   ledcWrite(pin, zDuty());
 }
 static void zSilencio(int pin) { if (pin < 0) return; if (zLedcListo) ledcWrite(pin, 0); else noTone(pin); }
-static inline void zOn(unsigned f) { if (PIN_ZUMBADOR < 0) return; if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, HIGH); else zTono(PIN_ZUMBADOR, f); }
+static inline void zOn(unsigned f) { if (PIN_ZUMBADOR < 0) return; if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, cortarSonido ? LOW : HIGH); else zTono(PIN_ZUMBADOR, f); }
 static inline void zOff() { if (PIN_ZUMBADOR < 0) return; if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, LOW); else zSilencio(PIN_ZUMBADOR); }
 // 2.0.25: alarmas fuertes: también el segundo zumbador (activo), si está elegido "los dos"
 // aPaso: el pasivo da el tono f; el activo (en el GPIO 10 o el segundo) se prende o se apaga para marcar el ritmo
 static inline void aPaso(unsigned f, bool activoPrendido) {
   if (PIN_ZUMBADOR >= 0) { if (zumbadorActivo) digitalWrite(PIN_ZUMBADOR, activoPrendido ? HIGH : LOW); else zTono(PIN_ZUMBADOR, f); }
-  if (zumbadorModo == 2 && PIN_ZUMBADOR2 >= 0) digitalWrite(PIN_ZUMBADOR2, activoPrendido ? HIGH : LOW);
+  if (zumbadorModo == 2 && PIN_ZUMBADOR2 >= 0) digitalWrite(PIN_ZUMBADOR2, activoPrendido && !cortarSonido ? HIGH : LOW);
 }
 static inline void aOff() { zOff(); if (zumbadorModo == 2 && PIN_ZUMBADOR2 >= 0) digitalWrite(PIN_ZUMBADOR2, LOW); }
 static void notasPiezo(const Nota* m, int n) {
@@ -237,6 +242,7 @@ static void sirenaTsunami() {
 }
 // Qué suena con cada evento de la matriz
 void sonar(Sonido s) {
+  cortarSonido = false;                            // 2.0.38: sonido nuevo
   luzDeSonido(s);                                  // 2.0.21: el LED RGB toma el color del aviso
   if (PIN_ZUMBADOR < 0) return;
   sonandoUrgente = s == SON_SISMO || s == SON_TSUNAMI;   // 2.0.31: estos dos, siempre a todo volumen

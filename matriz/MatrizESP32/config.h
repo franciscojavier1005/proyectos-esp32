@@ -31,6 +31,7 @@
 // PIR 3 ni el LED 0/20/21. Es el pin de arranque: no conectarle nada más.
 #define PIN_BOOT 9
 #define BOOT_MS  2000
+#define BOOT_BUSCAR_MS 4000   // 2.0.38: BOOT sostenido 4 s = buscar versión nueva en GitHub
 // 2.0.33: siesta de mediodía (como el tablero): en esa franja la hora en punto suena bajito y relajante
 #define SIESTA_DESDE_DEF 810    // 1:30 p. m. (minutos desde medianoche)
 #define SIESTA_HASTA_DEF 960    // 4:00 p. m.

@@ -169,6 +169,9 @@ static inline bool epocaVillancicos(int mes, int dia) { return mes == 12 || (mes
 static void tocarVillancico(int i, int pin) {
   if (pin < 0 || N_VILLANCICOS == 0) return;
   const Villancico& v = VILLANCICOS[((i % N_VILLANCICOS) + N_VILLANCICOS) % N_VILLANCICOS];
+#ifdef VILLANCICO_CORTAR
+  VILLANCICO_CORTAR = false;                       // 2.0.38: en la matriz, el botón BOOT lo puede silenciar
+#endif
   for (uint16_t k = 0; k < v.n; k++) {
     uint32_t d = v.notas[k].ms; uint16_t f = hzMidi(v.notas[k].midi);
     if (f) VILLANCICO_TONO(pin, f); else VILLANCICO_SILENCIO(pin);

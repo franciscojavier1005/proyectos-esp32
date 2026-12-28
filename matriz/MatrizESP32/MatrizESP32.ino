@@ -193,11 +193,13 @@ int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.33:
 #define VILLANCICO_PAUSA pausaZ   // 2.0.28
 #define VILLANCICO_TONO zTono      // 2.0.31: con el volumen de Ajustes
 #define VILLANCICO_SILENCIO zSilencio
+#define VILLANCICO_CORTAR cortarSonido   // 2.0.38
+volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alarma
 #include "animaciones.h"   // 2.0.29
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.37"
+#define VERSION "2.0.38"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -2867,12 +2869,13 @@ bool horaEnPunto() {
   parpadeoSonando = millis() | 1; faseSonando = -1;
   time_t a = time(nullptr); struct tm t; localtime_r(&a, &t);
   bool navidad = prueba < 0 && AJ.villancicos && epocaVillancicos(t.tm_mon + 1, t.tm_mday);
+  cortarSonido = false;
   if (zumbadorActivo) { zOn(0); pausaZ(120); zOff(); pausaZ(1500); ultimaHoraTocada = "pitido"; }   // 2.0.15: el activo no hace melodías
   else if (navidad) { tocarVillancico(villancicoTurno++, PIN_ZUMBADOR); ultimaHoraTocada = "villancico"; }
   else {
     bool sie = prueba >= 0 ? prueba >= 3 : enSiesta(minutoDelDia());
     int k = prueba >= 0 ? prueba : sie ? 3 + (cualSiesta++ % 2) : (cualHora++ % 3);
-    volSuave = sie; notasLigadas(MEL_HORA5[k].m, MEL_HORA5[k].n); volSuave = false;
+    cortarSonido = false; volSuave = sie; notasLigadas(MEL_HORA5[k].m, MEL_HORA5[k].n); volSuave = false;
     ultimaHoraTocada = MEL_HORA5[k].nombre; Serial.printf("[Hora] %s%s\n", MEL_HORA5[k].nombre, sie ? " (siesta, bajito)" : "");
   }
   parpadeoSonando = 0; PANT.encender(true);
@@ -3239,11 +3242,17 @@ void alConectar() {
   nuevoAviso(t, false, SON_WIFI);                  // 2.0.6: el único mensaje de la red, ya conectada
 }
 
-// 2.0.33 (27-dic, pedido suyo, como el tablero 2.0.34): el botón BOOT (GPIO 9) sostenido 2 segundos pasa
-// la red, la IP y la señal. La interrupción anota al instante cuándo se oprime y cuándo se suelta, así no se
-// pierde aunque la matriz esté ocupada (bajando datos o sonando una melodía).
+// 2.0.33 (27-dic, pedido suyo, como el tablero 2.0.34): el botón BOOT (GPIO 9). La interrupción anota al
+// instante cuándo se oprime y cuándo se suelta, así no se pierde aunque la matriz esté ocupada.
+// 2.0.38 (28-dic, pedido suyo, igual que el tablero):
+//   toque corto: silencia la alarma que está sonando (si no suena nada, no hace nada)
+//   unos 2 s: pasa una vez la red, la IP, la señal y la versión (al soltarlo)
+//   unos 4 s: busca a mano una versión nueva en GitHub: "Buscando versión nueva..." y luego el resultado
 volatile uint32_t bootAbajo = 0, bootArriba = 0;
-void IRAM_ATTR bootCambio() { if (digitalRead(PIN_BOOT) == LOW) { bootAbajo = millis() | 1; bootArriba = 0; } else if (bootAbajo) bootArriba = millis() | 1; }
+void IRAM_ATTR bootCambio() {
+  if (digitalRead(PIN_BOOT) == LOW) { bootAbajo = millis() | 1; bootArriba = 0; cortarSonido = true; }   // silencia al oprimir
+  else if (bootAbajo) bootArriba = millis() | 1;
+}
 String textoRed() {
   char t[200];
   if (WiFi.status() == WL_CONNECTED) {
@@ -3253,20 +3262,35 @@ String textoRed() {
   else snprintf(t, sizeof t, "Sin red: buscando las redes guardadas, versión %s", VERSION);
   return String(t);
 }
-void avisoRed() {                                   // como un aviso urgente (sale también de noche), una sola pasada, sin sonido
+void avisoUnaVez(const String& txt) {               // como un aviso urgente (sale también de noche), una sola pasada, sin sonido
   { std::lock_guard<std::mutex> candado(muAvisos);
     if (nAvisos >= MAX_AVISOS) quitarAviso(nAvisos - 1);
     for (int j = nAvisos; j > 0; j--) avisos[j] = avisos[j - 1];
     Aviso& a = avisos[0]; memset(&a, 0, sizeof a);
-    aMatriz(textoRed().c_str(), a.t, sizeof a.t); a.urgente = true; a.son = SON_NADA; a.unaVez = true; nAvisos++; }
-  Serial.printf("[BOOT] %s\n", textoRed().c_str());
+    aMatriz(txt.c_str(), a.t, sizeof a.t); a.urgente = true; a.son = SON_NADA; a.unaVez = true; nAvisos++; }
+  Serial.printf("[BOOT] %s\n", txt.c_str());
+}
+void avisoRed() { avisoUnaVez(textoRed()); }
+bool bootBuscando = false; uint32_t bootBuscaDesde = 0;
+void bootBuscarVersion() {
+  if (WiFi.status() != WL_CONNECTED) { avisoUnaVez("Sin red: no se puede buscar una versión nueva. Versión " VERSION); return; }
+  estadoActualiza = "Buscando versión nueva en GitHub..."; pedirActualiza = true; bootBuscando = true; bootBuscaDesde = millis();
+  avisoUnaVez("Buscando versión nueva en GitHub... (esta es la " VERSION ")");
 }
 void revisarBoot() {
+  if (bootBuscando) {                               // 2.0.38: cuando la búsqueda termina, se muestra el resultado
+    String e = estadoActualiza;
+    if (!pedirActualiza && e.length() && e.indexOf("Buscando") < 0) { bootBuscando = false; avisoUnaVez(e); }
+    else if (millis() - bootBuscaDesde > 120000UL) { bootBuscando = false; avisoUnaVez("No hubo respuesta de GitHub. Pruebe otra vez más tarde."); }
+  }
   uint32_t abajo = bootAbajo, arriba = bootArriba;
   if (!abajo) return;
   uint32_t dur = (arriba ? arriba : millis()) - abajo;
-  if (dur >= BOOT_MS) { bootAbajo = 0; bootArriba = 0; avisoRed(); return; }   // sostenido 2 s (o ya soltado después de 2 s)
-  if (arriba) { bootAbajo = 0; bootArriba = 0; }                                 // toque corto: nada
+  if (dur >= BOOT_BUSCAR_MS) { bootAbajo = 0; bootArriba = 0; bootBuscarVersion(); return; }   // 4 s (aún oprimido o ya suelto)
+  if (!arriba) return;                                                                          // sigue oprimido: espera
+  bootAbajo = 0; bootArriba = 0;
+  if (dur >= BOOT_MS) avisoRed();                    // soltado entre 2 y 4 s
+  // toque corto: ya silenció al oprimir
 }
 void setup() {
   Serial.begin(115200);
