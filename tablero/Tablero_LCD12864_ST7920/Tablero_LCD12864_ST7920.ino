@@ -94,7 +94,7 @@ const char* nombreAccion(const char* s) {
     static char b[20]; if (colcapMes >= 1 && colcapMes <= 12) { snprintf(b, sizeof(b), "COLCAP %s", MC[colcapMes]); return b; }
     return "COLCAP"; }
   // 2.0.47: Espressif (los chips ESP32), en yuanes; si su dato no llega, Qualcomm (en dólares) en su lugar
-  if (!strcmp(s, "688018.SS")) { extern bool espressifConQcom; return espressifConQcom ? "Qualcomm" : (TAM == 0 ? "Espressif" : "Espressif CNY"); }
+  if (!strcmp(s, "688018.SS")) { extern bool espressifConQcom; return espressifConQcom ? "Qualcomm" : "Espressif USD"; }   // 2.0.48: en dólares, con la moneda
   if (!strcmp(s, "QCOM"))  return "Qualcomm";
   if (!strcmp(s, "EC"))    return "Ecopetrol";
   if (!strcmp(s, "CIB"))   return "Bancolombia";
@@ -1651,9 +1651,9 @@ void llenarEconomia() {
   if (!isnan(vivOf)) { fmtNum(vivOf, 2, v, sizeof(v)); strlcat(v, "%", sizeof(v)); agregar(TAM == 0 ? "Vivienda" : "Crédito vivienda", v, COL.texto, TAM == 0 ? "" : vivFecha, COL.tenue); }
   if (!isnan(agroOf)) { fmtNum(agroOf, 2, v, sizeof(v)); strlcat(v, "%", sizeof(v)); agregar(TAM == 0 ? "Agro" : "Crédito agropecuario", v, COL.texto, TAM == 0 ? "" : agroFecha, COL.tenue); }
   // 1.4: desempleo nacional del DANE; subir es malo. 2.0.43 (pedido suyo): al final de todo
-  num(AJ.desempleo, 1, v, sizeof(v)); strlcat(v, "%", sizeof(v));
-  t = tendencia(AJ.desempleo, AJ.desempleoAnt, 0.05f);
-  agregar("Desempleo", v, COL.texto, AJ.desempleoMes.c_str(), COL.tenue); conTend(t, true);
+  num(desempleoAhora(), 1, v, sizeof(v)); strlcat(v, "%", sizeof(v));
+  t = tendencia(desempleoAhora(), desempleoAntes(), 0.05f);
+  agregar("Desempleo", v, COL.texto, desempleoMes(), COL.tenue); conTend(t, true);
 }
 
 // ---------- Luna y marea ----------

@@ -517,8 +517,9 @@ bool bajarInflacionBanrep() {
   Serial.printf("[Inflación] BanRep: %.2f %% (%s)\n", L.valor, mes.c_str());
   return true;
 }
+bool bajarDesempleoBanrep();   // 2.0.48, más abajo
 bool bajarTasasOficiales() {
-  bajarCacaoAgronet(); bajarInflacionBanrep();
+  bajarCacaoAgronet(); bajarInflacionBanrep(); bajarDesempleoBanrep();   // 2.0.48: el desempleo, oficial
   bool a = bajarUsuraOficial(), b = bajarLibranzaOficial(), c = bajarCdtOficial(), br = bajarTasaBanrep();
   bajarPromedioProducto("%25ivienda%25", vivOf, vivFecha, sizeof(vivFecha));        // 2.0.43
   bajarPromedioProducto("%25gropecuari%25", agroOf, agroFecha, sizeof(agroFecha));
@@ -747,12 +748,36 @@ bool espressifConQcom = false;
 bool bajarAccion(int k) {
   if (k < 0 || k >= AJ.nAcciones) return false;
   if (strcmp(AJ.acciones[k], "688018.SS")) return bajarYahoo(AJ.acciones[k], accion[k]);
-  Cotiz q; bool ok = bajarYahoo("688018.SS", q) && !isnan(q.precio);
-  if (ok) { accion[k].precio = q.precio; accion[k].var = q.var; accion[k].f = q.f; espressifConQcom = false; return true; }
+  // 2.0.48: en dólares, como las demás acciones (y como la matriz): el precio en yuanes de Shanghái
+  // dividido por los yuanes que vale un dólar hoy (CNY=X en Yahoo)
+  Cotiz q, fx; bool ok = bajarYahoo("688018.SS", q) && !isnan(q.precio) && bajarYahoo("CNY=X", fx) && !isnan(fx.precio) && fx.precio > 1.0f;
+  if (ok) { accion[k].precio = q.precio / fx.precio; accion[k].var = q.var; accion[k].f = q.f; espressifConQcom = false; return true; }
   ok = bajarYahoo("QCOM", q) && !isnan(q.precio);
   if (ok) { accion[k].precio = q.precio; accion[k].var = q.var; accion[k].f = q.f; espressifConQcom = true; }
   return ok;
 }
+// 2.0.48: desempleo nacional del DANE (fuente oficial), de la serie «Tasa de desempleo - total nacional»
+// (id 15312) del Banco de la República (suameca). Se piden los últimos 13 meses: el último dato y el
+// del mismo mes un año antes (para la flecha). Si no llega, se usa lo escrito en Ajustes.
+float desOf = NAN, desAntOf = NAN; char desMesOf[8] = "";
+bool bajarDesempleoBanrep() {
+  JsonDocument filtro, doc; filtro[0]["data"] = true;
+  if (!pedirJson("https://suameca.banrep.gov.co/estadisticas-economicas-back/rest/estadisticaEconomicaRestService/consultaInformacionSerieXTipoDato?idSerie=15312&tipoDato=0&cantDatos=13", filtro, doc, "Accept", "application/json")) return false;
+  JsonArray d = doc[0]["data"]; int n = d.size(); if (n < 1) return false;
+  double ms = d[n - 1][0].as<double>(); float v = numero(d[n - 1][1]);
+  if (isnan(v) || v <= 0 || v > 40 || ms < 1.6e12) return false;
+  desOf = v; desAntOf = n >= 13 ? numero(d[n - 13][1]) : NAN;
+  long long segLoc = (long long)(ms / 1000.0) - 5 * 3600LL;            // hora de Colombia (la serie marca el último día del mes)
+  long dia = (long)(segLoc >= 0 ? segLoc / 86400LL : -1);
+  int y, m, dd; civilDeDias(dia, y, m, dd);
+  static const char* MC[13] = {"", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"};
+  snprintf(desMesOf, sizeof desMesOf, "%s", MC[m >= 1 && m <= 12 ? m : 0]);
+  Serial.printf("[Desempleo] %.2f %% (%s), un año antes %.2f %%\n", desOf, desMesOf, desAntOf);
+  return true;
+}
+float desempleoAhora() { return !isnan(desOf) ? desOf : AJ.desempleo; }
+float desempleoAntes() { return !isnan(desOf) ? desAntOf : AJ.desempleoAnt; }
+const char* desempleoMes() { return !isnan(desOf) ? desMesOf : AJ.desempleoMes.c_str(); }
 // 2.0.47 (pedido suyo: «que se esté renovando, que no sea estático»): de cada tema se leen hasta 8
 // noticias recientes; se ordenan por fecha, la más nueva primero, y en cada consulta (cada 30 min)
 // sale la más nueva que todavía no haya salido; si ya salieron todas, la siguiente en rueda. Las que

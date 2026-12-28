@@ -487,7 +487,7 @@ static void paginaAjustes() {
   h += campo("infl", "Inflación anual (%)", String(AJ.inflacion, 2));
   h += campo("infla", "Inflación del mes anterior (%) para la flecha", String(AJ.inflacionAnt, 2));
   h += campo("inflm", "Mes del dato de inflación (corto, ej. nov)", AJ.inflacionMes);
-  h += campo("desem", "Desempleo nacional (%) del DANE", String(AJ.desempleo, 1));
+  h += campo("desem", "Desempleo nacional (%) del DANE, solo si no llega el dato oficial", String(AJ.desempleo, 1));
   h += campo("desema", "Desempleo un año antes (%) para la flecha", String(AJ.desempleoAnt, 1));
   h += campo("desemm", "Mes del dato de desempleo (corto, ej. oct)", AJ.desempleoMes);
   h += campo("cacref", "Cacao seco: último precio semanal de Agronet (COP por kg; la placa lo lee sola, esto es el respaldo)", String(AJ.cacaoRef, 0));

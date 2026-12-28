@@ -417,7 +417,7 @@ void dibujarEconomiaGrafica() {
   textoDer(W - 2, H - 2, l, real >= 0 ? COL.verde : COL.rojo);
 }
 static void llenarTasas();
-int paginasEconomia() { llenarTasas(); return 1 + (nFilas ? subpantallasFilas() : 0) + (isnan(AJ.desempleo) ? 0 : 1); }
+int paginasEconomia() { llenarTasas(); return 1 + (nFilas ? subpantallasFilas() : 0) + (isnan(desempleoAhora()) ? 0 : 1); }
 // 2.0.43 (pedido suyo): primero la inflación con su meta, y después las tasas
 static void filasQuitarEt(const char* a, const char* b) {
   int j = 0; for (int i = 0; i < nFilas; i++) if (strcmp(filas[i].et, a) && strcmp(filas[i].et, b)) filas[j++] = filas[i];
@@ -472,13 +472,13 @@ static void dibujarInflacion() {
 // Última pantalla, «Desempleo»: el dato del DANE en grande, con su mes, la flecha y la fuente
 static void dibujarDesempleo() {
   int top = cabecera("Desempleo", COL.morado, horaCab ? horaCab : horaTxt);
-  char v[16], l[40]; num(AJ.desempleo, 1, v, sizeof v); strlcat(v, " %", sizeof v);
-  int t = tendencia(AJ.desempleo, AJ.desempleoAnt, 0.05f);
+  char v[16], l[40]; num(desempleoAhora(), 1, v, sizeof v); strlcat(v, " %", sizeof v);
+  int t = tendencia(desempleoAhora(), desempleoAntes(), 0.05f);
   fuente(TAM == 0 ? F_ENORME : F_ENORME); int aV = u8f.getFontAscent(), wv = ancho(v);
   int yV = top + aV + (TAM == 0 ? 3 : 14);
   textoCentro(yV, v, COL.texto);
   fuente(F_TXT); flecha((W - wv) / 2 - anchoFlecha() - 3, yV, t, COL.rojo, COL.verde);   // subir es malo
-  snprintf(l, sizeof l, TAM == 0 ? "%s, fuente DANE" : "Nacional, %s. Fuente: DANE", AJ.desempleoMes.c_str());
+  snprintf(l, sizeof l, TAM == 0 ? "%s, fuente DANE" : "Nacional, %s. Fuente: DANE", desempleoMes());
   textoCentro(H - (TAM == 0 ? 4 : 8), l, COL.tenue);
 }
 void dibujarEconomia(int sub) {
