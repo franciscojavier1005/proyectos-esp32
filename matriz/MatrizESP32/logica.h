@@ -1051,6 +1051,76 @@ static inline void horaEnZona(long long utc, int baseMin, uint8_t regla, bool h1
 }
 
 // =====================================================================
+// 2.0.40 (28-dic-2026): tabla "Estado de las vías" de la Policía Nacional (policia.gov.co, oficial)
+// =====================================================================
+// Lee el HTML letra por letra: cada <tr> es una fila y cada <td>/<th> una celda; deja el texto de
+// cada celda sin etiquetas, con los espacios juntos y las entidades básicas (&nbsp; &amp;) cambiadas.
+struct LectorTabla {
+  char celdas[12][110]; uint8_t nc; uint8_t lc; bool enCelda, enTag, enEnt, cabecera, filaCab;
+  char tag[12]; uint8_t nt; bool tagFin; char ent[10]; uint8_t ne;
+  void reiniciar() { nc = 0; lc = 0; enCelda = enTag = enEnt = cabecera = filaCab = tagFin = false; nt = ne = 0; }
+  void letra(char c) {
+    if (!enCelda || nc >= 12) return;
+    char* b = celdas[nc];
+    if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    if (c == ' ' && (lc == 0 || b[lc - 1] == ' ')) return;
+    if (lc < sizeof(celdas[0]) - 1) { b[lc++] = c; b[lc] = 0; }
+  }
+  void cerrarCelda() { if (!enCelda) return; enCelda = false; if (nc < 12) { while (lc && celdas[nc][lc - 1] == ' ') celdas[nc][--lc] = 0; nc++; } lc = 0; }
+  // Devuelve true al terminar una fila (</tr>): sus celdas quedan en celdas[0..nc-1]; filaCab = era de <th>
+  bool alimentar(char c) {
+    if (enTag) {
+      if (c == '>') {
+        enTag = false; tag[nt] = 0;
+        for (uint8_t i = 0; i < nt; i++) if (tag[i] >= 'A' && tag[i] <= 'Z') tag[i] += 32;
+        if (!strcmp(tag, "tr")) { nc = 0; lc = 0; enCelda = false; cabecera = false; }
+        else if (!strcmp(tag, "td") || !strcmp(tag, "th")) { cerrarCelda(); if (nc < 12) { enCelda = true; lc = 0; celdas[nc][0] = 0; if (tag[1] == 'h') cabecera = true; } }
+        else if (!strcmp(tag, "/td") || !strcmp(tag, "/th")) cerrarCelda();
+        else if (!strcmp(tag, "br") || !strcmp(tag, "br/") || !strcmp(tag, "/p") || !strcmp(tag, "/div")) letra(' ');
+        else if (!strcmp(tag, "/tr")) { cerrarCelda(); filaCab = cabecera; return nc > 0; }
+        return false;
+      }
+      if (nt == 0 && c == ' ') return false;
+      if (c == ' ' || c == '\n' || c == '\t' || c == '\r') { if (nt) tagFin = true; return false; }   // solo el nombre de la etiqueta
+      if (!tagFin && nt < sizeof(tag) - 1) tag[nt++] = c;
+      return false;
+    }
+    if (enEnt) {
+      if (c == ';' || ne >= sizeof(ent) - 1) {
+        enEnt = false; ent[ne] = 0;
+        if (!strcmp(ent, "nbsp")) letra(' '); else if (!strcmp(ent, "amp")) letra('&'); else if (!strcmp(ent, "quot")) letra('"');
+        else if (!strcmp(ent, "#039") || !strcmp(ent, "#39")) letra('\'');
+        else if (!strcmp(ent, "ndash") || !strcmp(ent, "mdash") || !strcmp(ent, "#8211")) letra('-');
+        return false;
+      }
+      ent[ne++] = c; return false;
+    }
+    if (c == '<') { enTag = true; nt = 0; tagFin = false; return false; }
+    if (c == '&') { enEnt = true; ne = 0; return false; }
+    letra(c); return false;
+  }
+};
+// "Mon, 06/04/2026 - 12:00" -> días desde 1970 (o -1 si no trae fecha)
+static inline long long diaDeFechaVia(const char* t) {
+  for (const char* p = t; *p; p++) {
+    if (isdigit((unsigned char)p[0]) && isdigit((unsigned char)p[1]) && p[2] == '/' && isdigit((unsigned char)p[3]) && isdigit((unsigned char)p[4]) && p[5] == '/') {
+      int d = atoi(p), m = atoi(p + 3), a = atoi(p + 6);
+      if (d >= 1 && d <= 31 && m >= 1 && m <= 12 && a >= 2000 && a < 2100) return diasCivil(a, m, d);
+    }
+  }
+  return -1;
+}
+// ¿Es de las vías Pasto–Tumaco (Ruta 10) o Cali–Popayán–Pasto (Panamericana, Ruta 25)? Por sus lugares.
+static inline bool esViaSuya(const char* departamento, const char* texto) {
+  if (!strstr(departamento, "Nari") && !strstr(departamento, "Cauca")) return false;
+  static const char* LUGARES[] = {"Tumaco", "TUMACO", "Junín", "Junin", "Ricaurte", "Altaquer", "Llorente", "Espriella", "Pedregal", "Túquerres", "Tuquerres",
+    "Mallama", "Diviso", "Chucunés", "Popayán", "Popayan", "Mojarras", "Rosas", "El Bordo", "Patía", "Patia", "Remolino", "Chachagüí", "Chachagui", "Daza",
+    "Panamericana", "Santander de Quilichao", "Piendamó", "Piendamo", "Jamundí", "Jamundi", "Ruta 25", "Ruta 10", "2501", "2502", "2503", "1001", "1002"};
+  for (const char* l : LUGARES) if (strstr(texto, l)) return true;
+  return false;
+}
+
+// =====================================================================
 // 2.0.11 (23-dic-2026): la noticia más reciente de NASA Ciencia (ciencia.nasa.gov, oficial, en español)
 // =====================================================================
 // Lee el canal RSS letra por letra y se queda con el título y la fecha del primer artículo (<item>).

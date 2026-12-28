@@ -122,6 +122,9 @@ static_assert(N_FILAS == 1, "Las dos filas se terminan cuando lleguen las matric
 
 // ---------------- 1.3 (20-dic-2026): lo del tablero ----------------
 // Avisos por búsqueda de Google Noticias (los mismos del tablero): última hora y triunfos colombianos
+// 2.0.40: vías Pasto–Tumaco y Cali–Popayán–Pasto. La tabla oficial de la Policía; y las noticias (últimas 24 h)
+#define URL_VIAS_POLICIA "https://www.policia.gov.co/estado-de-las-vias"
+#define BUSQ_VIAS_DEF "(\"vía Pasto Tumaco\" OR \"vía Tumaco Pasto\" OR \"vía al mar\" OR \"vía Cali Pasto\" OR \"vía Pasto Popayán\" OR \"vía Popayán Pasto\" OR Panamericana) (derrumbe OR deslizamiento OR cierre OR explosión OR atentado OR bloqueo OR \"paso restringido\") (Nariño OR Cauca OR Tumaco)"
 #define BUSQ_ULTIMA_DEF "\"última hora\" (terremoto OR tsunami OR huracán OR erupción OR inundación OR guerra OR ataque OR pandemia OR epidemia OR descubrimiento)"
 #define BUSQ_GANA_DEF   "(colombiano OR colombiana OR \"Selección Colombia\") (\"medalla de oro\" OR campeón OR campeona OR ganó OR victoria) (ciclismo OR pesas OR patinaje OR atletismo OR natación OR BMX OR fútbol OR voleibol)"
 // CoinGecko (cripto): funciona sin clave; si tiene una clave "demo" gratuita, póngala aquí

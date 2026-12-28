@@ -199,7 +199,7 @@ volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alar
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.39"
+#define VERSION "2.0.40"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -1419,16 +1419,93 @@ bool ultimoTitular(const String& consulta, const char* ventana, char* tit, size_
   if (tit[0]) { char fuente[32]; separarFuente(tit, fuente, sizeof(fuente)); }
   return true;
 }
+// 2.0.40 (28-dic-2026, pedido suyo): las vías Pasto–Tumaco y Cali–Popayán–Pasto. Fuente oficial: la tabla
+// "Estado de las vías" de la Policía Nacional (policia.gov.co), que se lee completa (las 4 primeras páginas,
+// las más recientes). Quedan las filas de Nariño y Cauca de sus vías que siguen vigentes. Un cierre total o
+// un derrumbe, explosión, ataque o bloqueo nuevo sale como aviso (¡VÍA!); lo demás va en el mensaje de las vías.
+// Las noticias (Google Noticias, últimas 24 h, con asterisco) avisan lo que la tabla todavía no trae.
+#define MAX_VIAS 6
+struct NovedadVia { char t[200]; bool grave; };
+NovedadVia vias[MAX_VIAS]; int nVias = 0; bool viasLeidas = false;
+static bool contieneSinMayus(const char* t, const char* q) {
+  size_t L = strlen(q);
+  for (const char* p = t; *p; p++) { size_t i = 0; while (i < L && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)q[i])) i++; if (i == L) return true; }
+  return false;
+}
+static bool viaGrave(const char* cond, const char* motivo) {
+  if (contieneSinMayus(cond, "total")) return true;
+  for (const char* k : {"derrumbe", "desliz", "explos", "atent", "ataque", "orden p", "bloqueo", "manifest", "paro", "accidente", "remoci", "hundim", "pérdida de banca"})
+    if (contieneSinMayus(motivo, k) || contieneSinMayus(cond, k)) return true;
+  return false;
+}
+bool bajarViasPolicia() {
+  static LectorTabla L; NovedadVia nuevas[MAX_VIAS]; int n = 0; bool leyo = false;
+  long hoy = diaLocal();
+  int iVia = 0, iDep = 1, iSec = 2, iCond = 4, iMot = 5, iIni = 7, iFin = 8, iIndef = 9;   // orden de la página; la cabecera lo confirma
+  for (int pag = 0; pag < 4 && n < MAX_VIAS; pag++) {
+    WiFiClientSecure cli; HTTPClient http;
+    String url = String(URL_VIAS_POLICIA) + (pag ? "?page=" + String(pag) : String(""));
+    if (!abrir(http, cli, url)) { if (!pag) return false; break; }
+    Stream& st = http.getStream(); L.reiniciar(); uint32_t t0 = millis(); size_t leidos = 0; uint8_t b[256]; int filas = 0;
+    while (millis() - t0 < 20000 && leidos < 600000) {
+      int d = st.available(); if (d <= 0) { if (!http.connected()) break; delay(2); continue; }
+      int k = st.readBytes(b, d > 256 ? 256 : d); leidos += k;
+      for (int j = 0; j < k; j++) if (L.alimentar((char)b[j])) {
+        if (L.filaCab) {                               // la cabecera dice en qué columna va cada cosa
+          for (int c = 0; c < L.nc; c++) { const char* h = L.celdas[c];
+            if (!strcmp(h, "Vía") || !strcmp(h, "Via")) iVia = c; else if (strstr(h, "Departamento")) iDep = c; else if (strstr(h, "Sector")) iSec = c;
+            else if (strstr(h, "Condici")) iCond = c; else if (strstr(h, "Motivo")) iMot = c; else if (strstr(h, "Inicio")) iIni = c;
+            else if (strstr(h, "Fin ")) iFin = c; else if (strstr(h, "indefinido")) iIndef = c; }
+          continue;
+        }
+        filas++;
+        int mx = max(max(max(iVia, iDep), max(iSec, iCond)), max(iMot, iIni)); if (L.nc <= mx) continue;
+        char lugar[240]; snprintf(lugar, sizeof lugar, "%s %s", L.celdas[iVia], L.celdas[iSec]);
+        if (!esViaSuya(L.celdas[iDep], lugar)) continue;
+        long long fin = iFin < L.nc ? diaDeFechaVia(L.celdas[iFin]) : -1, ini = diaDeFechaVia(L.celdas[iIni]);
+        bool indef = iIndef < L.nc && contieneSinMayus(L.celdas[iIndef], "s");
+        if (hoy > 0 && fin >= 0 && fin < hoy) continue;                       // ya terminó
+        if (hoy > 0 && fin < 0 && !indef && ini >= 0 && hoy - ini > 30) continue;   // vieja y sin fecha de fin
+        NovedadVia& v = nuevas[n];
+        char cond[110]; snprintf(cond, sizeof cond, "%s", L.celdas[iCond]);
+        snprintf(v.t, sizeof v.t, "%s en %s, %s (%s)%s%s", cond, L.celdas[iVia], L.celdas[iSec], L.celdas[iDep],
+                 L.celdas[iMot][0] ? ": " : "", L.celdas[iMot]);
+        v.grave = viaGrave(L.celdas[iCond], L.celdas[iMot]);
+        bool rep = false; for (int q = 0; q < n; q++) if (!strcmp(nuevas[q].t, v.t)) rep = true;
+        if (!rep && n < MAX_VIAS) n++;
+      }
+    }
+    http.end(); leyo = leyo || filas > 0;
+    if (!filas) break;                                 // página vacía: no hay más
+  }
+  if (!leyo) return false;
+  // avisos: lo grave que no se había visto (por su texto); la primera vez solo se guarda
+  String antes = vistoLeer("vpol"), lista;
+  for (int i = 0; i < n; i++) {
+    uint32_t h = 2166136261u; for (const char* p = nuevas[i].t; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
+    String hs = String(h) + ",";
+    lista += hs;
+    if (nuevas[i].grave && viasLeidas && antes.indexOf(hs.c_str()) < 0) {
+      char t[260]; snprintf(t, sizeof t, "Vía: %s. Policía de Tránsito", nuevas[i].t); recortarUtf8(t, 255);
+      nuevoAviso(t, false, SON_ULTIMA, "¡VÍA!");
+    }
+  }
+  if (lista != antes) vistoGuardar("vpol", lista);
+  { BLOQUEAR_DATOS; nVias = n; for (int i = 0; i < n; i++) vias[i] = nuevas[i]; }
+  viasLeidas = true;
+  Serial.printf("[Vías] %d novedades en sus vías\n", n);
+  return true;
+}
 // 2.0.15: los fichajes del América se buscan solo antes del arranque de la liga
 bool fichajesActivos() {                          // 2.0.16: en la pretemporada de cada liga, todos los años
   time_t a = time(nullptr); if (a < 1700000000 || AJ.fichDias <= 0) return false;
   struct tm t; localtime_r(&a, &t);
   return enPretemporada(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, AJ.liga1.c_str(), AJ.liga2.c_str(), AJ.fichDias);
 }
-bool revisarBusqueda(const String& consulta, const char* nombre, const char* clave) {
+bool revisarBusqueda(const String& consulta, const char* nombre, const char* clave, const char* ventana = "12h") {   // 2.0.40: ventana
   if (!consulta.length()) return true;
   char tit[400];
-  if (!ultimoTitular(consulta, "12h", tit, sizeof(tit))) return false;
+  if (!ultimoTitular(consulta, ventana, tit, sizeof(tit))) return false;
   if (!tit[0]) return true;
   uint32_t h = 2166136261u; for (const char* p = tit; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; }
   String hs = String(h);
@@ -1439,7 +1516,7 @@ bool revisarBusqueda(const String& consulta, const char* nombre, const char* cla
   // 2.0.13: que no se repita la misma noticia con otras palabras (Francisco, 24-dic: el campeón de la Copa
   // BetPlay salía muy seguido). Se guardan los últimos titulares avisados con su día; uno parecido no se avisa.
   // De "COLOMBIA GANA", además, máximo uno al día.
-  bool gana = !strcmp(nombre, "COLOMBIA GANA"), ultima = !strcmp(nombre, "ULTIMA HORA"), fichaje = !strcmp(nombre, "AMERICA FICHA");
+  bool gana = !strcmp(nombre, "COLOMBIA GANA"), ultima = !strcmp(nombre, "ULTIMA HORA") || !strcmp(nombre, "VIA"), fichaje = !strcmp(nombre, "AMERICA FICHA");
   if (gana || ultima || fichaje) {
     long hoy = diaLocal(); String clr = String(clave) + "r"; String lista = vistoLeer(clr.c_str());
     if (gana && hoy > 0 && lista.startsWith(String(hoy) + "|")) return true;           // ya hubo uno hoy
@@ -1450,6 +1527,8 @@ bool revisarBusqueda(const String& consulta, const char* nombre, const char* cla
     vistoGuardar(clr.c_str(), nueva);
   }
   char t[300]; snprintf(t, sizeof(t), "%s: %s", nombre, tit); recortarUtf8(t, 255);   // 1.6: el titular completo
+  if (!strcmp(nombre, "VIA")) {                   // 2.0.40: novedad en sus vías (noticia, no oficial: con asterisco)
+    snprintf(t, sizeof(t), "Vía: %s *", tit); recortarUtf8(t, 255); nuevoAviso(t, false, SON_ULTIMA, "¡VÍA!"); return true; }
   if (fichaje) {                                   // 2.0.15: de repente, con su rótulo que parpadea y el tadá
     if (strstr(tit, "América")) snprintf(t, sizeof(t), "%s", tit);      // el titular ya lo nombra
     else snprintf(t, sizeof(t), "América de Cali: %s", tit);
@@ -1507,7 +1586,7 @@ void revisarUmbrales() {
 
 // ---------------------- qué se baja y cuándo ----------------------
 enum { D_TRM, D_DOLAR, D_EURO, D_CLIMA, D_CIUDADES, D_SISMO, D_TSUNAMI, D_LUZ, D_AGUA, D_ULTIMA, D_GANA, D_LLUVIA, D_MAREA, D_F1,
-       D_CRIPTO, D_BANREP, D_TASAS, D_MUNDO, D_MAR, D_VERSO, D_EFEM, D_AGRONET, D_NASA, D_AMERICA, D_COT0, D_DIV0 = D_COT0 + MAX_COTIZ, D_TEMA0 = D_DIV0 + MAX_DIV,
+       D_CRIPTO, D_BANREP, D_TASAS, D_MUNDO, D_MAR, D_VERSO, D_EFEM, D_AGRONET, D_NASA, D_AMERICA, D_VIAS, D_VIASNOT, D_COT0, D_DIV0 = D_COT0 + MAX_COTIZ, D_TEMA0 = D_DIV0 + MAX_DIV,
        D_GOL0 = D_TEMA0 + MAX_TEMAS, D_TOTAL = D_GOL0 + MAX_SEGUIDOS };
 uint32_t ultimo[D_TOTAL]; bool hecho[D_TOTAL];
 // Minutos entre descargas. 1.3: con el mercado quieto (fin de semana, festivo) se espacian.
@@ -1531,6 +1610,7 @@ uint32_t cadaMin(int t) {
     case D_CRIPTO: return 20; case D_BANREP: return 360; case D_TASAS: return 720; case D_AGRONET: return 360;   // 2.0.8
     case D_NASA: return 120;      // 2.0.11
     case D_AMERICA: return 30;    // 2.0.15
+    case D_VIAS: return 30; case D_VIASNOT: return 15;   // 2.0.40: vías Pasto–Tumaco y Cali–Pasto
     default: return 60;
   }
 }
@@ -1570,6 +1650,8 @@ bool ejecutarUno(int t) {
     case D_TASAS: return bajarTasas();
     case D_AGRONET: return bajarCacaoAgronet();     // 2.0.8
     case D_NASA: return bajarNasa();                // 2.0.11
+    case D_VIAS: return bajarViasPolicia();                                // 2.0.40
+    case D_VIASNOT: return revisarBusqueda(BUSQ_VIAS_DEF, "VIA", "bvia", "1d");
     case D_AMERICA: return fichajesActivos() ? revisarBusqueda(BUSQ_AMERICA_DEF, "AMERICA FICHA", "bame") : true;   // 2.0.15
     default: return false;
   }
@@ -2162,7 +2244,7 @@ bool armarGrupo(const char* titulo, const ItemInd* it, int n) {
 // 1.3 (20-dic): la matriz lleva lo mismo del tablero, cada cosa en una línea corta.
 enum { M_DOLAR, M_EUROPA, M_LATAM, M_ASIA, M_INDICES, M_TEC, M_TEC2, M_COLOMB, M_BRENT, M_ENERGIA, M_METALES, M_AGRO,
        M_GRANOS, M_CACAO, M_CRIPTO, M_ECON, M_CREDITO, M_TUMACO, M_HORAS, M_CLIMA, M_CIUDADES, M_LUNA, M_SISMO, M_F1, M_MUNDO,
-       M_TSUNAMI, M_MAR, M_NASA, MSG_FIJOS };   // 2.0.11: NASA Ciencia   // 2.0: tsunami vigente y estado del mar
+       M_TSUNAMI, M_MAR, M_NASA, M_VIAS, MSG_FIJOS };   // 2.0.40: vías   // 2.0.11: NASA Ciencia   // 2.0: tsunami vigente y estado del mar
 #define M_PARTIDO0 MSG_FIJOS                    // los partidos de hoy de sus equipos
 #define M_TEMA0 (MSG_FIJOS + MAX_SEGUIDOS)      // las noticias por temas
 // La rueda va por categorías, en el orden del tablero: el tiempo (Tumaco, próximas horas, cómo va
@@ -2172,12 +2254,12 @@ enum { M_DOLAR, M_EUROPA, M_LATAM, M_ASIA, M_INDICES, M_TEC, M_TEC2, M_COLOMB, M
 // -1 = partidos de hoy, -2 = noticias de deportes (todas), -3 = otras noticias (NOTICIAS_POR_VUELTA por vuelta).
 // 2.0: primero el tsunami (si hay alerta vigente) y los sismos; el mar junto a la marea; las noticias
 // del cacao (-4) después de sus precios; mensajes para la familia (-5) en tres tandas por vuelta.
-const int8_t RUEDA_COMPLETA[] = {M_TSUNAMI, M_SISMO, M_TUMACO, M_HORAS, M_CLIMA, M_CIUDADES, M_MUNDO, M_LUNA, M_MAR, -5,
+const int8_t RUEDA_COMPLETA[] = {M_TSUNAMI, M_SISMO, M_TUMACO, M_HORAS, M_CLIMA, M_CIUDADES, M_MUNDO, M_LUNA, M_MAR, M_VIAS, -5,
   M_DOLAR, M_EUROPA, M_LATAM, M_ASIA, M_INDICES, M_TEC, M_TEC2, M_COLOMB, M_BRENT, M_ENERGIA, M_METALES, M_AGRO, M_GRANOS, M_CACAO, -4, M_CRIPTO,
   M_ECON, M_CREDITO, -5, -1, -2, M_F1, M_NASA, -3, -5};
 // Lo que más le interesa sale el doble: después de cada vuelta completa, una corta con esto
 // 2.0: tsunami y sismos primero; luego clima, dólar, euro, cacao y Brent
-const int8_t RUEDA_PRINCIPAL[] = {M_TSUNAMI, M_SISMO, M_CLIMA, M_DOLAR, M_EUROPA, M_CACAO, M_BRENT};
+const int8_t RUEDA_PRINCIPAL[] = {M_TSUNAMI, M_SISMO, M_VIAS, M_CLIMA, M_DOLAR, M_EUROPA, M_CACAO, M_BRENT};
 // Titular corto: hasta unas 60 letras, cortado en una palabra, con "..." si sigue
 static void titularCorto(const char* in, char* out, size_t n, int maxLetras = 60) {
   char t[220]; aMatriz(in, t, sizeof(t));
@@ -2464,6 +2546,12 @@ bool armarMensajeBase(int k) {
     case M_TSUNAMI: {                                         // 2.0: alerta vigente (3 horas), siempre primero
       if (!tsunamiTxt[0] || (ahora > 1700000000 && (long long)ahora - tsunamiSeg > 3 * 3600)) return false;
       parte(tsunamiTxt); return true;
+    }
+    case M_VIAS: {                                            // 2.0.40: novedades vigentes en sus vías (Policía)
+      if (!nVias) return false;
+      parteDePaso("Vías Cali-Pasto-Tumaco (Policía de Tránsito)");
+      for (int i = 0; i < nVias && nPartes < MAX_PARTES - 1; i++) parte(vias[i].t);
+      return true;
     }
     case M_MAR: {                                             // 2.0: olas y mar de fondo en la costa de Nariño
       int n = 0;
