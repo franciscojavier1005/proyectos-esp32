@@ -305,7 +305,7 @@ static const char CSS[] PROGMEM =
   "small{color:var(--s)}a{color:var(--c);font-weight:600}.r{background:linear-gradient(135deg,#FF6B6B,#C9184A)}"
   "table{border-collapse:separate;border-spacing:0 6px;width:100%}td,th{padding:8px 10px;text-align:left}"
   "tr td{background:rgba(255,255,255,.05)}tr td:first-child{border-radius:12px 0 0 12px}tr td:last-child{border-radius:0 12px 12px 0}"
-  "form{display:inline}canvas{border-radius:18px!important;border:0!important;box-shadow:0 10px 26px rgba(0,0,0,.4)}.hist{margin:1em 0;padding:.7em 1em;border:2px solid var(--a);border-radius:12px;background:rgba(255,179,71,.12)}.hist summary{cursor:pointer;color:var(--a);font-weight:800;font-size:1.05em}.hist pre{white-space:pre-wrap;font-size:.95em;margin:.4em 0;padding:.6em .8em;border-radius:8px}.hult{background:#fff;color:#14182b;font-weight:600}.hant{background:rgba(255,255,255,.06);color:#9aa3b8}.hrot{margin:.6em 0 0;color:var(--a);font-weight:700}.revisar{color:var(--a);font-size:1em}input[type=checkbox]{transform:scale(1.8);margin:.4em .9em .4em .4em;vertical-align:middle;accent-color:var(--d)}.nav a.chip{text-decoration:none;color:var(--t);background:rgba(76,201,240,.18)}h2{scroll-margin-top:12px}</style><div class='m'>";
+  "form{display:inline}canvas{border-radius:18px!important;border:0!important;box-shadow:0 10px 26px rgba(0,0,0,.4)}.hist{margin:1em 0;padding:.7em 1em;border:2px solid var(--a);border-radius:12px;background:rgba(255,179,71,.12)}.hist summary{cursor:pointer;color:var(--a);font-weight:800;font-size:1.05em}.hist pre{white-space:pre-wrap;font-size:.95em;margin:.4em 0;padding:.6em .8em;border-radius:8px}.hult{background:#fff;color:#14182b;font-weight:600}.hant{background:rgba(255,255,255,.06);color:#9aa3b8}.hrot{margin:.6em 0 0;color:var(--a);font-weight:700}.hant2{margin:.6em 0 0}.hant2 summary{cursor:pointer;color:var(--a);font-weight:700;font-size:1em}.revisar{color:var(--a);font-size:1em}input[type=checkbox]{transform:scale(1.8);margin:.4em .9em .4em .4em;vertical-align:middle;accent-color:var(--d)}.nav a.chip{text-decoration:none;color:var(--t);background:rgba(76,201,240,.18)}h2{scroll-margin-top:12px}</style><div class='m'>";
 // 2.0.25: título que distingue cada tablero (como su red propia): «Tablero OLED 0,96» y, si
 // él le puso nombre en Ajustes, ese nombre al lado. Va en la pestaña del navegador y arriba.
 static String tituloTablero() {
@@ -315,6 +315,7 @@ static String tituloTablero() {
 }
 static String cabezaPagina() { return String(FPSTR(CSS)) + "<title>" + esc(tituloTablero()) + "</title>"; }
 // 2.0.26: historial de arranques para Ajustes. Sale abierto, en un recuadro de color; cada
+// (2.0.49: los anteriores, recogidos)
 // arranque empieza en «=== DIAGNÓSTICO»; el más reciente va arriba en fondo blanco y letra
 // oscura, y los anteriores debajo en gris.
 String historialArranquesHtml() {
@@ -327,11 +328,16 @@ String historialArranquesHtml() {
   }
   String h = "<details class='hist' open><summary>📋 Historial de arranques y de la memoria (lo más reciente arriba)</summary>";
   if (!n) h += "<pre class='hult'>Todavía no hay arranques anotados.</pre>";
+  // 2.0.49 (pedido suyo): a la vista solo el último arranque; los anteriores quedan recogidos y se
+  // despliegan con un toque en «Arranques anteriores»
+  bool abierto = false;
   for (i = 0; i < n; i++) {
     String t = partes[i]; t.trim(); if (!t.length()) continue;
-    h += (i == 0 ? "<p class='hrot'>Último arranque</p><pre class='hult'>" : "<pre class='hant'>") + esc(t) + "</pre>";
-    if (i == 0 && n > 1) h += "<p class='hrot'>Arranques anteriores</p>";
+    if (i == 0) { h += "<p class='hrot'>Último arranque</p><pre class='hult'>" + esc(t) + "</pre>"; continue; }
+    if (!abierto) { h += "<details class='hant2'><summary>Arranques anteriores (" + String(n - 1) + "): toque para verlos</summary>"; abierto = true; }
+    h += "<pre class='hant'>" + esc(t) + "</pre>";
   }
+  if (abierto) h += "</details>";
   return h + "<p><a href='/diagnostico'>Ver el diagnóstico completo</a></p></details>";
 }
 

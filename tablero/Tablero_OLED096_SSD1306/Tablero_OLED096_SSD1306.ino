@@ -94,7 +94,7 @@ const char* nombreAccion(const char* s) {
     static char b[20]; if (colcapMes >= 1 && colcapMes <= 12) { snprintf(b, sizeof(b), "COLCAP %s", MC[colcapMes]); return b; }
     return "COLCAP"; }
   // 2.0.47: Espressif (los chips ESP32), en yuanes; si su dato no llega, Qualcomm (en dólares) en su lugar
-  if (!strcmp(s, "688018.SS")) { extern bool espressifConQcom; return espressifConQcom ? "Qualcomm" : "Espressif USD"; }   // 2.0.48: en dólares, con la moneda
+  if (!strcmp(s, "688018.SS")) { extern bool espressifConQcom; return espressifConQcom ? "Qualcomm" : "Espressif US$"; }   // 2.0.48: en dólares, con la moneda (2.0.49: US$, como cripto)
   if (!strcmp(s, "QCOM"))  return "Qualcomm";
   if (!strcmp(s, "EC"))    return "Ecopetrol";
   if (!strcmp(s, "CIB"))   return "Bancolombia";
