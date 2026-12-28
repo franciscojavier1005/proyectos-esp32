@@ -455,13 +455,16 @@ void conPesos(char* v, size_t n) { if (!v[0] || v[0] == '-') return; char t[24];
 void llenarDivisas(int grupo = 0) {
   filasLimpiar(); char v[24], e[16];
   if (grupo == 0) {
-    // 2.0.3 (pedido suyo): el dólar siempre destacado (el valor en un recuadro lleno, quieto, sin parpadear)
-    num(trm, 2, v, sizeof(v)); conPesos(v, sizeof(v)); agregar(TAM == 0 ? "TRM" : "Dólar TRM", v, COL.verde, trmFecha); conTend(tendencia(trm, trmAnterior)); filas[nFilas - 1].resalta = true;
+    num(trm, 2, v, sizeof(v)); conPesos(v, sizeof(v)); agregar(TAM == 0 ? "TRM" : "Dólar TRM", v, COL.verde, trmFecha); conTend(tendencia(trm, trmAnterior));
+    // 2.0.41 (pedido suyo: «si ya me lo muestran en un pantallazo, solamente deben titilar cuando haya
+    // cambios importantes»): en la lista, el dólar y la TRM quedan quietos y titilan solo si cambian en
+    // el día más del umbral de Ajustes (1 % de fábrica). Los cuadros de «Dólar y euro» siguen igual.
+    if (!isnan(trm) && !isnan(trmAnterior) && trmAnterior > 0 && fabsf((trm / trmAnterior - 1.0f) * 100.0f) > AJ.parpUmbral) filas[nFilas - 1].resalta = true;
     if (!isnan(dolar.precio) && !datoViejo(ahoraLocal(), fDolar.cuando, 60)) {      // mercado en vivo (Yahoo)
       int t = tendenciaVar(dolar.var);
-      num(dolar.precio, 2, v, sizeof(v)); conPesos(v, sizeof(v)); pctSin(dolar.var, e, sizeof(e)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v, COL.texto, e, colorTend(t)); conTend(t); filas[nFilas - 1].resalta = true;
+      num(dolar.precio, 2, v, sizeof(v)); conPesos(v, sizeof(v)); pctSin(dolar.var, e, sizeof(e)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v, COL.texto, e, colorTend(t)); conTend(t); if (!isnan(dolar.var) && fabsf(dolar.var) > AJ.parpUmbral) filas[nFilas - 1].resalta = true;   // 2.0.41
     } else if (!isnan(usdMercado)) {
-      num(usdMercado, 2, v, sizeof(v)); conPesos(v, sizeof(v)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v); conTend(ref.tend(REF_USD, usdMercado)); filas[nFilas - 1].resalta = true;
+      num(usdMercado, 2, v, sizeof(v)); conPesos(v, sizeof(v)); agregar(TAM == 0 ? "Mercado" : "Dólar merc.", v); conTend(ref.tend(REF_USD, usdMercado));   // 2.0.41: sin el cambio del día no titila
     }
   }
   for (int i = 0; i < AJ.nMonedas; i++) {
@@ -532,12 +535,16 @@ void llenarMaterias(int grupo = 0) {
 // de cacao. Lo que parpadea es el número (aparece y desaparece), no el fondo.
 int idxEuro() { for (int i = 0; i < AJ.nMonedas; i++) if (!strcmp(AJ.monedas[i], "EUR")) return i; return -1; }
 extern bool faseAlarma, pantallaAnimada;
-static void cuadroValor(int y0, int h, const char* et, float v) {
+// 2.0.41 (pedido suyo): en los cuadros, una flechita de sube o baja junto al valor (sin porcentaje), el
+// valor con sus dos decimales si caben, y el número titila solo si cambió en el día más del umbral de
+// Ajustes (1 % de fábrica); si no, queda quieto.
+static void cuadroValor(int y0, int h, const char* et, float v, int tend, float pct) {
   uint16_t cMarco = ES_COLOR ? COL.verde : 1;
   dsp.drawRect(1, y0, W - 2, h, cMarco); if (TAM > 0) dsp.drawRect(2, y0 + 1, W - 4, h - 2, cMarco);
   fuente(F_TXT); int aE = u8f.getFontAscent(), xE = TAM == 0 ? 5 : 10;
   texto(xE, y0 + (h + aE) / 2, et, COL.texto);
-  int libre = W - 2 * xE - ancho(et) - 6;
+  int aw = (tend == TEND_NADA) ? 0 : anchoFlecha() + 2;
+  int libre = W - 2 * xE - ancho(et) - 6 - aw;
   char t[24]; const uint8_t* fv = F_TXT;
   const uint8_t* cand[] = {F_ENORME, F_GRANDE, u8g2_font_helvB12_tf, u8g2_font_helvB10_tf, F_TXT};
   bool listo = false;
@@ -545,15 +552,24 @@ static void cuadroValor(int y0, int h, const char* et, float v) {
     for (auto f : cand) { if (isnan(v)) snprintf(t, sizeof(t), "--"); else { num(v, dec, t, sizeof(t)); conPesos(t, sizeof(t)); }
       fuente(f); if (ancho(t) <= libre && u8f.getFontAscent() <= h - 4) { fv = f; listo = true; break; } }
   fuente(fv); int aV = u8f.getFontAscent();
-  pantallaAnimada = true;
-  if (!(parpadeoPermitido() && faseAlarma)) texto(W - xE - ancho(t), y0 + (h + aV) / 2, t, ES_COLOR ? COL.verde : 1);
+  int xV = W - xE - ancho(t), yV = y0 + (h + aV) / 2;
+  bool titila = !isnan(pct) && fabsf(pct) > AJ.parpUmbral;
+  if (titila) pantallaAnimada = true;
+  if (!(titila && parpadeoPermitido() && faseAlarma)) texto(xV, yV, t, ES_COLOR ? COL.verde : 1);
+  if (aw) { fuente(F_TXT); flecha(xV - aw, y0 + (h + aE) / 2, tend); }
 }
 void dibujarDolarEuro() {
   int top = cabecera(TAM == 0 ? "Dólar y euro" : "Dólar TRM y euro", COL.verde, horaCab ? horaCab : horaTxt);
   int e = idxEuro(); bool hayE = e >= 0 && !isnan(monedaCop[e]);
   int alto = H - 2 - top, sep = TAM == 0 ? 2 : 6;
-  if (hayE) { int h = (alto - sep) / 2; cuadroValor(top, h, TAM == 0 ? "TRM" : "Dólar TRM", trm); cuadroValor(top + h + sep, h, "Euro", monedaCop[e]); }
-  else cuadroValor(top, alto, TAM == 0 ? "TRM" : "Dólar TRM", trm);
+  int tT = tendencia(trm, trmAnterior);
+  float pT = (!isnan(trm) && !isnan(trmAnterior) && trmAnterior > 0) ? (trm / trmAnterior - 1.0f) * 100.0f : NAN;
+  if (hayE) { int h = (alto - sep) / 2;
+    float ant = ref.ayer[REF_MONEDA0 + e];
+    float pE = (!isnan(ant) && ant > 0) ? (monedaCop[e] / ant - 1.0f) * 100.0f : NAN;
+    cuadroValor(top, h, TAM == 0 ? "TRM" : "Dólar TRM", trm, tT, pT);
+    cuadroValor(top + h + sep, h, "Euro", monedaCop[e], ref.tend(REF_MONEDA0 + e, monedaCop[e]), pE); }
+  else cuadroValor(top, alto, TAM == 0 ? "TRM" : "Dólar TRM", trm, tT, pT);
 }
 // ---------- Cacao (1.4, 20-dic: pantalla propia) ----------
 // Bolsa de Nueva York (USD por tonelada y en pesos por kilo) y la referencia nacional del
@@ -2752,10 +2768,15 @@ void loop() {
   if (b == BOTON_CORTO) {
     if (aviso.nivel != SIS_NADA && !aviso.silenciado) silenciar();
     else if (alertaGeneralActiva()) silenciarAlerta();
+    else if (melAct) callarMelodia();              // 2.0.41 (pedido suyo): el toque corto calla lo que suene (la hora, la siesta)
     else { siguientePaso(); mostrar(); inicioPaso = millis(); duracionPaso = msPaso(pasoActual); }
   } else if (b == BOTON_LARGO) {
     pasoActual = {P_INFO, 0}; subActual = 0; subTotal = 1; dibujarPaso(pasoActual, 0); mostrar();
     inicioPaso = millis(); duracionPaso = 5000;          // 2.0.32 (pedido suyo): 5 s, antes 10
+  } else if (b == BOTON_MUY_LARGO) {                     // 2.0.41 (pedido suyo): ~4 s = buscar versión nueva a mano
+    if (!WiFi.isConnected()) { limpiar(); int y = yCuerpo("GitHub", COL.verde); parrafo(y, "Sin Wi-Fi: no se puede buscar versión ahora.", 3); mostrar();
+                               inicioPaso = millis(); duracionPaso = 5000; }
+    else pedirGithub = true;
   }
 
   // fase del parpadeo (0,5 s encendido / 0,5 s invertido)

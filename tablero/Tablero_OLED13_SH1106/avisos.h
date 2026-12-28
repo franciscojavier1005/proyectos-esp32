@@ -707,7 +707,10 @@ void avisosTick() {
 // actualización, el loop no pasa por ahí y el sostenido se perdía (o salía como toque corto). Ahora
 // una interrupción anota el instante exacto en que se oprime y en que se suelta, aunque el loop
 // esté ocupado; el loop solo decide después: 1,8 s o más es sostenido.
-enum Boton { BOTON_NADA, BOTON_CORTO, BOTON_LARGO };
+// 2.0.41 (28-dic, pedido suyo): sostenido unos 4 s busca versión nueva en GitHub a mano. A los 1,8 s
+// sale primero la pantalla de la red, la IP y la versión, como antes; si se sigue sosteniendo
+// hasta los 4 s, la placa busca la versión nueva. El toque corto silencia la alarma.
+enum Boton { BOTON_NADA, BOTON_CORTO, BOTON_LARGO, BOTON_MUY_LARGO };
 static volatile uint32_t botonBaja = 0, botonSube = 0; static volatile bool botonAbajo = false, botonSoltado = false;
 void IRAM_ATTR botonCambio() {
   bool abajo = digitalRead(PIN_BOTON) == LOW; uint32_t t = millis();
@@ -716,8 +719,9 @@ void IRAM_ATTR botonCambio() {
 }
 void botonIniciar() { attachInterrupt(digitalPinToInterrupt(PIN_BOTON), botonCambio, CHANGE); }
 #define BOTON_MS_LARGO 1800
+#define BOTON_MS_MUY_LARGO 4000
 Boton leerBoton() {
-  static bool largoDado = false; static uint32_t bajaVista = 0;
+  static bool largoDado = false, muyLargoDado = false; static uint32_t bajaVista = 0;
   // por si la interrupción no llegó (o en el PC), también se mira el pin
   bool ahora = digitalRead(PIN_BOTON) == LOW;
   noInterrupts();
@@ -725,10 +729,12 @@ Boton leerBoton() {
   if (!ahora && botonAbajo) { botonAbajo = false; botonSube = millis(); botonSoltado = true; }
   bool abajo = botonAbajo, soltado = botonSoltado; uint32_t tb = botonBaja, ts = botonSube; botonSoltado = false;
   interrupts();
-  if (tb != bajaVista) { bajaVista = tb; largoDado = false; }          // un toque nuevo
+  if (tb != bajaVista) { bajaVista = tb; largoDado = false; muyLargoDado = false; }   // un toque nuevo
+  if (abajo && !muyLargoDado && millis() - tb >= BOTON_MS_MUY_LARGO) { largoDado = true; muyLargoDado = true; return BOTON_MUY_LARGO; }
   if (abajo && !largoDado && millis() - tb >= BOTON_MS_LARGO) { largoDado = true; return BOTON_LARGO; }
   if (soltado) {
     uint32_t d = ts - tb;
+    if (!muyLargoDado && d >= BOTON_MS_MUY_LARGO) { largoDado = true; muyLargoDado = true; return BOTON_MUY_LARGO; }   // sostenido mientras la placa estaba ocupada
     if (!largoDado && d >= BOTON_MS_LARGO) { largoDado = true; return BOTON_LARGO; }   // se sostuvo mientras la placa estaba ocupada
     if (!largoDado && d > 40) return BOTON_CORTO;
   }

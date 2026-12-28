@@ -74,7 +74,7 @@ struct Ajustes {
   int dolarBajo, dolarAlto;                                           // 1.4: aviso si el dólar baja de esto (COP)
   int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.32: minutos desde medianoche
   bool  alClima; int silDesde, silHasta;   // alerta de lluvia/tormenta y silencio de noche
-  int   tsuRadio; float pujaUmbral, dolarUmbral;
+  int   tsuRadio; float pujaUmbral, dolarUmbral, parpUmbral;   // 2.0.41: parpUmbral
   Equipo equipos[MAX_EQUIPOS]; int nEquipos; String txtEquipos; String f1Equipo;
   // textos originales (para mostrarlos en el formulario)
   String txtPrincipal, txtCiudades, txtMarea, txtMonedas, txtAcciones, txtTemas;
@@ -207,6 +207,7 @@ void interpretarAjustes() {
     else { AJ.busqNombre[k][0] = 0; AJ.busqConsulta[k] = ""; }
   }
   if (AJ.dolarUmbral < 0.2f) AJ.dolarUmbral = 0.2f;
+  if (!(AJ.parpUmbral >= 0.1f)) AJ.parpUmbral = PARPADEO_UMBRAL_DEF;
   if (AJ.segPantalla < 3) AJ.segPantalla = 3;
   if (AJ.segPantalla > 120) AJ.segPantalla = 120;
   if (AJ.segClima < 3) AJ.segClima = 3;
@@ -479,6 +480,7 @@ void cargarAjustes() {
   AJ.tsuRadio     = p.getInt("tsurad", TSUNAMI_RADIO_DEF);
   AJ.pujaUmbral   = p.getFloat("pujam", PUJA_UMBRAL_DEF);
   AJ.dolarUmbral  = p.getFloat("dolp", DOLAR_UMBRAL_DEF);
+  AJ.parpUmbral   = p.getFloat("parp", PARPADEO_UMBRAL_DEF);   // 2.0.41
   AJ.txtEquipos   = p.getString("equipos", EQUIPOS_DEF);
   AJ.f1Equipo     = p.getString("f1eq", F1_EQUIPO_DEF);
   p.end();
