@@ -200,7 +200,7 @@ volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alar
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.43"
+#define VERSION "2.0.44"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -3216,13 +3216,27 @@ void paginaInicio() {
     { String inv; int fin = hist.length();   // 2.0.30 (pedido suyo): lo más reciente primero
       while (fin > 0) { int ini = hist.lastIndexOf('\n', fin - 2); String l = hist.substring(ini + 1, fin); if (!l.endsWith("\n")) l += "\n"; if (l.length() > 1) inv += l; fin = ini + 1; if (ini < 0) break; }
       hist = inv; }
-    { String hh; int i = 0, k = 0;                  // 2.0.30 (pedido suyo): el más reciente con fondo blanco; los anteriores en gris
+    // 2.0.44 (28-dic, pedido suyo: "que aparezca la última actualización y el resto recogido para desplegarlo"):
+    // a la vista, el arranque más reciente y la última actualización (el arranque más nuevo con una versión
+    // distinta de la del arranque anterior); los demás arranques y los archivos, recogidos en "Ver anteriores".
+    String primero, resto, ultAct; int nResto = 0;
+    { auto verDe = [](const String& l) { int a = l.indexOf(" v"), b = l.indexOf(" n", a + 2); return (a >= 0 && b > a) ? l.substring(a + 2, b) : String(""); };
+      String prev; String prevLinea; int i = 0, k = 0;
       while (i < (int)hist.length()) { int f = hist.indexOf('\n', i); if (f < 0) f = hist.length(); String l = hist.substring(i, f); i = f + 1;
         if (!l.length()) continue;
-        hh += k++ == 0 ? "<div style='background:#fff;color:#111;padding:6px 8px;border-radius:6px;margin:4px 0'>" : "<div style='color:#9aa0a6;padding:3px 8px'>";
-        hh += l; hh += "</div>"; }
-      hist = hh; }
-    h += "<details open style='border:1px solid #f0b429;border-radius:8px;padding:6px 10px;margin:8px 0'><summary style='color:#f0b429;font-weight:normal;cursor:pointer'>🕘 Historial de arranques (el más reciente arriba)</summary><div style='font-size:.85em;font-family:monospace'>" + hist + "</div><p style='color:#f0b429;margin:6px 0 2px'>Archivos en la memoria de la matriz</p><pre style='font-size:.8em;white-space:pre-wrap;color:#ffe2a6'>" + arch + "</pre></details>"; }
+        String v = verDe(l);
+        if (k > 0 && !ultAct.length() && v.length() && prev.length() && v != prev) ultAct = prevLinea;   // la de arriba trajo versión nueva
+        if (k++ == 0) primero = l; else { resto += "<div style='color:#9aa0a6;padding:3px 8px'>" + l + "</div>"; nResto++; }
+        prev = v; prevLinea = l; } }
+    String ua;
+    if (ultAct.length()) { int a = ultAct.indexOf(" v"), b = ultAct.indexOf(" n", a + 2); String v = (a >= 0 && b > a) ? ultAct.substring(a + 2, b) : String("");
+      int c = ultAct.indexOf(' '); ua = "⬆️ Última actualización: <b>versión " + v + "</b>, en el arranque " + ultAct.substring(0, c > 0 ? c : 0) + (ultAct == primero ? " (este)" : "") + "."; }
+    else if (primero.length()) ua = "⬆️ Última actualización: no aparece en los arranques guardados (todos con la versión " + String(VERSION) + ").";
+    h += "<div style='border:1px solid #f0b429;border-radius:8px;padding:6px 10px;margin:8px 0'><p style='color:#f0b429;margin:2px 0 6px'>🕘 Historial de arranques</p>";
+    if (ua.length()) h += "<p style='margin:4px 0 6px'>" + ua + "</p>";
+    if (primero.length()) h += "<div style='font-size:.85em;font-family:monospace;background:#fff;color:#111;padding:6px 8px;border-radius:6px;margin:4px 0'>" + primero + "</div>";
+    h += "<details style='margin-top:6px'><summary style='color:#f0b429;cursor:pointer'>Ver los " + String(nResto) + " arranques anteriores y los archivos</summary><div style='font-size:.85em;font-family:monospace'>" + resto +
+         "</div><p style='color:#f0b429;margin:6px 0 2px'>Archivos en la memoria de la matriz</p><pre style='font-size:.8em;white-space:pre-wrap;color:#ffe2a6'>" + arch + "</pre></details></div>"; }
   h += F("<p><small>Antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ") ni con otro ESP-IDF.</small></p>");
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
