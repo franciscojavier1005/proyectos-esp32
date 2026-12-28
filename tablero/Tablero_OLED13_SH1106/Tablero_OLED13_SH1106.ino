@@ -1700,7 +1700,11 @@ void dibujarOnda() {
   }
   // la curva
   const long long antes = 4 * 3600LL, despues = 8 * 3600LL;
-  int x0 = 2, x1 = W - 3, yT = y1 + (TAM == 0 ? 5 : 8), yB = H - (TAM == 0 ? 11 : altoLinea + 4);
+  // 2.0.46: los valles de las olitas no pisan el texto de abajo («ahora», «Picado 0,9 m»): el fondo de la
+  // curva queda sobre la letra chica, con el espacio de la ola más grande que se dibuja
+  int ampMax = TAM == 0 ? 4 : 6;
+  fuente(F_CHICA); int yTxt = H - (TAM == 0 ? 2 : 4) - u8f.getFontAscent() - 2;
+  int x0 = 2, x1 = W - 3, yT = y1 + (TAM == 0 ? 5 : 8) + ampMax, yB = yTxt - (ampMax * 2) / 5 - 1;
   float mn = 99, mx = -99;
   for (int x = x0; x <= x1; x++) { float h = alturaMareaEn(a - antes + (antes + despues) * (x - x0) / (x1 - x0)); if (!isnan(h)) { if (h < mn) mn = h; if (h > mx) mx = h; } }
   if (mx - mn < 0.5f) { float c = (mx + mn) / 2; mn = c - 0.25f; mx = c + 0.25f; }
@@ -1721,7 +1725,7 @@ void dibujarOnda() {
     int y = yDe(h);
     if (amp && est >= 0) { float fz = 2 * PI_L * (x + (est == 0 ? (int)(faseOnda % lam) : (int)(faseOnda % lam) * (lam / 3 + 1))) / lam; float o = sinf(fz);
                if (est >= 2) o = o > 0 ? o * o : -0.4f * o * o;           // crestas puntudas, valles suaves
-               y -= (int)lroundf(amp * o); if (y < yT - 3) y = yT - 3; }
+               y -= (int)lroundf(amp * o); if (y < yT - ampMax) y = yT - ampMax; if (y > yTxt) y = yTxt; }
     if (yPrev >= 0) dsp.drawLine(x - 1, yPrev, x, y, cOnda); else dsp.drawPixel(x, y, cOnda);
     if (ES_COLOR) dsp.drawFastVLine(x, y + 1, yB - y, RGB565(0x2A, 0x45, 0x66));   // agua debajo, suave
     // 2.0.42: sin el punteado de antes en la OLED y la LCD (se veían «bolitas»)

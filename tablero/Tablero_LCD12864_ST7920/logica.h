@@ -804,42 +804,47 @@ static inline uint8_t brilloRespira(uint32_t ms, uint32_t periodoMs) {
   return (uint8_t)(20 + 235 * s * s);                    // curva cuadrática: el ojo la ve pareja
 }
 // Melodías cortas para el zumbador pasivo (frecuencia en Hz, 0 = silencio; duración en ms)
-// 1.4: todas entre 2.000 y 4.000 Hz, donde los zumbadores piezo pequeños suenan fuerte
-// (su resonancia está cerca de 2.700 a 4.000 Hz); por debajo de 1.000 Hz casi no se oyen.
+// 1.4: todas entre 2.000 y 4.000 Hz, donde los zumbadores piezo pequeños suenan fuerte.
+// 2.0.46 (pedido suyo: «suaviza las melodías»): una octava más abajo (1.000 a 2.250 Hz), como las de
+// la hora y la siesta que a él le gustan: suenan menos chillonas. Las alarmas de peligro (sismo y la
+// sirena del tsunami) no cambian. El volumen no cambia.
 struct Nota { uint16_t f, ms; };
-static const Nota MEL_GOL[]     = {{2093,150},{0,20},{2637,150},{0,20},{3136,150},{0,20},{3951,450}};        // do-mi-sol-si que sube
-static const Nota MEL_DOL_SUBE[]= {{2349,200},{0,60},{2794,200},{0,60},{3520,400}};                         // sube
-static const Nota MEL_DOL_BAJA[]= {{3520,200},{0,60},{2794,200},{0,60},{2349,400}};                         // al revés
+static const Nota MEL_GOL[]     = {{1046,150},{0,20},{1318,150},{0,20},{1568,150},{0,20},{1976,450}};        // do-mi-sol-si que sube
+static const Nota MEL_DOL_SUBE[]= {{1174,200},{0,60},{1397,200},{0,60},{1760,400}};                         // sube
+static const Nota MEL_DOL_BAJA[]= {{1760,200},{0,60},{1397,200},{0,60},{1174,400}};                         // al revés
 // 1.4: lluvia que imita gotas (pedido del dueño): pitidos muy cortos a destiempo y en tonos
-// agudos distintos (3 a 4,5 kHz), que se espesan y luego se apagan, unos 6 s. Tormenta: gotas y un
-// trueno más grave (2,3 a 2,6 kHz, lo más grave que el piezo da con fuerza).
-static const Nota MEL_LLUVIA[]  = {{3951,35},{0,260},{4186,35},{0,260},{3951,30},{0,102},{3322,31},{0,216},{3729,35},{0,108},{4186,33},{0,104},{3520,22},{0,143},{3322,32},{0,154},{4500,33},{0,66},{3951,26},{0,205},{4500,18},{0,92},{4186,30},{0,121},{3520,29},{0,99},{3520,28},{0,117},{3136,25},{0,39},{3322,25},{0,71},{3136,29},{0,117},{3729,31},{0,157},{4186,34},{0,114},{4500,33},{0,159},{3000,23},{0,132},{3136,32},{0,131},{4186,32},{0,123},{4500,21},{0,166},{3951,19},{0,120},{3729,27},{0,132},{4500,26},{0,146},{3000,29},{0,83},{4186,31},{0,198},{4435,21},{0,43},{3729,22},{0,111},{3729,34},{0,134},{3136,25},{0,260},{3951,33},{0,83},{4186,30},{0,230},{4500,28},{0,260}};
-static const Nota MEL_TORMENTA[]= {{3951,33},{0,260},{3520,30},{0,233},{4186,33},{0,116},{4435,22},{0,232},{3136,35},{0,52},{4500,22},{0,155},{3951,28},{0,111},{3520,24},{0,81},{4186,23},{0,110},{4435,19},{0,171},{3729,23},{0,92},{4500,30},{0,159},{3000,29},{0,61},{3729,22},{0,43},{4435,27},{0,32},{3520,30},{0,86},{3000,18},{0,125},{4435,25},{0,85},{3951,20},{0,79},{3729,18},{0,58},{3000,28},{0,63},{3729,18},{0,192},{3951,18},{0,178},{3520,18},{0,226},{4435,34},{0,115},{3729,34},{0,254},{3136,29},{0,260},{0,150},{2637,700},{0,80},{2349,1100}};
-static const Nota MEL_NOTICIA[] = {{3951,120},{0,80},{3951,120},{0,80},{2637,300}};                         // última hora, tres toques
-static const Nota MEL_PUJA[]    = {{2637,250},{2349,250},{2637,250},{2349,250}};                            // vaivén de ola
-static const Nota MEL_F1[]      = {{2637,100},{0,60},{2637,100},{0,60},{2637,100},{0,60},{3520,500}};       // semáforo de largada
+// distintos (2.0.46: 1,5 a 2,25 kHz; antes 3 a 4,5 kHz), que se espesan y luego se apagan, unos 6 s.
+// Tormenta: gotas y un trueno más grave.
+static const Nota MEL_LLUVIA[]  = {{1976,35},{0,260},{2093,35},{0,260},{1976,30},{0,102},{1661,31},{0,216},{1864,35},{0,108},{2093,33},{0,104},{1760,22},{0,143},{1661,32},{0,154},{2250,33},{0,66},{1976,26},{0,205},{2250,18},{0,92},{2093,30},{0,121},{1760,29},{0,99},{1760,28},{0,117},{1568,25},{0,39},{1661,25},{0,71},{1568,29},{0,117},{1864,31},{0,157},{2093,34},{0,114},{2250,33},{0,159},{1500,23},{0,132},{1568,32},{0,131},{2093,32},{0,123},{2250,21},{0,166},{1976,19},{0,120},{1864,27},{0,132},{2250,26},{0,146},{1500,29},{0,83},{2093,31},{0,198},{2218,21},{0,43},{1864,22},{0,111},{1864,34},{0,134},{1568,25},{0,260},{1976,33},{0,83},{2093,30},{0,230},{2250,28},{0,260}};
+static const Nota MEL_TORMENTA[]= {{1976,33},{0,260},{1760,30},{0,233},{2093,33},{0,116},{2218,22},{0,232},{1568,35},{0,52},{2250,22},{0,155},{1976,28},{0,111},{1760,24},{0,81},{2093,23},{0,110},{2218,19},{0,171},{1864,23},{0,92},{2250,30},{0,159},{1500,29},{0,61},{1864,22},{0,43},{2218,27},{0,32},{1760,30},{0,86},{1500,18},{0,125},{2218,25},{0,85},{1976,20},{0,79},{1864,18},{0,58},{1500,28},{0,63},{1864,18},{0,192},{1976,18},{0,178},{1760,18},{0,226},{2218,34},{0,115},{1864,34},{0,254},{1568,29},{0,260},{0,150},{1318,700},{0,80},{1174,1100}};
+static const Nota MEL_NOTICIA[] = {{1976,120},{0,80},{1976,120},{0,80},{1318,300}};                         // última hora, tres toques
+// 2.0.46 (28-dic, pedido suyo: «suaviza las melodías, sobre todo la de la fase de la luna»): la puja
+// (suena también con el mar de leva en Luna y mareas) es la misma de la matriz 2.0.41: un vaivén de mar
+// ligado y grave, en escala pentatónica (sol, si, re, mi), que termina tranquilo.
+static const Nota MEL_PUJA[]    = {{784,235},{0,25},{988,235},{0,25},{1175,395},{0,25},{988,235},{0,25},{784,435},{0,25},{0,160},{880,235},{0,25},{1047,235},{0,25},{1319,395},{0,25},{1047,235},{0,25},{880,435},{0,25},{0,160},{784,215},{0,25},{988,215},{0,25},{1175,215},{0,25},{1319,275},{0,25},{1175,235},{0,25},{988,235},{0,25},{784,775},{0,25}};
+static const Nota MEL_F1[]      = {{1318,100},{0,60},{1318,100},{0,60},{1318,100},{0,60},{1760,500}};       // semáforo de largada
 // 1.4 (20-dic): gol del Bayern: un "tadá" grave de dos golpes (sol-do), dos veces. Es distinto
 // del gol del América y del tadá agudo que va antes del Himno en los triunfos colombianos.
-static const Nota MEL_GOL_BAYERN[] = {{1568,150},{0,50},{2093,600},{0,250},{1568,150},{0,50},{2093,800}};
+static const Nota MEL_GOL_BAYERN[] = {{1568,150},{0,50},{2093,600},{0,250},{1568,150},{0,50},{2093,800}};   // ya estaba en el tono de la hora: sin cambio
 // 1.4 (20-dic, cambio de la noche): triunfo colombiano. "Tadá" corto y una fanfarria de victoria propia,
 // tipo videojuego, corta y subiendo (reemplaza al Himno de la alegría): dos arpegios rápidos que suben,
 // tres golpes y un remate con trino arriba. Unos 2,9 s. Para goles de los clubes de los colombianos y
 // la alerta "COLOMBIA GANA".
-static const Nota MEL_COLOMBIA[] = {{3136,130},{0,40},{4186,550},{0,300},
-  {2093,70},{2637,70},{3136,70},{4186,180},{0,60},
-  {2349,70},{2794,70},{3520,70},{3951,180},{0,60},
-  {3136,100},{3136,100},{3136,100},{4186,40},{3951,40},{4186,40},{3951,40},{4186,40},{3951,40},{4186,450}};
+static const Nota MEL_COLOMBIA[] = {{1568,130},{0,40},{2093,550},{0,300},
+  {1046,70},{1318,70},{1568,70},{2093,180},{0,60},
+  {1174,70},{1397,70},{1760,70},{1976,180},{0,60},
+  {1568,100},{1568,100},{1568,100},{2093,40},{1976,40},{2093,40},{1976,40},{2093,40},{1976,40},{2093,450}};
 static const Nota MEL_SISMO[]   = {{2093,60},{0,300},{2093,60},{0,300},{2093,60}};                           // 1.4 (20-dic): 3 toques cortos y suaves
 // 1.4 (20-dic): escala rápida que sube al encender (comprueba que el zumbador suena)
-static const Nota MEL_ARRANQUE[] = {{2093,70},{0,15},{2349,70},{0,15},{2637,70},{0,15},{3136,70},{0,15},{3520,70},{0,15},{4186,200}};
-// 1.4 (20-dic): pitido agudo la primera vez que hay Internet después de encender
-static const Nota MEL_WIFI_SI[]  = {{4186,150}};
+static const Nota MEL_ARRANQUE[] = {{1046,70},{0,15},{1174,70},{0,15},{1318,70},{0,15},{1568,70},{0,15},{1760,70},{0,15},{2093,200}};
+// 1.4 (20-dic): un pitido la primera vez que hay Internet después de encender
+static const Nota MEL_WIFI_SI[]  = {{2093,150}};
 // 1.4 (20-dic): Cedenar (din-don grave, una vez) y Aguas de Tumaco (din-don agudo, dos veces), como en PruebaZumbador
-static const Nota MEL_ENERGIA[] = {{2637,350},{2093,700}};
-static const Nota MEL_AGUA[]    = {{3951,250},{3136,400},{0,150},{3951,250},{3136,500}};
-// 1.4 (20-dic): Wi-Fi perdido (baja: sol7 -> re7) y cambio a otra de las 4 redes (sube: re7 -> sol7 -> do8)
-static const Nota MEL_WIFI_NO[]  = {{3136,180},{0,60},{2349,350}};
-static const Nota MEL_WIFI_OTRA[] = {{2349,90},{0,30},{3136,90},{0,30},{4186,160}};
+static const Nota MEL_ENERGIA[] = {{1318,350},{1046,700}};
+static const Nota MEL_AGUA[]    = {{1976,250},{1568,400},{0,150},{1976,250},{1568,500}};
+// 1.4 (20-dic): Wi-Fi perdido (baja: sol -> re) y cambio a otra de las 4 redes (sube: re -> sol -> do)
+static const Nota MEL_WIFI_NO[]  = {{1568,180},{0,60},{1174,350}};
+static const Nota MEL_WIFI_OTRA[] = {{1174,90},{0,30},{1568,90},{0,30},{2093,160}};
 #define N_MEL(m) ((int)(sizeof(m) / sizeof((m)[0])))
 static inline uint32_t duracionMelodia(const Nota* m, int n) { uint32_t t = 0; for (int i = 0; i < n; i++) t += m[i].ms; return t; }
 
