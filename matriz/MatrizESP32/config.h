@@ -256,7 +256,7 @@ static const char* TEMAS_DEF =
 #define ACT_ARCHIVO_BIN        "matriz_MAX7219_8x32.bin"
 #define ACT_MIN_TRAS_ARRANQUE 3       // revisa 3 minutos después de conectarse...
 #define ACT_CADA_H 6                  // ...y luego cada 6 horas (como el tablero)
-#define ACT_PRUEBA_MIN 10             // la versión nueva tiene 10 minutos para conectarse y funcionar 3; si no, vuelve la anterior
+#define ACT_PRUEBA_MIN 10             // la versión nueva tiene 10 minutos para conectarse y funcionar 3; si veía sus redes y no entró, vuelve la anterior (2.0.45)
 // 2.0.15/2.0.16: contrataciones del América de Cali, de repente, en la pretemporada de cada liga:
 // desde FICHAJES_DIAS_DEF días antes de que arranque la Liga I y la Liga II, cada año, hasta el arranque.
 // Liga I 2027: fin de semana del 23 y 24 de enero (Dimayor, vía Noticias RCN, consultado el 24-dic-2026).
@@ -284,3 +284,7 @@ extern "C" bool verifyRollbackLater() { return true; }
 // 2.0.43 (28-dic, pedido suyo): las noticias de cada tema rotan: sale la más nueva que no haya salido
 // (y que no diga lo mismo que la anterior). Se recuerdan las últimas VISTOS_TEMA de cada tema.
 #define VISTOS_TEMA 6
+// 2.0.45 (28-dic): para instalar por internet hacen falta la conexión segura (unos 40 KB) y un búfer de 4 KB.
+// Si la RAM está más baja que esto, o ya falló un intento, la matriz reinicia y la instala apenas se conecta.
+#define OTA_BLOQUE_MIN 40000
+#define OTA_RAM_MIN 70000

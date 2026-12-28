@@ -200,7 +200,7 @@ volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alar
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.44"
+#define VERSION "2.0.45"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -619,6 +619,7 @@ int ordenarVistas(int n, RedVista* orden) {
   for (int a = 1; a < k; a++) for (int b = a; b > 0 && orden[b].rssi > orden[b - 1].rssi; b--) { RedVista x = orden[b]; orden[b] = orden[b - 1]; orden[b - 1] = x; }
   return k;
 }
+bool vioRedGuardada = false;   // 2.0.45: alguna red guardada apareció en la búsqueda desde que encendió
 void gestorRed() {
   if (WiFi.status() == WL_CONNECTED) { if (estRed != R_CONECTADA) { estRed = R_CONECTADA; Serial.println("[Wi-Fi] conectada"); } return; }
   if (estRed == R_CONECTADA) { estRed = R_BUSCAR; Serial.println("[Wi-Fi] se perdió la red; busco otra vez"); }
@@ -633,6 +634,7 @@ void gestorRed() {
       int n = WiFi.scanComplete();
       if (n == WIFI_SCAN_RUNNING && millis() - tEstRed < 15000UL) break;
       nOrdenRed = n > 0 ? ordenarVistas(n, ordenRed) : 0; WiFi.scanDelete();
+      if (nOrdenRed) vioRedGuardada = true;            // 2.0.45: para no culpar a la versión nueva de la falta de señal
       if (!nOrdenRed) { estRed = R_PAUSA; tEstRed = millis(); Serial.printf("[Wi-Fi] no veo ninguna red guardada; busco otra vez en %d s\n", PAUSA_REDES_S); break; }
       Serial.printf("[Wi-Fi] veo %d red(es) guardada(s)\n", nOrdenRed);
       idxRed = 0; intentoRed = 1; probarRed(ordenRed[0].i); estRed = R_PROBANDO; break;
@@ -1971,7 +1973,17 @@ bool tocaActualizar() {
   if (millis() - ultimaRevision > ACT_CADA_H * 3600000UL) { ultimaRevision = millis() | 1; return true; }
   return false;
 }
+// 2.0.45 (28-dic): memoria de la placa para actualizar (RAM libre, bloque mayor, programa y espacio de la versión nueva)
+String memoriaTxt() {
+  const esp_partition_t* sig = esp_ota_get_next_update_partition(nullptr);
+  char b[200]; snprintf(b, sizeof b, "RAM libre %u KB (bloque mayor %u KB); programa %u KB; espacio para la versión nueva %u KB",
+    (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMaxAllocHeap() / 1024), (unsigned)(ESP.getSketchSize() / 1024), (unsigned)(sig ? sig->size / 1024 : 0));
+  return String(b);
+}
+bool instalarLimpio = false;   // 2.0.45: arrancó solo para instalar, con la RAM despejada (antes de bajar datos)
+static void marcarFalloOta() { Preferences p; p.begin("ota", false); p.putUInt("fallos", p.getUInt("fallos", 0) + 1); p.end(); }
 void buscarActualizacion() {
+  bool busquedaManual = pedirActualiza;
   pedirActualiza = false;
   if (!AJ.urlAct.length()) { estadoActualiza = "Falta la carpeta de descargas de GitHub en Ajustes."; return; }
   String base = AJ.urlAct; if (!base.endsWith("/")) base += "/";
@@ -1979,8 +1991,8 @@ void buscarActualizacion() {
   String v = leerCorto(base + ACT_ARCHIVO_VERSION);
   if (!versionValida(v.c_str())) { estadoActualiza = "No se pudo leer " ACT_ARCHIVO_VERSION " en GitHub."; return; }
   if (compararVersion(v.c_str(), VERSION) <= 0) { estadoActualiza = "Ya tiene la última versión (" VERSION ")."; return; }
-  { Preferences p; p.begin("ota", true); String malo = p.getString("malo", ""); p.end();
-    if (malo == v) { estadoActualiza = "La " + v + " no logró funcionar en esta placa; se espera una más nueva."; return; } }
+  { Preferences p; p.begin("ota", true); String malo = p.getString("malo", ""); p.end();   // 2.0.45: pedida a mano (BOOT o el botón), se vuelve a intentar
+    if (malo == v && !busquedaManual) { estadoActualiza = "La " + v + " no logró funcionar en esta placa; con el botón Buscar versión nueva ahora (o BOOT 4 s) se intenta otra vez."; return; } }
   String man = leerCorto(base + ACT_ARCHIVO_MANIFIESTO, 2048);
   long tam = 0; char md5[40], nucleo[16] = "";
   if (!man.length() || !buscarEnManifiesto(man.c_str(), MATRIZ_ID, &tam, md5, sizeof md5, nucleo, sizeof nucleo)) { estadoActualiza = "La " + v + " no trae binario para la matriz."; return; }
@@ -1988,27 +2000,41 @@ void buscarActualizacion() {
     estadoActualiza = "La " + v + " fue compilada con " + (nucleo[0] ? String("el núcleo ") + nucleo : String("un núcleo que no dice")) + " y esta usa el " NUCLEO_PLACA ": no se instala (protege los ajustes).";
     Serial.printf("[Actualización] %s\n", estadoActualiza.c_str()); return; }
   if (!respaldarAjustes() && redesConfiguradas()) { estadoActualiza = "No se pudo guardar la copia de los ajustes; no se instaló la " + v + "."; return; }   // 2.0.23
+  { const esp_partition_t* sig = esp_ota_get_next_update_partition(nullptr);   // 2.0.45: ¿hay dónde ponerla y cabe?
+    if (!sig) { estadoActualiza = "Esta placa no tiene espacio para una segunda versión: se cargó por cable con otro esquema de partición. Hay que cargarla una vez por cable con Minimal SPIFFS."; return; }
+    if ((uint32_t)tam > sig->size) { estadoActualiza = "La " + v + " (" + String(tam / 1024) + " KB) no cabe en el espacio para la versión nueva (" + String((unsigned)(sig->size / 1024)) + " KB). Hay que cargarla una vez por cable con Minimal SPIFFS."; return; } }
+  // 2.0.45 (28-dic, la matriz decía que no podía): poca RAM libre, o ya falló una vez: reinicia y la instala
+  // apenas se conecte, antes de bajar los datos, con la memoria despejada.
+  { Preferences p; p.begin("ota", true); uint32_t fallos = p.getUInt("fallos", 0); p.end();
+    if (!instalarLimpio && (fallos > 0 || ESP.getMaxAllocHeap() < OTA_BLOQUE_MIN || ESP.getFreeHeap() < OTA_RAM_MIN)) {
+      Preferences w; w.begin("ota", false); w.putString("pend", v); w.end();
+      estadoActualiza = "Reiniciando para instalar la " + v + " con la memoria despejada...";
+      Serial.printf("[Actualización] %s; %s\n", estadoActualiza.c_str(), memoriaTxt().c_str());
+      delay(2500); ESP.restart(); return; } }
   Serial.printf("[Actualización] %s -> %s, %ld bytes\n", VERSION, v.c_str(), tam);
   snprintf(actualizandoA, sizeof(actualizandoA), "%s", v.c_str());
   estadoActualiza = "Bajando la " + v + " (1,5 MB; con señal débil puede tardar unos minutos)...";   // 2.0.31
   delay(1500);                                     // que el loop alcance a mostrarlo
   WiFiClientSecure cli; HTTPClient http;
-  if (!abrir(http, cli, base + ACT_ARCHIVO_BIN)) { actualizandoA[0] = 0; estadoActualiza = "No se pudo bajar el binario de la " + v + "."; return; }
+  if (!abrir(http, cli, base + ACT_ARCHIVO_BIN)) { actualizandoA[0] = 0; marcarFalloOta(); estadoActualiza = "No se pudo bajar el binario de la " + v + " (" + memoriaTxt() + ")."; return; }
   int largo = http.getSize();
   if (largo > 0 && largo != tam) { http.end(); actualizandoA[0] = 0; estadoActualiza = "El binario de la " + v + " no tiene el tamaño anunciado; no se instaló."; return; }
-  if (!Update.begin(tam)) { http.end(); actualizandoA[0] = 0; estadoActualiza = "No cabe la " + v + ": " + String(Update.errorString()); return; }
+  if (Update.isRunning()) Update.abort();          // 2.0.45: una instalación anterior a medias no deja empezar
+  if (!Update.begin(tam)) { http.end(); actualizandoA[0] = 0; marcarFalloOta();
+    String e = Update.errorString(); if (e == "No Error") e = "faltó memoria RAM";   // el búfer de 4 KB no se pudo reservar
+    estadoActualiza = "No se pudo empezar a instalar la " + v + ": " + e + " (" + memoriaTxt() + "). La próxima vez reinicia antes para tener la memoria despejada."; return; }
   Update.setMD5(md5);                              // Update.end() compara el MD5 de lo escrito
   size_t escritos = Update.writeStream(http.getStream());
   http.end();
-  if ((long)escritos != tam) { Update.abort(); actualizandoA[0] = 0; estadoActualiza = "Se cortó la descarga de la " + v + "; sigue la " VERSION "."; return; }
+  if ((long)escritos != tam) { Update.abort(); actualizandoA[0] = 0; marcarFalloOta(); estadoActualiza = "Se cortó la descarga de la " + v + "; sigue la " VERSION "."; return; }
   { esp_app_desc_t nueva; const esp_partition_t* sig = esp_ota_get_next_update_partition(nullptr);   // 2.0.23: mismo ESP-IDF
     const char* idfCorre = esp_app_get_description()->idf_ver;
     if (!sig || esp_ota_get_partition_description(sig, &nueva) != ESP_OK || strcmp(nueva.idf_ver, idfCorre)) {
       Update.abort(); actualizandoA[0] = 0;
       estadoActualiza = "La " + v + " trae otro ESP-IDF (" + String(sig ? nueva.idf_ver : "?") + "; esta, " + idfCorre + "): no se instala (protege los ajustes).";
       Serial.printf("[Actualización] %s\n", estadoActualiza.c_str()); return; } }
-  if (!Update.end()) { actualizandoA[0] = 0; estadoActualiza = "La " + v + " llegó dañada (" + String(Update.errorString()) + "); sigue la " VERSION "."; return; }
-  { Preferences p; p.begin("ota", false); p.putString("intento", v); p.end(); }
+  if (!Update.end()) { String e = Update.errorString(); Update.abort(); actualizandoA[0] = 0; marcarFalloOta(); estadoActualiza = "La " + v + " llegó dañada (" + e + "); sigue la " VERSION "."; return; }   // 2.0.45: abort, para que la próxima pueda empezar
+  { Preferences p; p.begin("ota", false); p.putString("intento", v); p.remove("fallos"); p.end(); }
   estadoActualiza = "Instalada la " + v + ". Reiniciando...";
   Serial.println("[Actualización] instalada y verificada; reinicio");
   delay(500); ESP.restart();
@@ -2070,8 +2096,9 @@ void revisarIntento() {
 }
 // Prueba de la versión nueva: el núcleo deja la imagen "por verificar" (verifyRollbackLater, en config.h).
 // Si en ACT_PRUEBA_MIN minutos se conecta y funciona 3, queda; si no, o si se reinicia antes, vuelve la anterior.
+bool versionRevisada = false;   // 2.0.45: global (antes static) para poder probarla
 void confirmarVersion() {
-  static bool listo = false; if (listo) return;
+  bool& listo = versionRevisada; if (listo) return;
   const esp_partition_t* corre = esp_ota_get_running_partition(); esp_ota_img_states_t edo;
   if (!corre || esp_ota_get_state_partition(corre, &edo) != ESP_OK || edo != ESP_OTA_IMG_PENDING_VERIFY) { listo = true; return; }
   if (tConectada && millis() - tConectada > 3 * 60000UL) {
@@ -2079,6 +2106,14 @@ void confirmarVersion() {
     { Preferences p; p.begin("ota", false); p.putString("intento", ""); p.end(); }
     char t[120]; snprintf(t, sizeof(t), "Versión %s instalada por internet", VERSION); nuevoAviso(t, false, SON_WIFI);
   } else if (millis() > ACT_PRUEBA_MIN * 60000UL) {
+    // 2.0.45 (28-dic): si en estos minutos no apareció ninguna de sus redes, la culpa es de la señal (la matriz
+    // estaba afuera, sin cobertura), no de la versión: se queda. Solo vuelve la anterior si veía sus redes y no
+    // logró entrar, o si perdió las redes guardadas.
+    if (redesConfiguradas() && !vioRedGuardada) {
+      esp_ota_mark_app_valid_cancel_rollback(); listo = true;
+      { Preferences p; p.begin("ota", false); p.putString("intento", ""); p.end(); }
+      char t[140]; snprintf(t, sizeof(t), "Versión %s instalada (sin señal de Wi-Fi a la vista: se queda)", VERSION); nuevoAviso(t, false, SON_NADA);
+      return; }
     Serial.println("[Actualización] la versión nueva no logró funcionar: vuelve la anterior");
     esp_ota_mark_app_invalid_rollback_and_reboot();
   }
@@ -2206,6 +2241,9 @@ void tareaDescargas(void*) {
   bool preparada = false;
   for (;;) {
     if (WiFi.status() == WL_CONNECTED) {
+      if (instalarLimpio) {                          // 2.0.45: primero la versión nueva, con la RAM despejada
+        estadoActualiza = "Instalando la versión nueva con la memoria despejada..."; pedirActualiza = true; buscarActualizacion();
+        instalarLimpio = false; { Preferences p; p.begin("ota", false); p.remove("fallos"); p.end(); } }   // si falla otra vez, no se repite el reinicio
       if (!preparada) { preparada = true; cargaInicial(); }
       if (tocaActualizar()) buscarActualizacion();   // 2.0.14
       delay(descargarUna() ? 50 : 1000);
@@ -3239,7 +3277,7 @@ void paginaInicio() {
          "</div><p style='color:#f0b429;margin:6px 0 2px'>Archivos en la memoria de la matriz</p><pre style='font-size:.8em;white-space:pre-wrap;color:#ffe2a6'>" + arch + "</pre></details></div>"; }
   h += F("<p><small>Antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ") ni con otro ESP-IDF.</small></p>");
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
-    h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
+    h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria: " + memoriaTxt() + ". Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
          (LittleFS.exists("/respaldo.txt") ? "Respaldo de redes y nombres: guardado aparte." : "Respaldo de redes y nombres: todavía no hay (se hace al guardar una red).") + "</small></p>"; }
   { const char* zt[3] = { "Pasivo (piezo) en el GPIO 10: hace las melodías", "Activo en el GPIO 10: pita solo, un solo tono", "Los dos: pasivo en el GPIO 10 y activo en el GPIO 5 (las alarmas fuertes suenan en los dos)" };   // 2.0.25
     h += F("<label>🔔 Zumbador</label><select name='zmodo'>");
@@ -3487,6 +3525,7 @@ void setup() {
   if (!fsListo) { fsFormateada = true; fsListo = LittleFS.begin(true); }   // 2.0.24: si hubo que formatearla, queda anotado
   cargarAjustes();
   revisarIntento();                                // 2.0.17: ¿falló una versión que se intentó instalar?
+  { Preferences p; p.begin("ota", false); if (p.getString("pend", "").length()) { instalarLimpio = true; p.remove("pend"); } p.end(); }   // 2.0.45
   anotarArranque();                                // 2.0.24: historial de arranques para diagnóstico
   cargarCopia();                                   // 1.4: lo último guardado, con la hora del dato
   PANT.iniciar(); PANT.brillo(AJ.brillo);
