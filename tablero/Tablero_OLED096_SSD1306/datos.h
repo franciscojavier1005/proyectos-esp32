@@ -728,7 +728,7 @@ bool sismoGrandeReciente() {
   for (int i = 0; i < nSismos; i++) if (sismos[i].mag >= 6.5f && ahoraUTC() - sismos[i].segUTC < 48LL * 3600) return true;
   return false;
 }
-bool bajarPrimerTitular(const String& url, Titular& t);   // más abajo
+bool bajarPrimerTitular(const String& url, Titular& t, const char* tema = nullptr);   // más abajo
 bool bajarImpacto() {
   if (!sismoGrandeReciente()) { hayImpacto = false; return true; }
   String q = "(terremoto OR sismo OR tsunami) (v%C3%ADctimas OR muertos OR heridos OR da%C3%B1os OR afectados)";
@@ -741,6 +741,34 @@ bool bajarImpacto() {
 // ----------------------------- noticias ------------------------------
 // Google Noticias RSS por tema, últimas 48 h (o la ventana when: del tema), en español de Colombia.
 // Se lee en flujo y se corta la conexión al tener 3 titulares.
+// 2.0.47 (pedido suyo: «saca el COLCAP y pon otro indicador»): Espressif en la bolsa de Shanghái. Si
+// Yahoo no da su precio, ese espacio muestra Qualcomm (Nasdaq), así nunca queda vacío.
+bool espressifConQcom = false;
+bool bajarAccion(int k) {
+  if (k < 0 || k >= AJ.nAcciones) return false;
+  if (strcmp(AJ.acciones[k], "688018.SS")) return bajarYahoo(AJ.acciones[k], accion[k]);
+  Cotiz q; bool ok = bajarYahoo("688018.SS", q) && !isnan(q.precio);
+  if (ok) { accion[k].precio = q.precio; accion[k].var = q.var; accion[k].f = q.f; espressifConQcom = false; return true; }
+  ok = bajarYahoo("QCOM", q) && !isnan(q.precio);
+  if (ok) { accion[k].precio = q.precio; accion[k].var = q.var; accion[k].f = q.f; espressifConQcom = true; }
+  return ok;
+}
+// 2.0.47 (pedido suyo: «que se esté renovando, que no sea estático»): de cada tema se leen hasta 8
+// noticias recientes; se ordenan por fecha, la más nueva primero, y en cada consulta (cada 30 min)
+// sale la más nueva que todavía no haya salido; si ya salieron todas, la siguiente en rueda. Las que
+// cuentan lo mismo con otras palabras cuentan como una. En los temas exclusivos (América, Ferrari,
+// Aprilia, David Alonso) el titular tiene que nombrarlo. Lo visto se recuerda en la memoria de
+// trabajo (6 por tema), no en la flash.
+#define NOT_LEIDAS 8
+#define NOT_VISTAS 6
+uint32_t temaVistos[MAX_TEMAS][NOT_VISTAS]; uint8_t temaNVistos[MAX_TEMAS];
+static void recordarVista(int i, uint32_t h) {
+  uint8_t& n = temaNVistos[i];
+  for (int k = 0; k < n; k++) if (temaVistos[i][k] == h) return;
+  if (n < NOT_VISTAS) temaVistos[i][n++] = h;
+  else { for (int k = 1; k < NOT_VISTAS; k++) temaVistos[i][k - 1] = temaVistos[i][k]; temaVistos[i][NOT_VISTAS - 1] = h; }
+}
+struct NotLeida { char texto[180]; char fuente[32]; long long seg; uint32_t h; };
 bool bajarTema(int i) {
   if (i < 0 || i >= AJ.nTemas) return false;
   char q[300]; codificarUrl(AJ.temas[i].consulta, q, sizeof(q));
@@ -749,25 +777,39 @@ bool bajarTema(int i) {
   WiFiClientSecure cli; HTTPClient http;
   if (!abrir(http, cli, url)) { marcar(fTema[i], false); return false; }
   Stream& st = http.getStream();
-  static LectorRSS L; L.reiniciar();
-  int n = 0; uint32_t t0 = millis(); size_t leidos = 0; uint8_t b[256];
-  while (n < TIT_POR_TEMA && millis() - t0 < 15000 && leidos < 400000) {
+  static LectorItemsRSS L; L.reiniciar();
+  static NotLeida c[NOT_LEIDAS]; int n = 0; int vistosRss = 0;
+  uint32_t t0 = millis(); size_t leidos = 0; uint8_t b[256];
+  while (n < NOT_LEIDAS && vistosRss < 25 && millis() - t0 < 15000 && leidos < 400000) {
     int disp = st.available();
     if (disp <= 0) { if (!http.connected()) break; delay(2); continue; }
     int k = st.readBytes(b, disp > (int)sizeof(b) ? sizeof(b) : disp);
     leidos += k;
-    for (int j = 0; j < k && n < TIT_POR_TEMA; j++) {
-      if (L.alimentar((char)b[j])) {
-        char tit[400]; snprintf(tit, sizeof(tit), "%s", L.buf);
-        separarFuente(tit, titulares[i][n].fuente, sizeof(titulares[i][n].fuente));
-        recortarUtf8(tit, sizeof(titulares[i][n].texto) - 1);
-        snprintf(titulares[i][n].texto, sizeof(titulares[i][n].texto), "%s", tit);
-        n++;
-      }
+    for (int j = 0; j < k && n < NOT_LEIDAS; j++) {
+      if (!L.alimentar((char)b[j])) continue;
+      vistosRss++;
+      char tit[400]; snprintf(tit, sizeof(tit), "%s", L.titulo);
+      char fu[32]; separarFuente(tit, fu, sizeof(fu));
+      if (!titularDelTema(AJ.temas[i].nombre, tit)) continue;          // de otro equipo o de otra cosa
+      bool igual = false; for (int q2 = 0; q2 < n; q2++) if (mismaNoticia(tit, c[q2].texto)) igual = true;
+      if (igual) continue;                                              // la misma noticia en otro medio
+      recortarUtf8(tit, sizeof(c[n].texto) - 1);
+      snprintf(c[n].texto, sizeof(c[n].texto), "%s", tit); snprintf(c[n].fuente, sizeof(c[n].fuente), "%s", fu);
+      c[n].seg = L.seg(); c[n].h = hashTexto(c[n].texto); n++;
     }
   }
   http.end();
-  if (n > 0) nTitulares[i] = n;
+  if (n > 0) {
+    for (int a1 = 1; a1 < n; a1++) for (int a2 = a1; a2 > 0 && c[a2].seg > c[a2 - 1].seg; a2--) { NotLeida t = c[a2]; c[a2] = c[a2 - 1]; c[a2 - 1] = t; }
+    uint32_t hs[NOT_LEIDAS]; for (int k = 0; k < n; k++) hs[k] = c[k].h;
+    uint32_t actual = nTitulares[i] ? hashTexto(titulares[i][0].texto) : 0;
+    int e = elegirNoticia(hs, n, temaVistos[i], temaNVistos[i], actual);
+    if (e >= 0) {
+      snprintf(titulares[i][0].texto, sizeof(titulares[i][0].texto), "%s", c[e].texto);
+      snprintf(titulares[i][0].fuente, sizeof(titulares[i][0].fuente), "%s", c[e].fuente);
+      nTitulares[i] = 1; recordarVista(i, c[e].h);
+    }
+  }
   marcar(fTema[i], n > 0);
   return n > 0;
 }
@@ -776,7 +818,8 @@ bool bajarTema(int i) {
 // Última hora, energía (Cedenar) y agua (Aguas de Tumaco): el titular más reciente.
 Titular busq[N_BUSQ]; bool hayBusq[N_BUSQ]; EstadoFuente fBusq[N_BUSQ];
 // Lee el primer titular de un RSS de Google Noticias (1.4: común a búsquedas e impacto)
-bool bajarPrimerTitular(const String& url, Titular& t) {
+// 2.0.47: con tema, el primero que sea de ese tema (p. ej. un fichaje que nombre al América)
+bool bajarPrimerTitular(const String& url, Titular& t, const char* tema) {
   WiFiClientSecure cli; HTTPClient http;
   if (!abrir(http, cli, url)) return false;
   Stream& st = http.getStream();
@@ -788,7 +831,9 @@ bool bajarPrimerTitular(const String& url, Titular& t) {
     int n = st.readBytes(b, disp > (int)sizeof(b) ? sizeof(b) : disp); leidos += n;
     for (int j = 0; j < n && !listo; j++) if (L.alimentar((char)b[j])) {
       char tit[400]; snprintf(tit, sizeof(tit), "%s", L.buf);
-      separarFuente(tit, t.fuente, sizeof(t.fuente));
+      char fu[32]; separarFuente(tit, fu, sizeof(fu));
+      if (tema && !titularDelTema(tema, tit)) continue;
+      snprintf(t.fuente, sizeof(t.fuente), "%s", fu);
       recortarUtf8(tit, sizeof(t.texto) - 1);
       snprintf(t.texto, sizeof(t.texto), "%s", tit); listo = true;
     }
@@ -816,7 +861,7 @@ bool fichajesActivos() {                           // en la pretemporada de cada
 bool bajarFichaje() {
   char q[300]; codificarUrl(FICHAJES_BUSQ, q, sizeof(q));
   String url = String("https://news.google.com/rss/search?q=") + q + "+when:24h&hl=es-419&gl=CO&ceid=CO:es-419";
-  hayFichaje = bajarPrimerTitular(url, fichaje);
+  hayFichaje = bajarPrimerTitular(url, fichaje, "América de Cali");   // 2.0.47: solo los del América
   marcar(fFichaje, true);
   return true;
 }
@@ -832,7 +877,6 @@ struct NovedadVia { Titular t; bool grave; uint32_t h; };
 NovedadVia vias[MAX_VIAS]; int nVias = 0; bool viasLeidas = false; EstadoFuente fVias;
 uint32_t viasAvisadas[8]; int nViasAvisadas = 0;
 Titular viaNoticia; bool hayViaNoticia = false, viaNotLeida = false; uint32_t viaNotHash = 0; EstadoFuente fViaNot;
-static uint32_t hashTexto(const char* s) { uint32_t h = 2166136261u; for (const char* p = s; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; } return h; }
 bool bajarViasPolicia() {
   static LectorTabla L; NovedadVia nuevas[MAX_VIAS]; int n = 0; bool leyo = false;
   long long a = ahoraLocal(); long hoy = a > 0 ? (long)(a / 86400) : 0;

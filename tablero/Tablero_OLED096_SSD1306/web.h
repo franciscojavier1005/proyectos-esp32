@@ -478,7 +478,7 @@ static void paginaAjustes() {
   h += campo("marea", "Punto de mar para la marea (latitud;longitud)", AJ.txtMarea);
   vaciar(h); h += F("<h2 id='s_mercados'>\U0001F4B9 Mercados</h2>");
   h += campo("monedas", "Monedas frente al peso (códigos ISO, máximo 10; se agrupan solas en Europa y otras, Asia y Latinoamérica)", AJ.txtMonedas);
-  h += campo("acciones", "Acciones e índices (símbolos de Yahoo, máximo 20; los que empiezan con ^ salen en Índices)", AJ.txtAcciones, "text", "Índices: ^GSPC (S&amp;P 500), ^DJI (Dow Jones), ^IXIC (Nasdaq), ^SOX (semiconductores), ^COLCAP. Anthropic y OpenAI no cotizan en bolsa.");
+  h += campo("acciones", "Acciones e índices (símbolos de Yahoo, máximo 20; los que empiezan con ^ salen en Índices)", AJ.txtAcciones, "text", "Índices: ^GSPC (S&amp;P 500), ^DJI (Dow Jones), ^IXIC (Nasdaq), ^SOX (semiconductores). 688018.SS (Espressif) sale con los índices. Anthropic y OpenAI no cotizan en bolsa.");
   vaciar(h); h += F("<h2 id='s_economia'>\U0001F3E6 Economía (respaldo)</h2><p><small>No hace falta escribir nada aquí: la tasa del Banco de la República, "
          "la inflación, la usura, las tasas del Banco Popular y el cacao de Agronet se bajan solos y estas casillas solo se usan si la descarga falla. "
          "El desempleo todavía se escribe a mano (el DANE lo publica en PDF y Excel).</small></p>");   // 2.0.35

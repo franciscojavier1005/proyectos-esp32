@@ -88,13 +88,18 @@ static const char* TEMAS_DEF =
   // ("when:3d" = últimos 3 días) para que salga solo lo reciente y lo más relevante; si un
   // tema no tiene noticias en esa ventana, su pantalla no sale.
   // Deportes (primero en Noticias)
-  "América de Cali|\"América de Cali\" when:3d\n"
+  // 2.0.47 (pedido suyo): todas las noticias del América (técnicos, plantel, primera A y el equipo femenino),
+  // solo del América; Ferrari y Aprilia con espacio propio; Fórmula 1 y MotoGP generales; el fútbol colombiano
+  "América de Cali|\"América de Cali\" (fútbol OR femenino OR técnico OR fichaje OR partido OR Liga) when:2d\n"
   "Bayern Múnich|Bayern Múnich OR \"Bayern Munich\" when:3d\n"
   "Selección Colombia|\"Selección Colombia\" when:3d\n"
   "Colombianos afuera|\"Luis Díaz\" OR \"James Rodríguez\" OR \"colombianos en el exterior\" when:3d\n"
+  "Fútbol colombiano|\"Liga BetPlay\" OR \"fútbol colombiano\" OR \"Liga Femenina\" Colombia when:2d\n"
   "David Alonso|\"David Alonso\" MotoGP OR Moto2 OR Honda OR LCR when:7d\n"
-  "Aprilia|Aprilia MotoGP when:7d\n"
-  "Fórmula 1|\"Fórmula 1\" Ferrari when:3d\n"
+  "Aprilia|Aprilia MotoGP OR Bezzecchi OR \"Jorge Martín\" when:7d\n"
+  "MotoGP|MotoGP when:3d\n"
+  "Ferrari|Ferrari (\"Fórmula 1\" OR F1 OR Leclerc OR Hamilton) when:3d\n"
+  "Fórmula 1|\"Fórmula 1\" OR \"Gran Premio\" F1 when:3d\n"
   "Ciclismo|\"ciclismo colombiano\" OR \"ciclista colombiano\" OR BMX Colombia when:3d\n"
   "Más deportes|(pesas OR patinaje OR atletismo OR natación OR gimnasia OR voleibol) colombiano OR colombiana medalla when:3d\n"
   // Mundo: geopolítica, guerras, pandemias y medio ambiente
@@ -221,7 +226,7 @@ void interpretarAjustes() {
 // lo que cambió en esta revisión (segundos por pantalla, ciudades con Pereira,
 // temas de noticias, equipos, noticias encendidas, silencio desde las 9 p. m. y las dos luces a la vez). La red Wi-Fi, las claves y
 // lo demás que usted guardó se conservan.
-#define AJUSTES_VERSION 24   // las redes de config.h van aparte, por huella (1.9.6)
+#define AJUSTES_VERSION 25   // 2.0.47: temas de deportes y COLCAP -> Espressif   // las redes de config.h van aparte, por huella (1.9.6)
 String cambiarTemaMotoGP(const String& t) {
   const char* viejo = "MotoGP|MotoGP \"David Alonso\" OR Aprilia";
   int a = t.indexOf(viejo);
@@ -259,6 +264,31 @@ String agregarTemaClaude(const String& t) {
     return t.substring(0, b + 1) + linea + "\n" + t.substring(b + 1);
   }
   return t + (t.endsWith("\n") ? "" : "\n") + linea;          // si no hay IA, al final
+}
+// 2.0.47: cambia o agrega líneas de temas. viejas = líneas de fábrica anteriores (se cambian por la nueva
+// solo si están igual); si el tema no está, se agrega después de la línea "despues".
+static String reemplazarLineaTema(String t, const char* vieja, const char* nueva) {
+  int a = t.indexOf(vieja); if (a < 0) return t;
+  return t.substring(0, a) + nueva + t.substring(a + strlen(vieja));
+}
+static String agregarTemaTras(String t, const char* nombre, const char* linea, const char* despues) {
+  if (t.startsWith(String(nombre) + "|") || t.indexOf(String("\n") + nombre + "|") >= 0) return t;   // ya está
+  int n = 1; for (int i = 0; i < (int)t.length(); i++) if (t[i] == '\n') n++;
+  if (n >= MAX_TEMAS) return t;                                                                       // no cabe
+  int a = t.startsWith(String(despues) + "|") ? 0 : t.indexOf(String("\n") + despues + "|");
+  if (a < 0) return t + (t.endsWith("\n") ? "" : "\n") + linea;
+  if (a > 0) a++;
+  int f = t.indexOf('\n', a); if (f < 0) return t + "\n" + linea;
+  return t.substring(0, f + 1) + linea + "\n" + t.substring(f + 1);
+}
+String migrarTemasDeportes(String t) {
+  t = reemplazarLineaTema(t, "América de Cali|\"América de Cali\" when:3d", "América de Cali|\"América de Cali\" (fútbol OR femenino OR técnico OR fichaje OR partido OR Liga) when:2d");
+  t = reemplazarLineaTema(t, "Aprilia|Aprilia MotoGP when:7d", "Aprilia|Aprilia MotoGP OR Bezzecchi OR \"Jorge Martín\" when:7d");
+  t = reemplazarLineaTema(t, "Fórmula 1|\"Fórmula 1\" Ferrari when:3d", "Fórmula 1|\"Fórmula 1\" OR \"Gran Premio\" F1 when:3d");
+  t = agregarTemaTras(t, "MotoGP", "MotoGP|MotoGP when:3d", "Aprilia");
+  t = agregarTemaTras(t, "Ferrari", "Ferrari|Ferrari (\"Fórmula 1\" OR F1 OR Leclerc OR Hamilton) when:3d", "MotoGP");
+  t = agregarTemaTras(t, "Fútbol colombiano", "Fútbol colombiano|\"Liga BetPlay\" OR \"fútbol colombiano\" OR \"Liga Femenina\" Colombia when:2d", "Colombianos afuera");
+  return t;
 }
 // 1.9.6: huella (FNV-1a de 32 bits) de las redes y claves escritas en config.h
 static inline uint32_t huellaTexto(uint32_t h, const char* s) { while (*s) { h ^= (uint8_t)*s++; h *= 16777619u; } h ^= 0x1F; h *= 16777619u; return h; }
@@ -358,6 +388,16 @@ void migrarAjustes() {
     if (n) Serial.printf("[Ajustes] %d listas iguales a las de fábrica: se borran para liberar memoria\n", n);
   }
   if (v < 22) { String g = p.getString("urlgh", ""); if (!g.length() || g.indexOf("SU_USUARIO") >= 0) p.remove("urlgh"); }
+  // 25 (28-dic-2026, 2.0.47, pedido suyo): temas de deportes nuevos (Ferrari y MotoGP aparte, fútbol
+  // colombiano) y el América con todas sus noticias. Si él tiene temas guardados, las líneas de fábrica
+  // viejas se cambian por las nuevas y se agregan las que faltan; las que él editó se respetan.
+  // Las acciones guardadas: el COLCAP (sin fuente diaria) pasa a Espressif.
+  if (v < 25) {
+    String t = p.getString("temas", "");
+    if (t.length()) { String t2 = migrarTemasDeportes(t); if (t2 != t) p.putString("temas", t2); }
+    String acc = p.getString("acciones", "");
+    if (acc.length() && acc.indexOf("^COLCAP") >= 0) { acc.replace("^COLCAP", "688018.SS"); p.putString("acciones", acc); }
+  }
   if (v < AJUSTES_VERSION) p.putInt("ajver", AJUSTES_VERSION);
   // 1.9.6 (23-dic-2026): config.h manda cuando cambian SUS redes. La placa guarda una huella
   // de las redes que traía el código. Si se carga un código con redes distintas en config.h,

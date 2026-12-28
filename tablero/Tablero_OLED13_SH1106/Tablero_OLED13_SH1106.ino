@@ -93,6 +93,9 @@ const char* nombreAccion(const char* s) {
     extern int colcapMes; static const char* MC[13] = {"", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"};
     static char b[20]; if (colcapMes >= 1 && colcapMes <= 12) { snprintf(b, sizeof(b), "COLCAP %s", MC[colcapMes]); return b; }
     return "COLCAP"; }
+  // 2.0.47: Espressif (los chips ESP32), en yuanes; si su dato no llega, Qualcomm (en dólares) en su lugar
+  if (!strcmp(s, "688018.SS")) { extern bool espressifConQcom; return espressifConQcom ? "Qualcomm" : (TAM == 0 ? "Espressif" : "Espressif CNY"); }
+  if (!strcmp(s, "QCOM"))  return "Qualcomm";
   if (!strcmp(s, "EC"))    return "Ecopetrol";
   if (!strcmp(s, "CIB"))   return "Bancolombia";
   if (!strcmp(s, "AVAL"))  return "Grupo Aval";
@@ -253,8 +256,8 @@ Paso orden[96]; int nOrden = 0, posOrden = 0;   // 1.4 (20-dic): hasta 96 pantal
 
 // 1.4 (20-dic): temas de noticias que son deportes (van primero dentro de Noticias)
 bool esDeporte(const char* nombre) {
-  static const char* const D[] = {"América de Cali", "Bayern Múnich", "Selección Colombia", "Colombianos afuera", "David Alonso",
-                                  "Aprilia", "Fórmula 1", "Ciclismo", "Más deportes", "Pesas", "Voleibol"};
+  static const char* const D[] = {"América de Cali", "Bayern Múnich", "Selección Colombia", "Colombianos afuera", "Fútbol colombiano", "David Alonso",
+                                  "Aprilia", "MotoGP", "Ferrari", "Fórmula 1", "Ciclismo", "Más deportes", "Pesas", "Voleibol"};   // 2.0.47
   for (const char* d : D) if (!strcmp(nombre, d)) return true;
   return false;
 }
@@ -636,7 +639,9 @@ void dibujarCacaoColombia() {
 bool esIndice(const char* s) { return s[0] == '^'; }
 // 1.4 (20-dic): acciones colombianas (Ecopetrol, Bancolombia, Grupo Aval, Tecnoglass) aparte
 bool esColombiana(const char* s) { return !strcmp(s, "EC") || !strcmp(s, "CIB") || !strcmp(s, "AVAL") || !strcmp(s, "TGLS") || strstr(s, ".CL") != nullptr; }
-int tipoAccion(const char* s) { return esIndice(s) ? 2 : (esColombiana(s) ? 1 : 0); }   // 0 tecnológicas, 1 colombianas, 2 índices
+// 2.0.47 (pedido suyo): Espressif ocupa el espacio que dejó el COLCAP en la pantalla de índices
+bool vaEnIndices(const char* s) { return esIndice(s) || !strcmp(s, "688018.SS"); }
+int tipoAccion(const char* s) { return vaEnIndices(s) ? 2 : (esColombiana(s) ? 1 : 0); }   // 0 tecnológicas, 1 colombianas, 2 índices
 void llenarAcciones(int tipo = 0) {
   filasLimpiar(); char v[24], e[16];
   for (int i = 0; i < AJ.nAcciones; i++) {
@@ -2369,7 +2374,7 @@ bool ejecutar(int t) {
   if (t >= T_GOL0 && t < T_GOL0 + MAX_EQUIPOS) { bool ok = bajarGoles(t - T_GOL0); if (ok) revisarGoles(t - T_GOL0); return ok; }
   if (t == T_IMPACTO) return bajarImpacto();
   if (t >= T_MATERIA0 && t <= T_MATERIA12) return bajarYahoo(MATERIAS_SIMB[t - T_MATERIA0], materia[t - T_MATERIA0]);
-  if (t >= T_ACCION0 && t < T_TEMA0) return bajarYahoo(AJ.acciones[t - T_ACCION0], accion[t - T_ACCION0]);
+  if (t >= T_ACCION0 && t < T_TEMA0) return bajarAccion(t - T_ACCION0);   // 2.0.47: Espressif, o Qualcomm si no llega
   return bajarTema(t - T_TEMA0);
 }
 // Devuelve true si descargó algo

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <ctype.h>
+#include <strings.h>
 
 #ifndef PI_L
 #define PI_L 3.14159265358979323846
@@ -1436,4 +1437,86 @@ static inline void textoVia(const char* cond, const char* via, const char* secto
     if (strlen(out) <= maxLen) return;
   }
   if (strlen(out) > maxLen) { out[maxLen] = 0; char* e = strrchr(out, ' '); if (e) *e = 0; size_t k = strlen(out); if (k + 4 <= n) memcpy(out + k, "...", 4); }
+}
+
+// =====================================================================
+// 2.0.47 (28-dic-2026, pedido suyo): noticias que se renuevan y temas exclusivos
+// =====================================================================
+static inline uint32_t hashTexto(const char* s) { uint32_t h = 2166136261u; for (const char* p = s; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; } return h; }
+// Lector de RSS por noticia: al cerrar cada <item> deja su título (limpio) y su fecha (<pubDate>,
+// en segundos UTC; 0 si no trae). Así se pueden ordenar las más nuevas primero.
+static inline long long segDeFechaRss(const char* s) {     // "Sun, 28 Dec 2026 15:04:00 GMT"
+  static const char* M[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  const char* p = strchr(s, ','); p = p ? p + 1 : s; while (*p == ' ') p++;
+  int d = atoi(p); while (*p && *p != ' ') p++; while (*p == ' ') p++;
+  int m = -1; for (int i = 0; i < 12; i++) if (!strncmp(p, M[i], 3)) m = i + 1;
+  while (*p && *p != ' ') p++; while (*p == ' ') p++;
+  int a = atoi(p); while (*p && *p != ' ') p++; while (*p == ' ') p++;
+  int hh = 0, mm = 0, ss = 0; if (sscanf(p, "%d:%d:%d", &hh, &mm, &ss) < 2) return 0;
+  if (d < 1 || m < 1 || a < 2000) return 0;
+  return (long long)diasCivil(a, m, d) * 86400LL + hh * 3600 + mm * 60 + ss;
+}
+struct LectorItemsRSS {
+  char ventana[12]; int nv; bool enItem, enTitulo, enFecha;
+  char titulo[400]; int nt; char fecha[40]; int nf;
+  void reiniciar() { nv = 0; enItem = enTitulo = enFecha = false; nt = nf = 0; titulo[0] = fecha[0] = 0; memset(ventana, 0, sizeof(ventana)); }
+  bool termina(const char* t) const { int L = (int)strlen(t); return nv >= L && memcmp(ventana + nv - L, t, L) == 0; }
+  long long seg() const { return segDeFechaRss(fecha); }
+  // true al cerrar un </item> con título: quedan titulo y fecha
+  bool alimentar(char c) {
+    if (nv == (int)sizeof(ventana) - 1) { memmove(ventana, ventana + 1, nv - 1); nv--; }
+    ventana[nv++] = c; ventana[nv] = 0;
+    if (enTitulo) {
+      if (nt < (int)sizeof(titulo) - 1) titulo[nt++] = c;
+      if (termina("</title>")) {
+        nt -= 8; if (nt < 0) nt = 0; titulo[nt] = 0; enTitulo = false;
+        char* t = titulo; if (!strncmp(t, "<![CDATA[", 9)) { t += 9; char* f = strstr(t, "]]>"); if (f) *f = 0; memmove(titulo, t, strlen(t) + 1); }
+        decodificarEntidades(titulo); sanearTexto(titulo);
+      }
+      return false;
+    }
+    if (enFecha) {
+      if (nf < (int)sizeof(fecha) - 1) fecha[nf++] = c;
+      if (termina("</pubDate>")) { nf -= 10; if (nf < 0) nf = 0; fecha[nf] = 0; enFecha = false; }
+      return false;
+    }
+    if (termina("<item>")) { enItem = true; titulo[0] = fecha[0] = 0; nt = nf = 0; }
+    else if (termina("</item>")) { enItem = false; return titulo[0] != 0; }
+    else if (enItem && termina("<title>")) { enTitulo = true; nt = 0; }
+    else if (enItem && termina("<pubDate>")) { enFecha = true; nf = 0; }
+    return false;
+  }
+};
+// Temas exclusivos: el titular tiene que nombrarlo (si no, es de otro equipo o de otra cosa)
+static inline bool titularDelTema(const char* tema, const char* tit) {
+  struct Ex { const char* tema; const char* claves[4]; };
+  static const Ex EX[] = {{"América de Cali", {"América", "America", "Escarlata", nullptr}},
+                          {"Ferrari", {"Ferrari", "Leclerc", "Hamilton", nullptr}},
+                          {"Aprilia", {"Aprilia", nullptr, nullptr, nullptr}},
+                          {"David Alonso", {"David Alonso", nullptr, nullptr, nullptr}}};
+  for (const Ex& e : EX) if (!strcmp(tema, e.tema)) {
+    bool ok = false; for (const char* k : e.claves) if (k && contieneSinMayus(tit, k)) ok = true;
+    if (!ok) return false;
+    if (!strcmp(tema, "América de Cali")) {
+      // un fichaje o una contratación de otro club (Junior, Cúcuta, Tolima...) que solo menciona al
+      // América no es del América: «Junior ficha a exjugador del América» no sale; «América ficha a...» sí
+      static const char* OTROS[] = {"Junior", "Cúcuta", "Tolima", "Millonarios", "Nacional", "Santa Fe", "Medellín", "Deportivo Cali",
+                                    "Once Caldas", "Pereira", "Bucaramanga", "Pasto", "Equidad", "Envigado", "Llaneros", "Fortaleza", "Boyacá", "Unión Magdalena", "Alianza"};
+      static const char* FICH[] = {"fich", "refuerzo", "contrat", "llega", "firm", "traspaso", "préstamo", "prestamo", "nuevo técnico", "nuevo jugador", "se va"};
+      const char* pa = nullptr; for (const char* k : e.claves) if (k) { for (const char* p = tit; *p; p++) if (!strncasecmp(p, k, strlen(k))) { if (!pa || p < pa) pa = p; break; } }
+      bool fichaje = false; for (const char* f : FICH) if (contieneSinMayus(tit, f)) fichaje = true;
+      if (fichaje && pa) for (const char* o : OTROS) { const char* po = strstr(tit, o); if (po && po < pa) return false; }
+    }
+    return true;
+  }
+  return true;
+}
+// Elige cuál de las noticias recientes (ya ordenadas, la más nueva primero) se muestra ahora:
+// la más nueva que no se haya mostrado; si todas ya salieron, la siguiente a la que está, en
+// rueda. vistos = huellas de las últimas que salieron (rueda de nv). Devuelve el índice o -1.
+static inline int elegirNoticia(const uint32_t* huellas, int n, const uint32_t* vistos, int nvis, uint32_t actual) {
+  if (n <= 0) return -1;
+  for (int i = 0; i < n; i++) { bool v = huellas[i] == actual; for (int k = 0; k < nvis; k++) if (vistos[k] == huellas[i]) v = true; if (!v) return i; }
+  for (int i = 0; i < n; i++) if (huellas[i] == actual) return (i + 1) % n;
+  return 0;
 }

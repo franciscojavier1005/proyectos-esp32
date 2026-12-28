@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.46 PARA: OLED de 0,96" (controlador SSD1306)
+//  VERSIÓN 2.0.47 PARA: OLED de 0,96" (controlador SSD1306)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.46"
+#define VERSION        "2.0.47"
 #define VERSION_FECHA  "28-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -275,7 +275,7 @@
                      {"La Tola", "La Tola", 2.470f, -78.330f}, {"El Charco", "El Charco", 2.620f, -78.320f}, \
                      {"Iscuandé", "Iscuandé", 2.720f, -78.080f} }
 #define MONEDAS_DEF          "EUR,GBP,CNY,KRW,JPY,INR,MXN,BRL,CLP,PEN"   // 1.4: se agrupan solas: Europa, Asia, Latinoamérica
-#define ACCIONES_DEF         "MCHP,MSFT,NVDA,AMD,INTC,GOOGL,AAPL,AMZN,META,TSM,005930.KS,6724.T,EC,CIB,AVAL,TGLS,^GSPC,^DJI,^IXIC,^COLCAP"   // Yahoo, hasta 20. 1.4 (20-dic): 12 tecnológicas (3 pantallas), 4 colombianas en Nueva York (EC Ecopetrol, CIB Bancolombia, AVAL Grupo Aval, TGLS Tecnoglass) y 4 índices (los que empiezan con ^)
+#define ACCIONES_DEF         "MCHP,MSFT,NVDA,AMD,INTC,GOOGL,AAPL,AMZN,META,TSM,005930.KS,6724.T,EC,CIB,AVAL,TGLS,^GSPC,^DJI,^IXIC,688018.SS"   // 2.0.47 (pedido suyo): el COLCAP (sin fuente diaria) sale; en su espacio, Espressif (Shanghái); si no llega, Qualcomm   // Yahoo, hasta 20. 1.4 (20-dic): 12 tecnológicas (3 pantallas), 4 colombianas en Nueva York (EC Ecopetrol, CIB Bancolombia, AVAL Grupo Aval, TGLS Tecnoglass) y 4 índices (los que empiezan con ^)
 
 // ---------------------------------------------------------------------
 // 8) Respaldo del clima: si Open-Meteo falla se usa MET Norway
@@ -404,7 +404,7 @@
 #define BUSQ1_DEF  "ÚLTIMA HORA|\"última hora\" (terremoto OR tsunami OR huracán OR erupción OR inundación OR guerra OR ataque OR pandemia OR epidemia OR descubrimiento)"
 #define BUSQ2_DEF  "ENERGÍA|Cedenar (corte OR suspensión OR racionamiento OR torre OR atentado OR daño OR apagón) (Tumaco OR Nariño OR Cauca)"
 // 1.4 (20-dic): un deportista colombiano o la Selección gana o anota, en cualquier deporte
-#define BUSQ4_DEF  "COLOMBIA GANA|(colombiano OR colombiana OR \"Selección Colombia\") (\"medalla de oro\" OR campeón OR campeona OR ganó OR victoria OR gol) (ciclismo OR pesas OR patinaje OR atletismo OR natación OR BMX OR fútbol OR voleibol)"
+#define BUSQ4_DEF  "COLOMBIA GANA|(colombiano OR colombiana OR \"Selección Colombia\" OR \"Liga BetPlay\") (\"medalla de oro\" OR campeón OR campeona OR ganó OR victoria OR gol) (ciclismo OR pesas OR patinaje OR atletismo OR natación OR BMX OR fútbol OR voleibol)"
 #ifndef PRIV_BUSQ3
   #define PRIV_BUSQ3 "AGUA|\"Aguas de Tumaco\" (bombeo OR suspensión OR corte)"
 #endif
