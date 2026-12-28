@@ -165,6 +165,29 @@ int otaPorcentaje = -1;            // el sketch muestra la barra en pantalla
 #endif
 volatile bool pedirGithub = false;
 String estadoGithub = "Sin revisar todavía";
+// 2.0.50: la causa de una falla de instalación, en español (errorString viene en inglés)
+String causaUpdate() {
+  switch (Update.getError()) {
+    case 0: return "falta un bloque de memoria seguida libre";
+    case 1: return "falló la escritura";
+    case 2: return "falló el borrado";
+    case 4: case 5: return "no hay espacio suficiente";
+    case 6: return "se cortó la descarga";
+    case 7: return "el archivo llegó dañado";
+    case 8: return "el archivo no es un programa";
+    case 10: return "no hay espacio para versiones nuevas";
+    default: return "error " + String(Update.getError());
+  }
+}
+// 2.0.50: el programa de ahora, el espacio para versiones nuevas y la memoria RAM, en palabras
+String memoriaProgramaTexto() {
+  const esp_partition_t* part = esp_ota_get_next_update_partition(NULL);
+  uint32_t prog = ESP.getSketchSize(), esp = part ? part->size : 0;
+  String t = "Programa: " + String(prog / 1024) + " KB. Espacio para versiones nuevas: " + String(esp / 1024) + " KB";
+  if (esp > prog) t += " (quedan " + String((esp - prog) / 1024) + " KB libres)";
+  t += ". Memoria RAM libre: " + String(ESP.getFreeHeap() / 1024) + " KB, bloque mayor " + String(ESP.getMaxAllocHeap() / 1024) + " KB.";
+  return t;
+}
 static String leerTextoUrl(const String& url, size_t maxLargo = 16) {
   WiFiClientSecure cli; HTTPClient http;
   if (!abrir(http, cli, url)) return String();
@@ -208,10 +231,25 @@ void buscarGithub() {
   long tam = 0; char md5[40];
   if (!man.length() || !buscarEnManifiesto(man.c_str(), PANTALLA_ID, &tam, md5, sizeof md5)) { estadoGithub = "La " + v + " no trae binario para esta pantalla (" PANTALLA_ID ")."; return; }
   Serial.printf("[GitHub] versión %s -> %s, %ld bytes\n", VERSION, v.c_str(), tam);
+  // 2.0.50 (falla que él vio en la LCD: «no cabe la 2.0.49»): antes, cualquier falla al empezar a escribir
+  // decía «no cabe». Ahora: 1) se compara el tamaño con el espacio real para versiones nuevas; 2) se cierra
+  // un intento anterior que hubiera quedado abierto; 3) se reserva la escritura ANTES de abrir la descarga
+  // (con la conexión segura abierta queda menos memoria); y el mensaje dice la causa con sus cifras.
+  const esp_partition_t* part = esp_ota_get_next_update_partition(NULL);
+  if (part && (uint32_t)tam > part->size) {
+    estadoGithub = "No cabe la " + v + ": pesa " + String(tam / 1024) + " KB y el espacio para versiones nuevas es de " + String(part->size / 1024) +
+                   " KB. Cargue una vez por cable con «Minimal SPIFFS (1.9MB APP with OTA)»."; return; }
+  respaldarTodo(false);                            // 2.0.19: copia completa de los ajustes antes de instalar
+  if (Update.isRunning()) { Serial.println("[GitHub] quedaba una actualización abierta: se cierra"); Update.abort(); }
+  if (!Update.begin(tam)) {
+    estadoGithub = "No se pudo empezar a instalar la " + v + ": " + causaUpdate() + ". Pesa " + String(tam / 1024) + " KB; espacio " +
+                   String(part ? part->size / 1024 : 0) + " KB; memoria libre " + String(ESP.getFreeHeap() / 1024) + " KB, bloque mayor " +
+                   String(ESP.getMaxAllocHeap() / 1024) + " KB. Apague y prenda la placa y busque enseguida.";
+    return; }
   WiFiClientSecure cli; HTTPClient http;
-  if (!abrir(http, cli, base + "tablero_" PANTALLA_ID ".bin")) { estadoGithub = "No se pudo bajar el binario de la " + v + "."; return; }
+  if (!abrir(http, cli, base + "tablero_" PANTALLA_ID ".bin")) { Update.abort(); estadoGithub = "No se pudo bajar el binario de la " + v + "."; return; }
   int largo = http.getSize();
-  if (largo > 0 && largo != tam) { http.end(); estadoGithub = "El binario de la " + v + " no tiene el tamaño anunciado; no se instaló."; return; }
+  if (largo > 0 && largo != tam) { http.end(); Update.abort(); estadoGithub = "El binario de la " + v + " no tiene el tamaño anunciado; no se instaló."; return; }
   // 2.0.19: revisa el núcleo antes de escribir. 2.0.36 (falla que él vio en la LCD, de señal débil:
   // «el archivo no es un programa para esta placa»): readBytes se rendía al primer segundo sin datos
   // y la cabecera llegaba incompleta. Ahora espera hasta tener los 256 bytes (o 15 s).
@@ -220,14 +258,12 @@ void buscarGithub() {
     int d = s.available(); if (d <= 0) { if (!http.connected() && !s.available()) break; delay(5); continue; }
     nc += s.readBytes(cab + nc, (size_t)d < sizeof cab - nc ? (size_t)d : sizeof cab - nc);
   }
-  { String m; if (!binarioCompatible(cab, nc, m)) { http.end(); estadoGithub = "La " + v + " no se instaló: " + m + "."; return; } }
-  respaldarTodo(false);                            // 2.0.19: copia completa de los ajustes antes de instalar
-  if (!Update.begin(tam)) { http.end(); estadoGithub = "No cabe la " + v + ": " + String(Update.errorString()); return; }
+  { String m; if (!binarioCompatible(cab, nc, m)) { http.end(); Update.abort(); estadoGithub = "La " + v + " no se instaló: " + m + "."; return; } }
   Update.setMD5(md5);                              // Update.end() compara el MD5 de lo escrito
   size_t escritos = Update.write(cab, nc); escritos += Update.writeStream(s);
   http.end();
   if ((long)escritos != tam) { Update.abort(); estadoGithub = "Se cortó la descarga de la " + v + "; sigue la " VERSION "."; return; }
-  if (!Update.end()) { estadoGithub = "La " + v + " llegó dañada (" + String(Update.errorString()) + "); sigue la " VERSION "."; return; }
+  if (!Update.end()) { estadoGithub = "La " + v + " no se instaló (" + causaUpdate() + "); sigue la " VERSION "."; return; }
   { Preferences p; p.begin("ota", false); p.putBool("prueba", true); p.putInt("arr", 0); p.end(); }
   estadoGithub = "Instalada la " + v + ". Reiniciando...";
   Serial.println("[GitHub] instalada y verificada; reinicio");
@@ -535,6 +571,7 @@ static void paginaAjustes() {
   vaciar(h); h += F("<h2 id='s_github'>\U0001F504 Actualización desde GitHub</h2>");
   h += campo("urlgh", "Carpeta pública de GitHub con las versiones", AJ.urlGithub, "text", "De fábrica, la del repositorio proyectos-esp32 (carpeta tablero/binarios). Déjela así salvo que cambie de repositorio.");
   h += String(F("<label><input type='checkbox' name='autogh' value='1' style='width:auto'")) + (AJ.autoGithub ? " checked" : "") + F("> Buscar e instalar versión nueva sola (3 minutos después de encender y luego cada 6 horas). Apagada de fábrica; antes de instalar, la placa copia todos los ajustes y solo acepta versiones hechas con su mismo núcleo.</label>");
+  h += "<p><small>" + esc(memoriaProgramaTexto()) + "</small></p>";   // 2.0.50: cuánto cabe para versiones nuevas
   h += historialArranquesHtml();   // 2.0.26: abierto, lo más reciente arriba y resaltado
   vaciar(h); h += F("<h2 id='s_avisos'>\U0001F514 Avisos</h2>");
   h += campo("smag", "Sismos: magnitud mínima para listar", String(AJ.sisMagLista, 1), "number");
@@ -779,7 +816,7 @@ static void finActualizar() {
   String h = cabezaPagina();
   h += ok ? String(F("<h1>Listo</h1><p>Programa nuevo cargado. Reiniciando…</p>"))
           : String(F("<h1>Falló</h1><p>No se cargó. El programa anterior sigue funcionando.</p>")) +
-            "<p>Motivo: " + esc(motivoOta.length() ? motivoOta : String(Update.errorString())) + "</p>";   // 2.0.14: dice por qué
+            "<p>Motivo: " + esc(motivoOta.length() ? motivoOta : causaUpdate()) + "</p>";   // 2.0.14: dice por qué
   servidor.send(200, "text/html", h);
   otaPorcentaje = -1;
   if (ok) { reiniciarPronto = true; reiniciarEn = millis() + 1500; }
@@ -794,18 +831,19 @@ static void subiendo() {
     motivoOta = "";
     if (!u.filename.endsWith(".bin")) motivoOta = "el archivo no es un .bin";
     else if (!esp_ota_get_next_update_partition(NULL)) motivoOta = "esta placa se cargó sin espacio para actualizar por Wi-Fi: cárguela una vez por cable con «Minimal SPIFFS (1.9MB APP with OTA)»";
-    else { respaldarTodo(false); if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { motivoOta = String("no se pudo empezar: ") + Update.errorString(); Update.printError(Serial); } }   // 2.0.19: copia antes
+    else { respaldarTodo(false); if (Update.isRunning()) Update.abort();   // 2.0.50: cierra un intento viejo
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { motivoOta = "no se pudo empezar: " + causaUpdate() + " (memoria libre " + String(ESP.getFreeHeap() / 1024) + " KB, bloque mayor " + String(ESP.getMaxAllocHeap() / 1024) + " KB)"; Update.printError(Serial); } }   // 2.0.19: copia antes
     otaPorcentaje = 0; otaPrimerTrozo = true;
   } else if (otaNegado) {
     return;
   } else if (u.status == UPLOAD_FILE_WRITE) {
     if (motivoOta.length()) return;
     if (otaPrimerTrozo) { otaPrimerTrozo = false; String m; if (!binarioCompatible(u.buf, u.currentSize, m)) { motivoOta = m; return; } }   // 2.0.19
-    if (Update.write(u.buf, u.currentSize) != u.currentSize) { if (!motivoOta.length()) motivoOta = String("falló al escribir: ") + Update.errorString(); Update.printError(Serial); }
+    if (Update.write(u.buf, u.currentSize) != u.currentSize) { if (!motivoOta.length()) motivoOta = "falló al escribir: " + causaUpdate(); Update.printError(Serial); }
     otaPorcentaje = (int)(u.totalSize / 10240) % 100;     // avance aproximado (tamaño final desconocido)
   } else if (u.status == UPLOAD_FILE_END) {
     if (motivoOta.length()) { Update.abort(); return; }
-    if (Update.end(true)) Serial.printf("[OTA web] %u bytes\n", u.totalSize); else { motivoOta = String("el archivo llegó incompleto o dañado: ") + Update.errorString(); Update.printError(Serial); }
+    if (Update.end(true)) Serial.printf("[OTA web] %u bytes\n", u.totalSize); else { motivoOta = "el archivo llegó incompleto o dañado: " + causaUpdate(); Update.printError(Serial); }
   } else if (u.status == UPLOAD_FILE_ABORTED) {
     motivoOta = "la subida se cortó (¿se perdió la conexión con la red de la placa?)"; Update.abort();
   }
