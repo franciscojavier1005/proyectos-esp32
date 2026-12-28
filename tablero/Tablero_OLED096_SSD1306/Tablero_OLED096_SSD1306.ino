@@ -857,24 +857,22 @@ void dibujarTumaco() {
   int xT = s + (TAM == 0 ? 3 : 8), limT = W - 2 - wCol - 3;
   if (TAM != 0) { fuente(F_ENORME); if (xT + ancho(t) > limT) fuente(F_GRANDE); texto(xT, yT, t, COL.texto); }
   else {
-    // 2.0.38 (pedido suyo, al verla en las placas): la temperatura del tamaño de la hora del modo
-    // nocturno. Prueba la letra de la hora (fub30), luego helvB24, helvB18 y helvB14, y el ícono de
-    // 34 a 26 px, hasta que el número y su ° quepan enteros antes de la columna de la derecha
-    // (máx/mín, sensación y humedad, que siempre se quedan). El ° va aparte, pequeño y arriba.
-    char nT[12]; fmtNum(clima.temp, 0, nT, sizeof(nT));
-    const uint8_t* fT[4] = { F_RELOJ, u8g2_font_helvB24_tf, u8g2_font_helvB18_tf, F_GRANDE };
-    static const int SI[3] = { 34, 30, 26 };
-    fuente(F_TXT); int wG = ancho("°"), ascG = u8f.getFontAscent();
-    int kF = 3, sI = 26;
-    for (int k = 0; k < 4 && kF == 3; k++) { fuente(fT[k]); int wN = ancho(nT), asc = u8f.getFontAscent();
-      if (top + 2 + asc > H - 3 - altoLinea + 1) continue;        // tan alta que pisaría la línea del cielo
-      for (int q = 0; q < 3; q++) if (SI[q] + 3 + wN + 1 + wG <= limT) { kF = k; sI = SI[q]; break; } }
+    // 2.0.40 (pedido suyo, al verla en las placas): el número un poco más pequeño que en la 2.0.38,
+    // el ícono animado más grande y el ° de la misma letra que el número (proporcional), todo
+    // centrado en el alto del ícono. Prueba helvB18 y luego helvB14, con el ícono de 38 a 30 px,
+    // hasta que «27°» quepa entero antes de la columna de la derecha (máx/mín, sensación, humedad).
+    const uint8_t* fT[2] = { u8g2_font_helvB18_tf, F_GRANDE };
+    static const int SI[5] = { 38, 36, 34, 32, 30 };
+    int kF = 1, sI = 30;
+    for (int k = 0; k < 2 && kF == 1 && sI == 30; k++) { fuente(fT[k]); int wN = ancho(t);
+      for (int q = 0; q < 5; q++) if (SI[q] + 3 + wN + 3 <= limT) { kF = k; sI = SI[q]; break; }   // 6 px de aire con la columna
+      if (k == 0 && sI != 30) break; }
+    if (top + 1 + sI > H - 3 - altoLinea + 2) sI = H - 3 - altoLinea + 1 - top;   // sin pisar la línea del cielo
     s = sI; xT = s + 3;
-    fuente(fT[kF]); int wN = ancho(nT), asc = u8f.getFontAscent();
-    int yN = top + 2 + asc; if (yN < yT) yN = yT;                   // la base, bajo la cabecera
+    fuente(fT[kF]); int asc = u8f.getFontAscent();
+    int yN = top + 1 + (s + asc) / 2;                               // centrado en el alto del ícono
     iconoAnimado(1, top + 1, s, clima.codigo, clima.dia); pantallaAnimada = true;
-    texto(xT, yN, nT, COL.texto);
-    fuente(F_TXT); texto(xT + wN + 1, yN - asc + ascG, "°", COL.texto);
+    texto(xT, yN, t, COL.texto);                                   // «27°»: el ° en la misma letra
   }
   fuente(F_TXT);
   int yc = y1;
