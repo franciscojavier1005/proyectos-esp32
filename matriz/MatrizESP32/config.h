@@ -126,7 +126,7 @@ static_assert(N_FILAS == 1, "Las dos filas se terminan cuando lleguen las matric
 #define URL_VIAS_POLICIA "https://www.policia.gov.co/estado-de-las-vias"
 #define BUSQ_VIAS_DEF "(\"vía Pasto Tumaco\" OR \"vía Tumaco Pasto\" OR \"vía al mar\" OR \"vía Cali Pasto\" OR \"vía Pasto Popayán\" OR \"vía Popayán Pasto\" OR Panamericana) (derrumbe OR deslizamiento OR cierre OR explosión OR atentado OR bloqueo OR \"paso restringido\") (Nariño OR Cauca OR Tumaco)"
 #define BUSQ_ULTIMA_DEF "\"última hora\" (terremoto OR tsunami OR huracán OR erupción OR inundación OR guerra OR ataque OR pandemia OR epidemia OR descubrimiento)"
-#define BUSQ_GANA_DEF   "(colombiano OR colombiana OR \"Selección Colombia\") (\"medalla de oro\" OR campeón OR campeona OR ganó OR victoria) (ciclismo OR pesas OR patinaje OR atletismo OR natación OR BMX OR fútbol OR voleibol)"
+#define BUSQ_GANA_DEF   "(colombiano OR colombiana OR \"Selección Colombia\" OR \"Liga BetPlay\" OR \"fútbol colombiano\") (\"medalla de oro\" OR campeón OR campeona OR ganó OR victoria) (ciclismo OR pesas OR patinaje OR atletismo OR natación OR BMX OR fútbol OR voleibol)"
 // CoinGecko (cripto): funciona sin clave; si tiene una clave "demo" gratuita, póngala aquí
 #define COINGECKO_CLAVE ""
 // Economía de Colombia que no tiene servicio que la placa pueda leer (se cambian en Ajustes).
@@ -157,13 +157,16 @@ static_assert(N_FILAS == 1, "Las dos filas se terminan cuando lleguen las matric
 #define LANZA "(nuevo OR nueva OR nuevos OR lanza OR lanzamiento OR presenta OR new OR launch)"
 #define TEMA_INTEL "Intel (\"Core Ultra\" OR procesador OR procesadores OR processor OR CPU) (portátil OR portátiles OR escritorio OR laptop OR laptops OR desktop OR PC) " LANZA " when:7d"
 static const char* TEMAS_DEF =
-  "América de Cali|\"América de Cali\" when:3d\n"
+  "América de Cali|\"América de Cali\" OR \"América femenino\" OR \"Escarlatas\" when:3d\n"
   "Bayern Múnich|Bayern Múnich OR \"Bayern Munich\" when:3d\n"
   "Selección Colombia|\"Selección Colombia\" when:3d\n"
   "Colombianos afuera|\"Luis Díaz\" OR \"James Rodríguez\" OR \"colombianos en el exterior\" when:3d\n"
+  "Fútbol colombiano|\"Liga BetPlay\" OR \"fútbol colombiano\" OR \"Liga Femenina\" OR \"Copa BetPlay\" when:2d\n"
   "David Alonso|\"David Alonso\" MotoGP OR Moto2 OR Honda OR LCR when:7d\n"
   "Aprilia|Aprilia MotoGP when:7d\n"
-  "Fórmula 1|\"Fórmula 1\" Ferrari when:3d\n"
+  "MotoGP|MotoGP (carrera OR \"Gran Premio\" OR piloto OR Ducati OR KTM OR Yamaha OR Honda OR test OR fichaje) when:3d\n"
+  "Ferrari|Ferrari (\"Fórmula 1\" OR F1 OR Leclerc OR Hamilton OR Scuderia) when:3d\n"
+  "Fórmula 1|(\"Fórmula 1\" OR F1) (\"Gran Premio\" OR escudería OR piloto OR McLaren OR \"Red Bull\" OR Mercedes OR Williams OR Alpine) when:3d\n"
   "Ciclismo|\"ciclismo colombiano\" OR \"ciclista colombiano\" OR BMX Colombia when:3d\n"
   "Más deportes|(pesas OR patinaje OR atletismo OR natación OR gimnasia OR voleibol) colombiano OR colombiana medalla when:3d\n"
   "Mundo|noticias internacionales OR mundo when:1d\n"
@@ -278,3 +281,6 @@ static const char* TEMAS_DEF =
 extern "C" bool verifyRollbackLater() { return true; }
 // 2.0.42 (28-dic, pedido suyo): volumen de fábrica 70 % (antes 100). Sismo y tsunami siempre a todo volumen.
 #define VOL_DEF 70
+// 2.0.43 (28-dic, pedido suyo): las noticias de cada tema rotan: sale la más nueva que no haya salido
+// (y que no diga lo mismo que la anterior). Se recuerdan las últimas VISTOS_TEMA de cada tema.
+#define VISTOS_TEMA 6

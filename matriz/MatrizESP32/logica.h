@@ -247,6 +247,50 @@ struct LectorRSS {
   }
 };
 
+// 2.0.43 (28-dic, pedido suyo: las noticias parecían fijas): lee cada noticia del RSS con su fecha
+// (pubDate), para escoger la más nueva que todavía no ha salido. alimentar() da true al cerrar cada <item>.
+static inline long long segRss(const char* f) {          // "Sun, 28 Dec 2026 14:05:00 GMT" -> segundos UTC
+  static const char* const M[12] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+  const char* c = strchr(f, ','); c = c ? c + 1 : f; char mes[4] = ""; int d = 0, a = 0, h = 0, mi = 0, s = 0;
+  if (sscanf(c, "%d %3s %d %d:%d:%d", &d, mes, &a, &h, &mi, &s) < 3) return 0;
+  int m = 0; for (int i = 0; i < 12; i++) if (!strcmp(mes, M[i])) m = i + 1;
+  if (!m || a < 2000) return 0;
+  int y = a - (m <= 2); long era = y / 400; long yoe = y - era * 400; long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; long dias = era * 146097 + doe - 719468;
+  return (long long)dias * 86400 + h * 3600 + mi * 60 + s;
+}
+struct LectorItems {
+  char ventana[12]; int nv; bool enItem; uint8_t campo;   // campo: 0 nada, 1 título, 2 fecha
+  char tit[400]; int nt; char fecha[40]; int nf; long long seg;
+  void reiniciar() { nv = 0; enItem = false; campo = 0; nt = nf = 0; tit[0] = fecha[0] = 0; seg = 0; memset(ventana, 0, sizeof(ventana)); }
+  bool termina(const char* t) const { int L = (int)strlen(t); return nv >= L && memcmp(ventana + nv - L, t, L) == 0; }
+  bool alimentar(char c) {
+    if (nv == (int)sizeof(ventana) - 1) { memmove(ventana, ventana + 1, nv - 1); nv--; }
+    ventana[nv++] = c; ventana[nv] = 0;
+    if (campo == 1) {
+      if (nt < (int)sizeof(tit) - 1) tit[nt++] = c;
+      if (termina("</title>")) { nt -= 8; if (nt < 0) nt = 0; tit[nt] = 0; campo = 0;
+        char* t = tit; if (!strncmp(t, "<![CDATA[", 9)) { t += 9; char* f = strstr(t, "]]>"); if (f) *f = 0; memmove(tit, t, strlen(t) + 1); }
+        decodificarEntidades(tit); sanearTexto(tit); }
+      return false;
+    }
+    if (campo == 2) {
+      if (nf < (int)sizeof(fecha) - 1) fecha[nf++] = c;
+      if (termina("</pubDate>")) { nf -= 10; if (nf < 0) nf = 0; fecha[nf] = 0; campo = 0; seg = segRss(fecha); }
+      return false;
+    }
+    if (termina("<item>")) { enItem = true; tit[0] = fecha[0] = 0; nt = nf = 0; seg = 0; }
+    else if (enItem && termina("</item>")) { enItem = false; return tit[0] != 0; }
+    else if (enItem && termina("<title>")) { campo = 1; nt = 0; }
+    else if (enItem && termina("<pubDate>")) { campo = 2; nf = 0; }
+    return false;
+  }
+};
+// ¿El titular es del América de Cali? (para su tema y sus fichajes: nada de otros equipos)
+static inline bool esDelAmerica(const char* t) {
+  return strstr(t, "América") || strstr(t, "AMÉRICA") || strstr(t, "America de Cali") || strstr(t, "Escarlata") || strstr(t, "escarlata");
+}
+
 // ---------------------------------------------------------------------
 // Partición de texto en líneas (ancho medido por una función externa)
 // ---------------------------------------------------------------------

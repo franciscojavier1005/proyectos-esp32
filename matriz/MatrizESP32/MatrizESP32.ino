@@ -33,7 +33,7 @@
 //
 //  Ajustes: http://matriz.local o la IP que sale en la matriz al conectarse.
 //  1.3 (20-dic-2026): lo mismo del tablero, en líneas cortas: divisas de Europa, Latinoamérica
-//  y Asia con su triangulito, índices (Dow, S&P 500, Nasdaq, COLCAP), tecnológicas y colombianas
+//  y Asia con su triangulito, índices (Dow, S&P 500, Nasdaq), tecnológicas (con Espressif) y colombianas
 //  en Nueva York, energía, metales, agro y granos en pesos por kilo, cacao también en COP/kg,
 //  cripto, economía de Colombia (BanRep, inflación, desempleo, usura, libranza y CDT), próximas
 //  horas de Tumaco, noticias por temas (deportes primero, mundo, Colombia, medio ambiente...) y
@@ -200,7 +200,7 @@ volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alar
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.42"
+#define VERSION "2.0.43"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -227,12 +227,13 @@ struct Ajustes {
                                        // 2.0: cambio brusco (%), tasas de crédito, mensajes del día
 } AJ;
 // 1.3: noticias por temas (Google Noticias): de cada tema, el titular más reciente
-#define MAX_TEMAS 48          // 2.0: 44 de fábrica (los tres del mercado del cacao) y espacio para 4 más
-struct Tema { char nombre[28]; char consulta[300]; char tit[220]; bool nuevo; time_t desde, visto; };   // 1.6: titular completo; 2.0.13: desde cuándo y última vez
+#define MAX_TEMAS 53          // 2.0.43: 49 de fábrica (con Ferrari, MotoGP y fútbol colombiano) y espacio para 4 más
+struct Tema { char nombre[28]; char consulta[300]; char tit[220]; bool nuevo; time_t desde, visto; uint32_t vistos[VISTOS_TEMA]; uint8_t nVistos; long long ultSeg; };   // 2.0.43: vistos y fecha de la más nueva   // 1.6: titular completo; 2.0.13: desde cuándo y última vez
 Tema temas[MAX_TEMAS]; int nTemas = 0;
 bool esDeporte(const char* nombre) {
   static const char* const D[] = {"América de Cali", "Bayern Múnich", "Selección Colombia", "Colombianos afuera", "David Alonso",
-                                  "Aprilia", "Fórmula 1", "Ciclismo", "Más deportes", "Pesas", "Voleibol"};
+                                  "Aprilia", "Fórmula 1", "Ciclismo", "Más deportes", "Pesas", "Voleibol",
+                                  "Ferrari", "MotoGP", "Fútbol colombiano"};   // 2.0.43
   for (const char* d : D) if (!strcmp(nombre, d)) return true;
   return false;
 }
@@ -427,6 +428,27 @@ void cargarAjustes() {
     if (a >= 0) { int f = AJ.temasTxt.indexOf('\n', a); String d = TEMAS_DEF; int b = d.indexOf("Spotify|"), e = d.indexOf("Microchip|");
       if (b >= 0 && e > b) AJ.temasTxt = AJ.temasTxt.substring(0, a) + d.substring(b, e) + (f >= 0 ? AJ.temasTxt.substring(f + 1) : String("")); }
   }
+  // 2.0.43 (28-dic, pedido suyo): Ferrari aparte de la Fórmula 1, MotoGP en general aparte de Aprilia y
+  // David Alonso, y el fútbol colombiano. A los temas guardados se les suman (si tiene esos deportes) y el
+  // América y la Fórmula 1 se cambian solo si siguen como venían de fábrica: lo que él cambió se respeta.
+  bool migrar43 = p.getInt("temasv", 0) < 22;
+  if (migrar43) {
+    String d = TEMAS_DEF, t0 = AJ.temasTxt;
+    auto lineaDef = [&](const char* nom) { int a = d.indexOf((String(nom) + "|").c_str()); if (a < 0) return String(""); int f = d.indexOf('\n', a); return d.substring(a, f < 0 ? d.length() : f); };
+    auto cambiar = [&](const char* viejo, const String& nuevo) { int a = AJ.temasTxt.indexOf(viejo); if (a >= 0) AJ.temasTxt = AJ.temasTxt.substring(0, a) + nuevo + AJ.temasTxt.substring(a + strlen(viejo)); };
+    auto sumarTras = [&](const char* tras, const char* nom) {
+      if (AJ.temasTxt.indexOf((String("\n") + nom + "|").c_str()) >= 0 || AJ.temasTxt.startsWith((String(nom) + "|").c_str())) return;
+      int a = AJ.temasTxt.indexOf((String(tras) + "|").c_str()); if (a < 0) return;
+      int f = AJ.temasTxt.indexOf('\n', a); String l = lineaDef(nom); if (!l.length()) return;
+      if (f < 0) AJ.temasTxt += "\n" + l; else AJ.temasTxt = AJ.temasTxt.substring(0, f + 1) + l + "\n" + AJ.temasTxt.substring(f + 1); };
+    cambiar("América de Cali|\"América de Cali\" when:3d", lineaDef("América de Cali"));
+    cambiar("Fórmula 1|\"Fórmula 1\" Ferrari when:3d", lineaDef("Fórmula 1"));
+    if (AJ.temasTxt.indexOf("Fórmula 1|") >= 0 && AJ.temasTxt.indexOf("Ferrari|") < 0) {   // Ferrari antes de la Fórmula 1
+      int a = AJ.temasTxt.indexOf("Fórmula 1|"); AJ.temasTxt = AJ.temasTxt.substring(0, a) + lineaDef("Ferrari") + "\n" + AJ.temasTxt.substring(a); }
+    sumarTras("Aprilia", "MotoGP");
+    sumarTras("Colombianos afuera", "Fútbol colombiano");
+    migrar43 = AJ.temasTxt != t0;                  // se guarda abajo, ya con la memoria de archivos lista
+  }
   AJ.tasaBR    = p.getFloat("tbr", TASA_BR_DEF);
   AJ.inflacion = p.getFloat("infl", INFLACION_DEF);   AJ.inflacionAnt = p.getFloat("infla", INFLACION_ANT_DEF);
   AJ.inflMes   = p.getString("inflm", INFLACION_MES_DEF);
@@ -466,6 +488,9 @@ void cargarAjustes() {
   luzTipo = constrain(p.getInt("luztipo", LUZ_TIPO_DEF), 0, 2); luzSeg = constrain(p.getInt("luzseg", LUZ_SEG_DEF), 3, 120);   // 2.0.21
   luzBrillo = constrain(p.getInt("luzbri", LUZ_BRILLO_DEF), 1, 100);
   p.end();
+  { Preferences w; if (w.begin("matriz", false)) {   // 2.0.43: los temas nuevos quedan guardados una sola vez
+      if (w.getInt("temasv", 0) < 22) { if (!migrar43 || !fsListo || guardarTemasArchivo(AJ.temasTxt)) w.putInt("temasv", 22); }
+      w.end(); } }
   if (bajarVol) {                                  // 2.0.42: solo si ya tenía un volumen guardado (100 → 70)
     if (volGuardado) volumenZ = constrain((volumenZ * 7 + 50) / 100 * 10, 10, 100);   // en pasos de 10: 100→70, 80→60
     Preferences w; if (w.begin("matriz", false)) { w.putInt("vol", volumenZ); w.putBool("vol70", true); w.end(); }
@@ -485,7 +510,7 @@ void cargarAjustes() {
       if (c > 0 && c < (int)l.length() - 1) {
         snprintf(temas[nTemas].nombre, sizeof(temas[0].nombre), "%s", l.substring(0, c).c_str());
         snprintf(temas[nTemas].consulta, sizeof(temas[0].consulta), "%s", l.substring(c + 1).c_str());
-        temas[nTemas].tit[0] = 0; temas[nTemas].nuevo = false; nTemas++;
+        temas[nTemas].tit[0] = 0; temas[nTemas].nuevo = false; temas[nTemas].nVistos = 0; temas[nTemas].ultSeg = 0; nTemas++;
       }
       a = b + 1;
     } }
@@ -676,9 +701,10 @@ Cotiz cotiz[] = {
   {"GC%3DF", "ORO", G_METAL}, {"SI%3DF", "PLATA", G_METAL}, {"PL%3DF", "PLATINO", G_METAL}, {"HG%3DF", "COBRE", G_METAL},
   {"KC%3DF", "CAFE", G_AGRO}, {"SB%3DF", "AZUCAR", G_AGRO}, {"ZR%3DF", "ARROZ", G_AGRO},                   // en COP/kg
   {"ZC%3DF", "MAIZ", G_GRANO}, {"ZW%3DF", "TRIGO", G_GRANO}, {"ZS%3DF", "SOYA", G_GRANO}, {"B0%3DF", "GLP", G_GRANO},
-  {"%5EDJI", "DOW", G_INDICE}, {"%5EGSPC", "S&P500", G_INDICE}, {"%5EIXIC", "NASDAQ", G_INDICE}, {"%5ECOLCAP", "COLCAP", G_INDICE},
+  {"%5EDJI", "DOW", G_INDICE}, {"%5EGSPC", "S&P500", G_INDICE}, {"%5EIXIC", "NASDAQ", G_INDICE}, 
   {"MCHP", "MCHP", G_TEC}, {"MSFT", "MSFT", G_TEC}, {"NVDA", "NVDA", G_TEC}, {"AMD", "AMD", G_TEC},
   {"INTC", "INTC", G_TEC}, {"AAPL", "AAPL", G_TEC}, {"GOOGL", "GOOGL", G_TEC}, {"AMZN", "AMZN", G_TEC},
+  {"688018.SS", "ESPRESSIF", G_TEC},   // 2.0.43 (pedido suyo): en vez del COLCAP; Shanghái, pasado a USD. Si no llega, Qualcomm
   {"EC", "EC", G_COL}, {"CIB", "CIB", G_COL}, {"AVAL", "AVAL", G_COL}, {"TGLS", "TGLS", G_COL} };   // Ecopetrol, Bancolombia, Grupo Aval, Tecnoglass (Nueva York, USD)
 const int N_COTIZ = sizeof(cotiz) / sizeof(cotiz[0]);
 #define MAX_COTIZ 32
@@ -791,6 +817,11 @@ bool bajarDolarMercado() { // Yahoo COP=X
 }
 bool bajarCotiz(int i) {   // Yahoo: precio y cambio frente al cierre anterior
   float p, a; long long t;
+  if (!strcmp(cotiz[i].sim, "688018.SS")) {        // 2.0.43: Espressif (yuanes) pasado a dólares; tres fallas seguidas: Qualcomm
+    static int fallas = 0; float cny, cnyA; long long tc;
+    if (yahoo(cotiz[i].sim, p, a, t) && yahoo("CNY%3DX", cny, cnyA, tc) && cny > 1) { fallas = 0; p /= cny; a /= cny; }
+    else { if (++fallas >= 3) { cotiz[i].sim = "QCOM"; cotiz[i].nombre = "QCOM"; } return false; }
+  } else
   if (!yahoo(cotiz[i].sim, p, a, t)) return false;
   cotiz[i].precio = p; cotiz[i].t = t; cotiz[i].var = a > 0 ? (p - a) / a * 100.0f : NAN; return true;
 }
@@ -1538,8 +1569,8 @@ bool revisarBusqueda(const String& consulta, const char* nombre, const char* cla
   if (!strcmp(nombre, "VIA")) {                   // 2.0.40: novedad en sus vías (noticia, no oficial: con asterisco)
     snprintf(t, sizeof(t), "Vía: %s *", tit); recortarUtf8(t, 255); nuevoAviso(t, false, SON_ULTIMA, "¡VÍA!"); return true; }
   if (fichaje) {                                   // 2.0.15: de repente, con su rótulo que parpadea y el tadá
-    if (strstr(tit, "América")) snprintf(t, sizeof(t), "%s", tit);      // el titular ya lo nombra
-    else snprintf(t, sizeof(t), "América de Cali: %s", tit);
+    if (!esDelAmerica(tit)) return true;            // 2.0.43 (pedido suyo): fichajes de otros equipos, no
+    snprintf(t, sizeof(t), "%s", tit);
     recortarUtf8(t, 255);
     nuevoAviso(t, false, SON_COLOMBIA, ROTULO_AMERICA); return true;
   }
@@ -1549,14 +1580,50 @@ bool revisarBusqueda(const String& consulta, const char* nombre, const char* cla
   return true;
 }
 // 1.3: el titular más reciente de un tema (si trae su "when:" se respeta; si no, 2 días)
+// 2.0.43 (28-dic, pedido suyo: "que se esté renovando, que no sea estático"): se leen hasta 15 noticias y
+// queda la más nueva (por su fecha) que todavía no haya salido en la matriz y que no diga lo mismo que la
+// que está; cuando ya salieron todas, se vuelve a empezar. Del América solo las que lo nombran.
+static bool temaVio(int i, uint32_t h) { for (int k = 0; k < temas[i].nVistos; k++) if (temas[i].vistos[k] == h) return true; return false; }
+static uint32_t hashTexto(const char* p) { uint32_t h = 2166136261u; for (; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; } return h; }
+void temaMarcarVisto(int i) {                      // se llama cuando el titular sale en la matriz
+  Tema& m = temas[i]; uint32_t h = hashTexto(m.tit); if (!m.tit[0] || temaVio(i, h)) return;
+  if (m.nVistos < VISTOS_TEMA) m.vistos[m.nVistos++] = h;
+  else { memmove(m.vistos, m.vistos + 1, (VISTOS_TEMA - 1) * sizeof(uint32_t)); m.vistos[VISTOS_TEMA - 1] = h; }
+}
 bool bajarTema(int i) {
-  char tit[400];
-  bool propia = strstr(temas[i].consulta, "when:") != nullptr;
-  if (!ultimoTitular(temas[i].consulta, propia ? "" : "2d", tit, sizeof(tit))) return false;   // 1.6: entero
-  recortarUtf8(tit, sizeof(temas[i].tit) - 1);
-  if (tit[0] && temas[i].tit[0] && strcmp(tit, temas[i].tit)) temas[i].nuevo = true;   // titular nuevo (no al arrancar)
-  BLOQUEAR_DATOS; if (strcmp(tit, temas[i].tit)) { temas[i].desde = time(nullptr); temas[i].visto = 0; }   // 2.0.13
-  snprintf(temas[i].tit, sizeof(temas[i].tit), "%s", tit);      // vacío si no hubo noticias: no sale
+  Tema& m = temas[i];
+  bool propia = strstr(m.consulta, "when:") != nullptr, soloAmerica = !strcmp(m.nombre, "América de Cali");
+  char q[640]; codificarUrl(m.consulta, q, sizeof(q));
+  String url = String("https://news.google.com/rss/search?q=") + q + (propia ? String("") : String("+when:2d")) + "&hl=es-419&gl=CO&ceid=CO:es-419";
+  WiFiClientSecure cli; HTTPClient http;
+  if (!abrir(http, cli, url)) return false;
+  Stream& st = http.getStream(); static LectorItems L; L.reiniciar();
+  static char mejor[220], otra[220]; mejor[0] = otra[0] = 0; long long segMejor = -1, segOtra = -1, segMax = 0; int leidas = 0;
+  uint32_t t0 = millis(); size_t bytes = 0; uint8_t b[256];
+  while (leidas < 15 && millis() - t0 < 15000 && bytes < 200000) {
+    int d = st.available(); if (d <= 0) { if (!http.connected()) break; delay(2); continue; }
+    int k = st.readBytes(b, d > 256 ? 256 : d); bytes += k;
+    for (int j = 0; j < k && leidas < 15; j++) if (L.alimentar((char)b[j])) {
+      leidas++;
+      char fuente[32]; separarFuente(L.tit, fuente, sizeof(fuente)); recortarUtf8(L.tit, sizeof(mejor) - 1);
+      if (!L.tit[0] || (soloAmerica && !esDelAmerica(L.tit))) continue;
+      if (L.seg > segMax) segMax = L.seg;
+      bool vista = temaVio(i, hashTexto(L.tit));
+      bool igual = m.tit[0] && strcmp(L.tit, m.tit) && palabrasComunes(L.tit, m.tit) >= 3;   // dice lo mismo que la de ahora
+      if (!vista && !igual && L.seg > segMejor) { segMejor = L.seg; snprintf(mejor, sizeof(mejor), "%s", L.tit); }
+      if (L.seg > segOtra && strcmp(L.tit, m.tit)) { segOtra = L.seg; snprintf(otra, sizeof(otra), "%s", L.tit); }   // por si ya salieron todas
+    }
+  }
+  http.end();
+  const char* tit = mejor[0] ? mejor : "";
+  if (!tit[0] && otra[0] && m.tit[0] && temaVio(i, hashTexto(m.tit))) { m.nVistos = 0; tit = otra; }   // ya salieron todas: vuelve a empezar
+  if (!tit[0] && leidas == 0) tit = "";                                                               // sin noticias en la ventana: no sale
+  else if (!tit[0]) return true;                                                                      // la de ahora no ha salido: se queda
+  BLOQUEAR_DATOS;
+  if (tit[0] && m.tit[0] && strcmp(tit, m.tit) && segMax > m.ultSeg && m.ultSeg > 0) m.nuevo = true;   // de verdad nueva: su sonido
+  if (segMax > m.ultSeg) m.ultSeg = segMax;
+  if (strcmp(tit, m.tit)) { m.desde = time(nullptr); m.visto = 0; }   // 2.0.13
+  snprintf(m.tit, sizeof(m.tit), "%s", tit);
   return true;
 }
 // 1.3: umbrales del dólar y del cacao (como el tablero). Avisan al cruzar, una vez por cruce.
@@ -2296,7 +2363,7 @@ static float valorCotiz(int i, float tasa, int& dec) {
     if (!strcmp(n, "GLP")) return p * tasa / 1.923f;                                       // propano: USD por galón de 1,92 kg
     return p / 100.0f * tasa / 27.2155f;                                                    // trigo y soya: bushel de 27,2 kg
   }
-  if (c.grupo == G_INDICE) dec = strcmp(n, "COLCAP") ? 0 : 2;
+  if (c.grupo == G_INDICE) dec = 0;   // 2.0.43: sin el COLCAP
   if (c.grupo == G_CACAO) dec = 0;
   return p;
 }
@@ -2351,15 +2418,15 @@ bool armarMensajeBase(int k) {
     int i = k - M_TEMA0; if (i >= nTemas || !temas[i].tit[0]) return false;
     { time_t ya = time(nullptr);                              // 2.0.13: un titular de hace más de un día sale cada tanto
       if (temas[i].desde && ya - temas[i].desde > NOTICIA_VIEJA_H * 3600L && temas[i].visto && ya - temas[i].visto < NOTICIA_VIEJA_CADA_H * 3600L) return false;
-      temas[i].visto = ya; }
+      temas[i].visto = ya; temaMarcarVisto(i); }   // 2.0.43
     char c[240], nom[40]; aMatriz(temas[i].tit, c, sizeof(c)); aMatriz(temas[i].nombre, nom, sizeof(nom));   // 1.6: completo
     if (contieneNombre(c, nom)) snprintf(tx, sizeof(tx), "%s *", c);         // el titular ya lo nombra
     else snprintf(tx, sizeof(tx), "%s: %s *", nom, c);
     if (temas[i].nuevo) {                                     // novedad: su sonido (Claude, MotoGP, F1)
       temas[i].nuevo = false;
       if (strstr(temas[i].nombre, "Claude")) sonidoPendiente = SON_CLAUDE;
-      else if (strstr(temas[i].nombre, "Alonso") || strstr(temas[i].nombre, "Aprilia")) sonidoPendiente = SON_MOTO;
-      else if (strstr(temas[i].nombre, "rmula 1")) sonidoPendiente = SON_F1;
+      else if (strstr(temas[i].nombre, "Alonso") || strstr(temas[i].nombre, "Aprilia") || strstr(temas[i].nombre, "MotoGP")) sonidoPendiente = SON_MOTO;
+      else if (strstr(temas[i].nombre, "rmula 1") || strstr(temas[i].nombre, "Ferrari")) sonidoPendiente = SON_F1;
     }
     parte(tx); return true;
   }
@@ -3253,7 +3320,7 @@ void guardar() {
   p.putString("inflm", servidor.arg("inflm")); p.putString("desemm", servidor.arg("desemm"));
   p.putString("usuram", servidor.arg("usuram")); p.putString("cacrefm", servidor.arg("cacrefm"));
   bool temasOk = true;                             // 2.0.19: la lista de temas va a /temas.txt, no a la NVS
-  if (servidor.hasArg("temas")) { String t = servidor.arg("temas"); temasOk = guardarTemasArchivo(t); if (temasOk) { p.remove("temasb"); p.remove("temas"); } p.putInt("temasv", 21); }   // 2.0: 20 = ya trae los temas del cacao; 2.0.8: 21 = Spotify y streaming aparte
+  if (servidor.hasArg("temas")) { String t = servidor.arg("temas"); temasOk = guardarTemasArchivo(t); if (temasOk) { p.remove("temasb"); p.remove("temas"); } p.putInt("temasv", 22); }   // 2.0.43: 22; 2.0: 20 = ya trae los temas del cacao; 2.0.8: 21 = Spotify y streaming aparte
   p.putString("equipos", servidor.arg("eq")); p.putInt("eqv", 216); p.putString("bluz", servidor.arg("bl")); p.putString("bagua", servidor.arg("ba"));
   p.end();
   // 2.0.19: se comprueba que lo importante quedó guardado (redes y nombres); si la memoria falló, se avisa y no reinicia
