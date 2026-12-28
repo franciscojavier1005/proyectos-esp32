@@ -197,7 +197,7 @@ int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.33:
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.36"
+#define VERSION "2.0.37"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -2853,7 +2853,7 @@ bool avisoAlMomento() {
 // del mensaje (desde su comienzo) o la hora. Antes esperaba a que la matriz volviera a la hora.
 // 2.0.33 (27-dic, como el tablero 2.0.32): todo el año. En Navidad (hasta Reyes, con la casilla de
 // villancicos) suena un villancico; el resto del año rotan Westminster, Arpegio de reloj y Ding-dong; en la
-// siesta (1:30 a 4 p. m. de fábrica) rotan la canción de cuna de Brahms y las campanadas lentas, bajito.
+// siesta (1:30 a 4 p. m. de fábrica) rotan la canción de cuna de Brahms (completa) y la Gymnopédie n.º 1 de Satie, bajito (2.0.37).
 // De noche no sale ni suena. Los botones de Ajustes tocan cualquiera de las cinco, a cualquier hora.
 int cualHora = 0, cualSiesta = 0; String ultimaHoraTocada;
 bool horaEnPunto() {
