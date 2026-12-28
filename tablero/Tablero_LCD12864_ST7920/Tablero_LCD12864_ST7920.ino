@@ -322,7 +322,7 @@ void construirOrden() {
   p(P_FECHA);
   p(P_TUMACO); p(P_DETALLE); p(P_HORAS); p(P_LLUVIA); p(P_DIAS); p(P_CIUDADES);
   // 2. Luna y mareas (con el saber tradicional: sembrar, podar, cosechar, pescar)
-  if (AJ.verCampo) { p(P_LUNA); p(P_ONDA); p(P_OLAS); p(P_MAR); p(P_GUIA); }   // 2.0.42: la ola de ahora, junto a la marea   // 1.9: el estado del mar junto a la marea; 2.0: la onda
+  if (AJ.verCampo) { p(P_LUNA); p(P_ONDA); p(P_MAR); p(P_GUIA); }   // 2.0.45: «Olas ahora» sale siempre tras la marea (ver avanzar)   // 2.0.42: la ola de ahora, junto a la marea   // 1.9: el estado del mar junto a la marea; 2.0: la onda
   // 3. Sismos que pueden afectar a Tumaco (y su impacto)
   if (AJ.verSismos && !tsu) p(P_SISMOS);
   // 1.9 (22-dic): para la familia: versículo, dato curioso, efeméride, frases, historia de
@@ -681,7 +681,9 @@ void llenarMar() {
   if (n >= 2 && AJ.alPuja) filas[nFilas - 1].alarma = true;      // 1.9.9: mar de leva: parpadea y suena
   for (int i = 0; i < N_PUNTOS_MAR; i++) {
     num(mar[i].ola, 1, v, sizeof(v)); if (!isnan(mar[i].ola)) strlcat(v, " m", sizeof(v));
-    if (isnan(mar[i].periodo)) e[0] = 0; else snprintf(e, sizeof(e), "%.0f s", mar[i].periodo);
+    // 2.0.45 (pedido suyo: «no sé qué significa la S»): era el período de la ola en segundos. En 128x64
+    // ya no va aquí (lo dice «Olas ahora»: «cada 7 s»); en las grandes, con su palabra: «cada 7 s»
+    if (isnan(mar[i].periodo) || TAM == 0) e[0] = 0; else snprintf(e, sizeof(e), "cada %.0f s", mar[i].periodo);
     int k = nivelMar(mar[i].ola, mar[i].fondo, mar[i].periodo);
     agregar(TAM == 0 ? mar[i].corto : mar[i].nombre, v, k >= 2 ? COL.rojo : (k == 1 ? COL.ambar : COL.texto), e);
   }
@@ -1260,14 +1262,12 @@ FormaNoticia formaNoticia(const char* texto) {
   FormaNoticia F; char l[8][96]; int y0 = altoCab + 1, libre = H - 3 - y0;
   struct Op { const uint8_t* f; int alto; };
   Op opc[5]; int no = 0;
-  if (TAM == 0 && LETRA_PARRAFO_DELGADA) { opc[no++] = {u8g2_font_helvR14_tf, 17}; opc[no++] = {u8g2_font_helvR12_tf, 15}; opc[no++] = {u8g2_font_helvR10_tf, 13}; opc[no++] = {F_DELGADA, altoLinea}; opc[no++] = {F_DELGADA, 10}; }   // 2.0.29: 0,96 delgada
-#if defined(PANTALLA_ST7920_128x64)
-  // 2.0.35 (pedido suyo: en la LCD unos textos salían muy grandes y otros no): en la LCD todos los
-  // textos van con el mismo tamaño, la negrita de siempre; si no caben en una pantalla, en dos
-  else if (TAM == 0) { opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_TXT, altoLinea}; }
-#else
-  else if (TAM == 0) { opc[no++] = {F_GRANDE, 17}; opc[no++] = {u8g2_font_helvB12_tf, 15}; opc[no++] = {u8g2_font_helvB10_tf, 13}; opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_CHICA, 10}; }
-#endif
+  // 2.0.45 (pedido suyo, 28-dic: la respuesta del reto salía en letra muy grande; «habíamos quedado en
+  // unificar»): en las tres pantallas de 128x64 todos los textos (noticias, reto y su respuesta, textos
+  // de la familia, vías, recordatorio) van con la misma letra, como ya iba la LCD desde la 2.0.35:
+  // negrita en la OLED de 1,3" y la LCD; la delgada en la OLED de 0,96". Si no caben en una pantalla, en dos.
+  // Las cifras grandes (temperatura, inflación, dólar...) no son textos y no cambian.
+  if (TAM == 0) { const uint8_t* base = LETRA_PARRAFO_DELGADA ? F_DELGADA : F_TXT; opc[no++] = {base, altoLinea}; opc[no++] = {base, altoLinea}; }
   else if (TAM == 1) { opc[no++] = {F_GRANDE, 21}; opc[no++] = {u8g2_font_helvB12_tf, 15}; opc[no++] = {u8g2_font_helvB10_tf, 13}; opc[no++] = {F_TXT, altoLinea}; }
   else               { opc[no++] = {F_GRANDE, 30}; opc[no++] = {u8g2_font_helvB18_tf, 24}; opc[no++] = {F_NEG, altoLinea}; opc[no++] = {F_TXT, altoLinea}; }
   // Se elige, de mayor a menor: 1) la que llena la pantalla sin palabra sola abajo;
@@ -1656,17 +1656,28 @@ void llenarEconomia() {
 // La curva une las pleamares y bajamares con media onda de coseno (como se calcula a mano la
 // marea entre dos extremos). Ventana: 4 h atrás y 8 h adelante; el punto late cada medio segundo.
 uint32_t faseOnda = 0;
-// Altura estimada a una hora (segundos locales). Antes del primer extremo guardado, se supone
-// el extremo anterior con la altura del siguiente del mismo tipo (la marea de Tumaco es semidiurna).
+// Altura estimada a una hora (segundos locales). Entre dos extremos guardados, media onda de coseno.
+// 2.0.45 (falla que él vio: la curva no arrancaba desde el borde izquierdo): antes del primer extremo y
+// después del último se siguen suponiendo pleamares y bajamares alternadas con el mismo intervalo y las
+// mismas alturas (la marea de Tumaco es semidiurna), las que hagan falta (hasta 4), así la curva llena
+// la ventana de borde a borde a cualquier hora.
 float alturaMareaEn(long long t) {
   if (nMareas < 2) return NAN;
-  for (int i = -1; i < nMareas - 1; i++) {
-    long long s0, s1; float h0, h1;
-    if (i < 0) { s1 = mareas[0].seg; h1 = mareas[0].altura; s0 = s1 - (mareas[1].seg - mareas[0].seg); h0 = mareas[1].altura; }
-    else { s0 = mareas[i].seg; h0 = mareas[i].altura; s1 = mareas[i + 1].seg; h1 = mareas[i + 1].altura; }
+  for (int i = 0; i < nMareas - 1; i++) {
+    long long s0 = mareas[i].seg, s1 = mareas[i + 1].seg; float h0 = mareas[i].altura, h1 = mareas[i + 1].altura;
     if (t >= s0 && t <= s1 && s1 > s0) { float f = (float)(t - s0) / (float)(s1 - s0); return h0 + (h1 - h0) * (1 - cosf(3.14159f * f)) / 2; }
   }
-  return NAN;
+  bool antes = t < mareas[0].seg;
+  const Extremo& A = antes ? mareas[0] : mareas[nMareas - 1];      // el extremo guardado del borde
+  const Extremo& B = antes ? mareas[1] : mareas[nMareas - 2];      // su vecino (el otro tipo)
+  long long T = antes ? (B.seg - A.seg) : (A.seg - B.seg); if (T <= 0) return NAN;
+  long long d = antes ? (A.seg - t) : (t - A.seg);
+  long k = (long)(d / T) + 1; if (k > 4) return NAN;                // tramos supuestos desde el borde
+  // extremo j (0 = A): alturas alternadas A, B, A, B...
+  float hCerca = ((k - 1) % 2 == 0) ? A.altura : B.altura, hLejos = (k % 2 == 0) ? A.altura : B.altura;
+  long long sCerca = antes ? A.seg - (k - 1) * T : A.seg + (k - 1) * T;
+  float f = (float)(antes ? (sCerca - t) : (t - sCerca)) / (float)T;   // 0 en el cercano, 1 en el lejano
+  return hCerca + (hLejos - hCerca) * (1 - cosf(3.14159f * f)) / 2;
 }
 bool hayOnda() { long long a = ahoraLocal(); return a && !isnan(alturaMareaEn(a)); }
 void dibujarOnda() {
@@ -1773,12 +1784,12 @@ void dibujarOlas() {
   int x0 = 2, x1 = xC - (TAM == 0 ? 5 : 10), yA = top + 3, yB = H - 3;
   if (x1 - x0 < 20) return;
   int alto = yB - yA;
-  int amp = est == 3 ? alto * 42 / 100 : est == 2 ? alto * 28 / 100 : est == 1 ? alto * 14 / 100 : alto * 12 / 100;
+  int amp = est == 3 ? alto * 42 / 100 : est == 2 ? alto * 28 / 100 : est == 1 ? alto * 18 / 100 : alto * 12 / 100;   // 2.0.45: picado, olitas más visibles
   if (amp < 1) amp = 1;
   int lam = est == 3 ? (x1 - x0) * 7 / 10 : est == 2 ? (x1 - x0) / 2 : est == 1 ? (TAM == 0 ? 8 : 14) : (x1 - x0);
   if (lam < 6) lam = 6;
   int paso = est == 0 ? 1 : (lam / 6 + 1);                       // en calma se mueve despacio
-  int yM = est == 0 ? yA + (yB - yA) / 2 : yB - amp - (TAM == 0 ? 3 : 6);   // nivel medio del agua (en calma, a media altura)
+  int yM = est <= 1 ? yA + (yB - yA) * 45 / 100 : yB - amp - (TAM == 0 ? 3 : 6);   // nivel medio del agua (en calma y picado, a media altura: 2.0.45, sin el hueco de arriba)
   uint16_t cO = ES_COLOR ? COL.azul : 1;
   int yPrev = -1;
   for (int x = x0; x <= x1; x++) {
@@ -2813,6 +2824,15 @@ void siguientePaso() {
   // 2.0.32 (27-dic, pedido suyo): el clima de Tumaco y la marea salen al menos cada 5 minutos, y el
   // dólar y el cacao cada 10, intercalados en la vuelta (la pantalla que tocaba sale después).
   // Nunca dos de estas seguidas, ni de noche, ni en vez del reto o de la pantalla de conexión.
+  // 2.0.45 (pedido suyo: no vio la pantalla de la ola): «Olas ahora» sale siempre justo después de
+  // «Marea ahora», también cuando la marea se repite cada 5 minutos (antes salía una vez por vuelta)
+  static bool olasTras = false;
+  if (olasTras && pasoActual.pag != P_OLAS && !modoNocturno() && pasoActual.pag != P_INFO && !estabaEnInfo &&
+      !(pasoActual.pag == P_FAMILIA && (pasoActual.arg == FAM_RETO || pasoActual.arg == FAM_N))) {
+    Paso q = {P_OLAS, 0}; int n = subpantallas(q);
+    if (n > 0) { pasoActual = q; subActual = 0; subTotal = n; posOrden = (posOrden + nOrden - 1) % nOrden; }
+  }
+  olasTras = false;
   {
     struct Rec { uint8_t pag; uint32_t ms; };
     static const Rec REC[] = {{P_TUMACO, 5UL * 60000UL}, {P_ONDA, 5UL * 60000UL}, {P_DOLAREURO, 10UL * 60000UL}, {P_CACAO, 10UL * 60000UL}};
@@ -2829,6 +2849,7 @@ void siguientePaso() {
     ultimaFueRepetida = repetida;
     for (int r = 0; r < 4; r++) if (pasoActual.pag == REC[r].pag) ult[r] = millis() | 1;
   }
+  if (pasoActual.pag == P_ONDA) olasTras = true;   // 2.0.45: la ola va enseguida de la marea
   // 1.4: sin Wi-Fi, cada vuelta empieza mostrando el estado de la conexión
   if (!WiFi.isConnected() && redLista && !estabaEnInfo && posOrden <= antes) {   // 1.9.7: antes de la 1.ª conexión, sin mostrar el proceso
     pasoActual = {P_INFO, 0}; subActual = 0; subTotal = 1; posOrden = nOrden - 1;

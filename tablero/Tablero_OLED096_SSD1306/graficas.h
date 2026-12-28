@@ -176,15 +176,21 @@ static void dibujarViento() {
     dsp.fillTriangle(x1, y1, x1 - (int)(dx * pta + dy * an), y1 - (int)(dy * pta - dx * an), x1 - (int)(dx * pta - dy * an), y1 - (int)(dy * pta + dx * an), COL.ambar);
   }
   int xt = cx + r + (TAM == 0 ? 6 : 14); char v[24];
-  int aG = altoFuente(TAM == 0 ? F_GRANDE : F_ENORME);
-  int y = top + aG + (TAM == 0 ? 2 : 12);
-  num(clima.viento, 0, v, sizeof v); texto(xt, y, v, COL.texto);
+  // 2.0.45 (falla vista en los pantallazos: «brisa suave» quedaba cortada abajo): las líneas se reparten
+  // en el alto que queda; la presión sale solo si cabe entera (en 128x64 va en la pantalla de detalle)
+  const uint8_t* fN = TAM == 0 ? F_GRANDE : F_ENORME; const uint8_t* fL = TAM == 0 ? F_CHICA : F_TXT;
+  int aG = altoFuente(fN), aL = altoFuente(fL);
+  int y = top + aG + (TAM == 0 ? 3 : 12);
+  num(clima.viento, 0, v, sizeof v); fuente(fN); texto(xt, y, v, COL.texto);
   int xk = xt + ancho(v) + 3; fuente(F_CHICA); texto(xk, y, "km/h", COL.tenue);
-  int paso = aC + (TAM == 0 ? 2 : 10);
-  fuente(TAM == 0 ? F_CHICA : F_TXT);
-  y += paso; if (!calma) { char d[24]; snprintf(d, sizeof d, "del %s", rumboLargo(puntoCardinal(clima.vientoDir))); texto(xt, y, d, COL.texto); }
-  y += paso; texto(xt, y, nombreViento(clima.viento), clima.viento >= 39 ? COL.rojo : (clima.viento >= 20 ? COL.ambar : COL.verde));
-  if (!isnan(clima.presion)) { y += paso; num(clima.presion, 0, v, sizeof v); strlcat(v, " hPa", sizeof v); fuente(TAM == 0 ? F_CHICA : F_TXT); texto(xt, y, v, COL.tenue); }
+  const char* lin[3]; uint16_t col[3]; int nl = 0; char d[24], pr[16];
+  if (!calma) { snprintf(d, sizeof d, "del %s", rumboLargo(puntoCardinal(clima.vientoDir))); lin[nl] = d; col[nl++] = COL.texto; }
+  lin[nl] = nombreViento(clima.viento); col[nl++] = clima.viento >= 39 ? COL.rojo : (clima.viento >= 20 ? COL.ambar : COL.verde);
+  int abajo = H - 3, paso = aL + (TAM == 0 ? 2 : 10);
+  if (!isnan(clima.presion) && y + (nl + 1) * paso <= abajo) { num(clima.presion, 0, pr, sizeof pr); strlcat(pr, " hPa", sizeof pr); lin[nl] = pr; col[nl++] = COL.tenue; }
+  if (y + nl * paso > abajo) paso = (abajo - y) / nl;               // nunca más abajo del borde
+  fuente(fL);
+  for (int i = 0; i < nl; i++) { y += paso; texto(xt, y, lin[i], col[i]); }
 }
 
 // 2.0.42: una gorra (copa y visera) que sube y baja un poco; y = base de la visera
