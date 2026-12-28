@@ -821,6 +821,73 @@ bool bajarFichaje() {
   return true;
 }
 
+// 2.0.44 (28-dic-2026, pedido suyo): las vías Pasto–Tumaco y Cali–Popayán–Pasto.
+// 1) La tabla oficial "Estado de las vías" de la Policía Nacional, completa (las 4 primeras páginas, las
+//    más recientes). Quedan las filas de Nariño, Cauca y Valle de esas vías que siguen vigentes.
+// 2) Google Noticias, últimas 24 h, para lo que la tabla todavía no trae (sale con asterisco).
+// Lo visto se recuerda en la memoria de trabajo (no en la flash, que está casi llena): tras un corte de
+// luz, la primera lectura solo memoriza, así no se repiten avisos viejos.
+#define MAX_VIAS 4
+struct NovedadVia { Titular t; bool grave; uint32_t h; };
+NovedadVia vias[MAX_VIAS]; int nVias = 0; bool viasLeidas = false; EstadoFuente fVias;
+uint32_t viasAvisadas[8]; int nViasAvisadas = 0;
+Titular viaNoticia; bool hayViaNoticia = false, viaNotLeida = false; uint32_t viaNotHash = 0; EstadoFuente fViaNot;
+static uint32_t hashTexto(const char* s) { uint32_t h = 2166136261u; for (const char* p = s; *p; p++) { h ^= (uint8_t)*p; h *= 16777619u; } return h; }
+bool bajarViasPolicia() {
+  static LectorTabla L; NovedadVia nuevas[MAX_VIAS]; int n = 0; bool leyo = false;
+  long long a = ahoraLocal(); long hoy = a > 0 ? (long)(a / 86400) : 0;
+  int iVia = 0, iDep = 1, iSec = 2, iCond = 4, iMot = 5, iIni = 7, iFin = 8, iIndef = 9;   // orden de la página; la cabecera lo confirma
+  for (int pag = 0; pag < 4 && n < MAX_VIAS; pag++) {
+    WiFiClientSecure cli; HTTPClient http;
+    String url = String(URL_VIAS_POLICIA) + (pag ? "?page=" + String(pag) : String(""));
+    if (!abrir(http, cli, url)) { if (!pag) { marcar(fVias, false); return false; } break; }
+    Stream& st = http.getStream(); L.reiniciar(); uint32_t t0 = millis(); size_t leidos = 0; uint8_t b[256]; int filas = 0;
+    while (millis() - t0 < 20000 && leidos < 600000 && n < MAX_VIAS) {
+      int d = st.available(); if (d <= 0) { if (!http.connected()) break; delay(2); continue; }
+      int k = st.readBytes(b, d > 256 ? 256 : d); leidos += k;
+      for (int j = 0; j < k && n < MAX_VIAS; j++) if (L.alimentar((char)b[j])) {
+        if (L.filaCab) {                               // la cabecera dice en qué columna va cada cosa
+          for (int c = 0; c < L.nc; c++) { const char* h = L.celdas[c];
+            if (!strcmp(h, "Vía") || !strcmp(h, "Via")) iVia = c; else if (strstr(h, "Departamento")) iDep = c; else if (strstr(h, "Sector")) iSec = c;
+            else if (strstr(h, "Condici")) iCond = c; else if (strstr(h, "Motivo")) iMot = c; else if (strstr(h, "Inicio")) iIni = c;
+            else if (strstr(h, "Fin ")) iFin = c; else if (strstr(h, "indefinido")) iIndef = c; }
+          continue;
+        }
+        filas++;
+        int mx = iVia; for (int q : {iDep, iSec, iCond, iMot, iIni}) if (q > mx) mx = q; if (L.nc <= mx) continue;
+        char lugar[240]; snprintf(lugar, sizeof lugar, "%s %s", L.celdas[iVia], L.celdas[iSec]);
+        if (!esViaSuya(L.celdas[iDep], lugar)) continue;
+        long fin = iFin < L.nc ? diaDeFechaVia(L.celdas[iFin]) : -1, ini = diaDeFechaVia(L.celdas[iIni]);
+        bool indef = iIndef < L.nc && contieneSinMayus(L.celdas[iIndef], "s");
+        if (hoy > 0 && fin >= 0 && fin < hoy) continue;                            // ya terminó
+        if (hoy > 0 && fin < 0 && !indef && ini >= 0 && hoy - ini > 30) continue;   // vieja y sin fecha de fin
+        NovedadVia& v = nuevas[n];
+        textoVia(L.celdas[iCond], L.celdas[iVia], L.celdas[iSec], L.celdas[iMot], v.t.texto, sizeof v.t.texto);
+        snprintf(v.t.fuente, sizeof v.t.fuente, "Policía");
+        v.grave = viaGrave(L.celdas[iCond], L.celdas[iMot]); v.h = hashTexto(v.t.texto);
+        bool rep = false; for (int q = 0; q < n; q++) if (nuevas[q].h == v.h) rep = true;
+        if (!rep) n++;
+      }
+    }
+    http.end(); leyo = leyo || filas > 0;
+    if (!filas) break;                                 // página vacía: no hay más
+  }
+  if (!leyo) { marcar(fVias, false); return false; }
+  nVias = n; for (int i = 0; i < n; i++) vias[i] = nuevas[i];
+  marcar(fVias, true);
+  Serial.printf("[Vías] %d novedades en sus vías\n", n);
+  return true;
+}
+bool bajarViaNoticia() {
+  char q[800]; codificarUrl(BUSQ_VIAS, q, sizeof(q));
+  String url = String("https://news.google.com/rss/search?q=") + q + "+when:24h&hl=es-419&gl=CO&ceid=CO:es-419";
+  Titular t; t.texto[0] = 0; t.fuente[0] = 0;
+  hayViaNoticia = bajarPrimerTitular(url, t) && t.texto[0];
+  if (hayViaNoticia) { viaNoticia = t; size_t k = strlen(viaNoticia.fuente); if (k + 1 < sizeof viaNoticia.fuente) { viaNoticia.fuente[k] = '*'; viaNoticia.fuente[k + 1] = 0; } }
+  marcar(fViaNot, true);
+  return true;
+}
+
 // ----------- lluvia acumulada de los últimos 7 días en la ciudad (1.4) -----------
 float lluvia7 = NAN; EstadoFuente fLluvia7;
 // 1.4: lluvia de cada uno de los últimos días (el último es ayer)

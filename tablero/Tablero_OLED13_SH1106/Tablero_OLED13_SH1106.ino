@@ -37,7 +37,7 @@
 // y dibujarPaso(const Paso&...) necesita conocer Paso.
 enum Pag { P_DIVISAS, P_TUMACO, P_DETALLE, P_HORAS, P_DIAS, P_CIUDADES, P_CRIPTO, P_MATERIAS,
            P_ACCIONES, P_SISMOS, P_LUNA, P_GUIA, P_NOTICIA, P_DOLAR, P_ECONOMIA, P_ALERTA, P_ALERTA2, P_INFO, P_SEMANA, P_INDICES, P_LLUVIA, P_CACAO, P_BUSQ, P_FECHA, P_RELOJ, P_NOCHE,
-           P_MAR, P_SALUDO, P_FAMILIA, P_RECORDAR, P_MUNDO, P_ONDA, P_DOLAREURO, P_OLAS };   // 2.0.42: P_OLAS = la ola de ahora dibujada   // 2.0.35: el dólar TRM y el euro en cuadros   // 2.0: hora en el mundo y la onda de la marea   // 1.9: estado del mar, saludo, textos del día, recordatorio de la noche   // 1.6: P_RELOJ y P_NOCHE = modo noche   // 1.5: P_FECHA = hoy, con el día de la semana y el festivo   // 1.4 (20-dic): cacao aparte; P_BUSQ = Última hora, Colombia gana, Cedenar, Aguas
+           P_MAR, P_SALUDO, P_FAMILIA, P_RECORDAR, P_MUNDO, P_ONDA, P_DOLAREURO, P_OLAS, P_VIAS };   // 2.0.44: P_VIAS = novedades de las vías Pasto–Tumaco y Cali–Pasto   // 2.0.42: P_OLAS = la ola de ahora dibujada   // 2.0.35: el dólar TRM y el euro en cuadros   // 2.0: hora en el mundo y la onda de la marea   // 1.9: estado del mar, saludo, textos del día, recordatorio de la noche   // 1.6: P_RELOJ y P_NOCHE = modo noche   // 1.5: P_FECHA = hoy, con el día de la semana y el festivo   // 1.4 (20-dic): cacao aparte; P_BUSQ = Última hora, Colombia gana, Cedenar, Aguas
 struct Paso { uint8_t pag; uint8_t arg; };
 int lineasPag = 0, capacidadPag = 0;              // 2.0.35: cuánto texto tiene la pantalla de texto que se dibujó
 // 1.9: categorías de los textos del día para la familia (P_FAMILIA, arg = categoría)
@@ -342,6 +342,7 @@ void construirOrden() {
   for (int i = 0; AJ.verNoticias && i < AJ.nTemas; i++) if (esDeporte(AJ.temas[i].nombre)) p(P_NOTICIA, i);
   p(P_BUSQ, 0);
   for (int i = 0; AJ.verNoticias && i < AJ.nTemas; i++) if (!esDeporte(AJ.temas[i].nombre)) p(P_NOTICIA, i);
+  p(P_VIAS);                                       // 2.0.44: las vías, solo si hay novedad
   p(P_BUSQ, 1); p(P_BUSQ, 2);
 }
 
@@ -548,8 +549,8 @@ static void cuadroValor(int y0, int h, const char* et, float v, int tend, float 
   char t[24]; const uint8_t* fv = F_TXT;
   const uint8_t* cand[] = {F_ENORME, F_GRANDE, u8g2_font_helvB12_tf, u8g2_font_helvB10_tf, F_TXT};
   bool listo = false;
-  // 2.0.42 (pedido suyo): en los cuadros, el valor redondo, sin decimales («para saber cuánto toca pagar»)
-  for (auto f : cand) { if (isnan(v)) snprintf(t, sizeof(t), "--"); else { num(v, 0, t, sizeof(t)); conPesos(t, sizeof(t)); }
+  // 2.0.44 (pedido suyo, 28-dic): en los cuadros, el valor con sus dos decimales (en la 2.0.42 iba redondo)
+  for (auto f : cand) { if (isnan(v)) snprintf(t, sizeof(t), "--"); else { num(v, 2, t, sizeof(t)); conPesos(t, sizeof(t)); }
     fuente(f); if (ancho(t) <= libre && u8f.getFontAscent() <= h - 4) { fv = f; listo = true; break; } }
   (void)listo;
   fuente(fv); int aV = u8f.getFontAscent();
@@ -1235,6 +1236,19 @@ int paginasBusq(int k) {
 }
 void dibujarTitular(const char* titulo, const Titular& t, int sub, bool parpadea);
 void dibujarBusq(int k, int sub) { dibujarTitular(tituloBusq(k), busq[k], sub, k == 0); }
+// 2.0.44 (pedido suyo): novedades de las vías Pasto–Tumaco y Cali–Popayán–Pasto. Primero las de la tabla
+// oficial (Policía), las graves con el título parpadeando; al final la noticia de las últimas 24 h (con *).
+// Sin novedades, la pantalla no sale.
+int nItemsVias() { return nVias + (hayViaNoticia ? 1 : 0); }
+const Titular& itemVia(int i) { return i < nVias ? vias[i].t : viaNoticia; }
+int paginasVias() { int t = 0; for (int i = 0; i < nItemsVias(); i++) t += formaNoticia(itemVia(i).texto).paginas; return t; }
+void dibujarVias(int sub) {
+  for (int i = 0; i < nItemsVias(); i++) {
+    int p = formaNoticia(itemVia(i).texto).paginas;
+    if (sub < p) { dibujarTitular("Vías", itemVia(i), sub, i < nVias && vias[i].grave); return; }
+    sub -= p;
+  }
+}
 bool faseParpadeo = false;                       // cambia cada 0,5 s (alertas y Última hora)
 // ---------- Forma de un titular (noticias y última hora) ----------
 // 1.8: se usa la letra más grande con la que el titular llena la pantalla sin renglones vacíos:
@@ -2173,6 +2187,7 @@ int subpantallas(const Paso& s) {
     case P_RECORDAR: { if (!horaRecordatorio()) return 0; char b[200]; textoRecordatorio(b, sizeof b); return formaNoticia(b).paginas; }
     case P_MUNDO:    llenarMundo(); return nFilas ? (TAM == 0 ? 1 : subpantallasFilas()) : 0;   // 2.0; 2.0.32: en 128x64, una tabla
     case P_OLAS:     return puntoMarRep() >= 0 ? 1 : 0;                           // 2.0.42
+    case P_VIAS:     return paginasVias();                                         // 2.0.44
     case P_ONDA:     return hayOnda() ? 1 : 0;                                   // 2.0
     default:         return 1;
   }
@@ -2251,6 +2266,7 @@ void dibujarPaso(const Paso& s, int sub) {
     case P_MAR:      llenarMar(); dibujarFilas(TAM == 0 ? "Mar: olas" : "Estado del mar", COL.azul, sub); break;   // 1.9
     case P_MUNDO:    if (TAM == 0) { dibujarMundoTabla(); break; }   // 2.0.32: tabla en una pantalla
                      llenarMundo(); dibujarFilas("La hora en el mundo", COL.verde, sub); break;   // 2.0
+    case P_VIAS:     dibujarVias(sub); break;                                                                                 // 2.0.44
     case P_OLAS:     dibujarOlas(); break;                                                                                    // 2.0.42
     case P_ONDA:     dibujarOnda(); break;                                                                                    // 2.0
     case P_SALUDO:   dibujarSaludo(); break;
@@ -2268,7 +2284,7 @@ void dibujarPaso(const Paso& s, int sub) {
 enum Tarea { T_SISMOS, T_CLIMA, T_TRM, T_MONEDAS, T_CRIPTO, T_ORO, T_PLATA, T_PLATINO, T_CIUDADES, T_MAREA,
              T_MATERIA0, T_MATERIA1, T_MATERIA2, T_MATERIA3, T_MATERIA4, T_MATERIA5, T_MATERIA6, T_MATERIA7, T_MATERIA8, T_MATERIA9,
              T_MATERIA10, T_MATERIA11, T_MATERIA12, T_IMPACTO,
-             T_DOLAR, T_TSUNAMI, T_F1, T_LLUVIA7, T_TASAS, T_MAR, T_EFE, T_VERSO, T_BUSQ0, T_BUSQ1, T_BUSQ2, T_BUSQ3, T_FICHAJE, T_GOL0, T_ACCION0 = T_GOL0 + MAX_EQUIPOS,
+             T_DOLAR, T_TSUNAMI, T_F1, T_LLUVIA7, T_TASAS, T_MAR, T_EFE, T_VERSO, T_BUSQ0, T_BUSQ1, T_BUSQ2, T_BUSQ3, T_FICHAJE, T_VIAS, T_VIANOT, T_GOL0, T_ACCION0 = T_GOL0 + MAX_EQUIPOS,
              T_TEMA0 = T_ACCION0 + MAX_ACCIONES, T_TOTAL = T_TEMA0 + MAX_TEMAS };
 uint32_t ultimo[T_TOTAL]; bool hecho[T_TOTAL];
 bool logrado[T_TOTAL];                              // 1.8: la tarea ya bajó datos bien al menos una vez
@@ -2285,6 +2301,7 @@ uint32_t intervaloMin(int t) {
     case T_IMPACTO: return 30;  // 1.4 (20-dic): noticias del impacto de un sismo fuerte   // 1.4: usura, libranza y CDT (Superfinanciera), cada 6 h
     case T_BUSQ0: case T_BUSQ1: case T_BUSQ2: case T_BUSQ3: return 15;
     case T_FICHAJE: return 30;   // 2.0.5
+    case T_VIAS: return 30; case T_VIANOT: return 20;   // 2.0.44: las vías
     default:
       if (t >= T_GOL0 && t < T_GOL0 + MAX_EQUIPOS) return partidoCerca(t - T_GOL0) ? 1 : 30;   // en partido, cada minuto
       return t < T_TEMA0 ? 15 : 30;      // Yahoo cada 15 min, noticias cada 30
@@ -2304,6 +2321,7 @@ bool tareaActiva(int t) {
   if (t >= T_BUSQ0 && t <= T_BUSQ3) return AJ.alUltima && AJ.busqConsulta[t - T_BUSQ0].length() > 0;
   if (t == T_F1) return AJ.alF1 && AJ.f1Equipo.length() > 0;
   if (t == T_FICHAJE) return fichajesActivos();   // 2.0.5: hasta que arranque la Liga
+  if (t == T_VIAS || t == T_VIANOT) return true;     // 2.0.44: las vías, de día y de noche
   if (t >= T_GOL0 && t < T_GOL0 + MAX_EQUIPOS) return AJ.alGoles && t - T_GOL0 < AJ.nEquipos;
   if (t >= T_TEMA0) return AJ.verNoticias && t - T_TEMA0 < AJ.nTemas;
   // 1.8: fuera del horario no se piden cotizaciones, salvo una vez si aún no hay ninguna
@@ -2331,6 +2349,8 @@ bool ejecutar(int t) {
   if (t >= T_BUSQ0 && t <= T_BUSQ3) { bool ok = bajarBusqueda(t - T_BUSQ0); if (ok) revisarBusqueda(t - T_BUSQ0); return ok; }
   if (t == T_F1) { bool ok = bajarF1(); if (ok) revisarF1(); return ok; }
   if (t == T_FICHAJE) { bool ok = bajarFichaje(); if (ok) revisarFichaje(); return ok; }
+  if (t == T_VIAS) { bool ok = bajarViasPolicia(); if (ok) revisarVias(); return ok; }      // 2.0.44
+  if (t == T_VIANOT) { bool ok = bajarViaNoticia(); if (ok) revisarViaNoticia(); return ok; }
   if (t >= T_GOL0 && t < T_GOL0 + MAX_EQUIPOS) { bool ok = bajarGoles(t - T_GOL0); if (ok) revisarGoles(t - T_GOL0); return ok; }
   if (t == T_IMPACTO) return bajarImpacto();
   if (t >= T_MATERIA0 && t <= T_MATERIA12) return bajarYahoo(MATERIAS_SIMB[t - T_MATERIA0], materia[t - T_MATERIA0]);
@@ -2739,7 +2759,7 @@ void ahorroTick() {
 // 4 = números que suben (precios). En la LCD 12864, siempre por mitades (3).
 int tipoTransicion(const Paso& s) {
   switch (s.pag) {
-    case P_NOTICIA: case P_BUSQ: case P_FAMILIA: case P_RECORDAR: case P_SALUDO: return 1;
+    case P_NOTICIA: case P_BUSQ: case P_FAMILIA: case P_RECORDAR: case P_SALUDO: case P_VIAS: return 1;
     case P_DIVISAS: case P_CRIPTO: case P_MATERIAS: case P_ACCIONES: case P_INDICES: case P_CACAO:
     case P_ECONOMIA: case P_DOLAR: case P_SEMANA: return 4;
     default: return 2;

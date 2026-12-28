@@ -1,5 +1,5 @@
 // =====================================================================
-//  VERSIÓN 2.0.43 PARA: OLED de 0,96" (controlador SSD1306)
+//  VERSIÓN 2.0.44 PARA: OLED de 0,96" (controlador SSD1306)
 //  Ya viene lista para esta pantalla: no hay que cambiar ninguna línea de PANTALLA_.
 //  Si usa otra pantalla, cargue la carpeta que lleva su nombre.
 // =====================================================================
@@ -11,7 +11,7 @@
 // =====================================================================
 #pragma once
 
-#define VERSION        "2.0.43"
+#define VERSION        "2.0.44"
 #define VERSION_FECHA  "28-dic-2026"   // 1.7: sale en la pantalla de arranque junto con la versión   // súbala (1.2, 1.3...) cada vez que publique una versión nueva en GitHub
 
 // ---------------------------------------------------------------------
@@ -318,6 +318,11 @@
 // diciembre al arranque (la Dimayor anunció la 2027-I para el 23 y 24 de enero). Liga II: del 10 de
 // junio a mediados de julio (fecha aproximada: cámbiela en Ajustes cuando la Dimayor la anuncie).
 #define FICHAJES_VENTANAS_DEF "01-12 al 23-01, 10-06 al 12-07"
+// 2.0.44 (28-dic-2026, pedido suyo): las vías Pasto–Tumaco y Cali–Popayán–Pasto. Fuente oficial: la tabla
+// "Estado de las vías" de la Policía Nacional; y las noticias de las últimas 24 h (con asterisco), que
+// avisan lo que la tabla todavía no trae. La pantalla Vías sale solo si hay alguna novedad.
+#define URL_VIAS_POLICIA   "https://www.policia.gov.co/estado-de-las-vias"
+#define BUSQ_VIAS          "(\"vía Pasto Tumaco\" OR \"vía Tumaco Pasto\" OR \"vía al mar\" OR \"vía Cali Pasto\" OR \"vía Pasto Popayán\" OR \"vía Popayán Pasto\" OR Panamericana) (derrumbe OR deslizamiento OR cierre OR explosión OR atentado OR bloqueo OR \"paso restringido\") (Nariño OR Cauca OR Tumaco)"
 #define FICHAJES_BUSQ      "\"América de Cali\" (fichaje OR refuerzo OR contratación OR \"nuevo jugador\" OR firmó OR \"llega al América\" OR \"nuevo técnico\")"
 // 2.0.5: nombres de la casa. El repositorio es PÚBLICO: el código no lleva nombres de nadie; el saludo
 // es «¡Buenos días, familia!» y los textos dicen «el niño» y «la mascota». Si un día se quieren

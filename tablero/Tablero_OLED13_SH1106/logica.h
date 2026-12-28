@@ -1316,3 +1316,119 @@ static inline bool buscarEnManifiesto(const char* man, const char* pantalla, lon
   }
   return false;
 }
+
+// =====================================================================
+// 2.0.44 (28-dic-2026, pedido suyo): vías Pasto–Tumaco y Cali–Popayán–Pasto
+// Tabla "Estado de las vías" de la Policía Nacional (policia.gov.co, oficial), la misma de la matriz 2.0.40.
+// =====================================================================
+// Lee el HTML letra por letra: cada <tr> es una fila y cada <td>/<th> una celda; deja el texto de
+// cada celda sin etiquetas, con los espacios juntos y las entidades básicas (&nbsp; &amp;) cambiadas.
+struct LectorTabla {
+  char celdas[12][110]; uint8_t nc; uint8_t lc; bool enCelda, enTag, enEnt, cabecera, filaCab;
+  char tag[12]; uint8_t nt; bool tagFin; char ent[10]; uint8_t ne;
+  void reiniciar() { nc = 0; lc = 0; enCelda = enTag = enEnt = cabecera = filaCab = tagFin = false; nt = ne = 0; }
+  void letra(char c) {
+    if (!enCelda || nc >= 12) return;
+    char* b = celdas[nc];
+    if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    if (c == ' ' && (lc == 0 || b[lc - 1] == ' ')) return;
+    if (lc < sizeof(celdas[0]) - 1) { b[lc++] = c; b[lc] = 0; }
+  }
+  void cerrarCelda() { if (!enCelda) return; enCelda = false; if (nc < 12) { while (lc && celdas[nc][lc - 1] == ' ') celdas[nc][--lc] = 0; nc++; } lc = 0; }
+  // Devuelve true al terminar una fila (</tr>): sus celdas quedan en celdas[0..nc-1]; filaCab = era de <th>
+  bool alimentar(char c) {
+    if (enTag) {
+      if (c == '>') {
+        enTag = false; tag[nt] = 0;
+        for (uint8_t i = 0; i < nt; i++) if (tag[i] >= 'A' && tag[i] <= 'Z') tag[i] += 32;
+        if (!strcmp(tag, "tr")) { nc = 0; lc = 0; enCelda = false; cabecera = false; }
+        else if (!strcmp(tag, "td") || !strcmp(tag, "th")) { cerrarCelda(); if (nc < 12) { enCelda = true; lc = 0; celdas[nc][0] = 0; if (tag[1] == 'h') cabecera = true; } }
+        else if (!strcmp(tag, "/td") || !strcmp(tag, "/th")) cerrarCelda();
+        else if (!strcmp(tag, "br") || !strcmp(tag, "br/") || !strcmp(tag, "/p") || !strcmp(tag, "/div")) letra(' ');
+        else if (!strcmp(tag, "/tr")) { cerrarCelda(); filaCab = cabecera; return nc > 0; }
+        return false;
+      }
+      if (nt == 0 && c == ' ') return false;
+      if (c == ' ' || c == '\n' || c == '\t' || c == '\r') { if (nt) tagFin = true; return false; }
+      if (!tagFin && nt < sizeof(tag) - 1) tag[nt++] = c;
+      return false;
+    }
+    if (enEnt) {
+      if (c == ';' || ne >= sizeof(ent) - 1) {
+        enEnt = false; ent[ne] = 0;
+        if (!strcmp(ent, "nbsp")) letra(' '); else if (!strcmp(ent, "amp")) letra('&'); else if (!strcmp(ent, "quot")) letra('"');
+        else if (!strcmp(ent, "#039") || !strcmp(ent, "#39")) letra('\'');
+        else if (!strcmp(ent, "ndash") || !strcmp(ent, "mdash") || !strcmp(ent, "#8211")) letra('-');
+        return false;
+      }
+      ent[ne++] = c; return false;
+    }
+    if (c == '<') { enTag = true; nt = 0; tagFin = false; return false; }
+    if (c == '&') { enEnt = true; ne = 0; return false; }
+    letra(c); return false;
+  }
+};
+// "Mon, 06/04/2026 - 12:00" -> días desde 1970 (o -1 si no trae fecha)
+static inline long diaDeFechaVia(const char* t) {
+  for (const char* p = t; *p; p++) {
+    if (isdigit((unsigned char)p[0]) && isdigit((unsigned char)p[1]) && p[2] == '/' && isdigit((unsigned char)p[3]) && isdigit((unsigned char)p[4]) && p[5] == '/') {
+      int d = atoi(p), m = atoi(p + 3), a = atoi(p + 6);
+      if (d >= 1 && d <= 31 && m >= 1 && m <= 12 && a >= 2000 && a < 2100) return diasCivil(a, m, d);
+    }
+  }
+  return -1;
+}
+static inline bool contieneSinMayus(const char* t, const char* q) {
+  size_t L = strlen(q);
+  for (const char* p = t; *p; p++) { size_t i = 0; while (i < L && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)q[i])) i++; if (i == L) return true; }
+  return false;
+}
+// ¿Es de las vías Pasto–Tumaco (Ruta 10) o Cali–Popayán–Pasto (Panamericana, Ruta 25)? Por sus lugares.
+static inline bool esViaSuya(const char* departamento, const char* texto) {
+  if (!contieneSinMayus(departamento, "nari") && !contieneSinMayus(departamento, "cauca") && !contieneSinMayus(departamento, "valle")) return false;
+  static const char* LUGARES[] = {"Tumaco", "Junín", "Junin", "Ricaurte", "Altaquer", "Llorente", "Espriella", "Pedregal", "Túquerres", "Tuquerres",
+    "Mallama", "Diviso", "Chucunés", "Chucunes", "Popayán", "Popayan", "Mojarras", "Rosas", "El Bordo", "Patía", "Patia", "Remolino", "Chachagüí", "Chachagui", "Daza",
+    "Panamericana", "Santander de Quilichao", "Piendamó", "Piendamo", "Jamundí", "Jamundi", "Ruta 25", "Ruta 10", "2501", "2502", "2503", "1001", "1002"};
+  for (const char* l : LUGARES) if (contieneSinMayus(texto, l)) return true;
+  return false;
+}
+// Grave = cierre total, o derrumbe, explosión, ataque, bloqueo... (sale como aviso que interrumpe)
+static inline bool viaGrave(const char* cond, const char* motivo) {
+  if (contieneSinMayus(cond, "total")) return true;
+  static const char* GRAVES[] = {"derrumbe", "desliz", "explos", "atent", "ataque", "orden p", "bloqueo", "manifest", "paro armado", "paro camp", "paro nac", "paro de ", "accidente", "remoci", "hundim", "pérdida de banca", "perdida de banca"};
+  for (const char* k : GRAVES)
+    if (contieneSinMayus(motivo, k) || contieneSinMayus(cond, k)) return true;
+  return false;
+}
+// Un texto todo en mayúsculas (la tabla viene así a veces) pasa a "Así se lee": con titulo = true, cada
+// palabra con mayúscula inicial (lugares); si no, solo la primera (condición y motivo). Incluye Á É Í Ó Ú Ñ.
+static inline void suavizarMayus(char* s, bool titulo) {
+  bool hayMin = false; for (char* p = s; *p; p++) if (*p >= 'a' && *p <= 'z') hayMin = true;
+  if (hayMin) return;
+  bool ini = true, primera = true;
+  for (char* p = s; *p; p++) {
+    unsigned char c = (unsigned char)*p;
+    bool mayus = !(ini && (titulo || primera));
+    if (c >= 'A' && c <= 'Z') { if (mayus) *p = (char)(c + 32); ini = false; primera = false; }
+    else if (c == 0xC3 && p[1]) { unsigned char d = (unsigned char)p[1]; if (mayus && d >= 0x80 && d <= 0x9E) p[1] = (char)(d + 0x20); p++; ini = false; primera = false; }
+    else if (c >= '0' && c <= '9') { ini = false; primera = false; }
+    else if (c & 0x80) { ini = false; primera = false; }
+    else ini = true;
+  }
+}
+// Texto corto de una novedad: "Cierre total: Pasto - Tumaco, El Pedregal. Derrumbe". Si pasa de
+// maxLen, primero sale el nombre de la vía y luego se corta el sector en su primera coma, para que
+// nunca quede cortado en la pantalla.
+static inline void textoVia(const char* cond, const char* via, const char* sector, const char* motivo, char* out, size_t n, size_t maxLen = 130) {
+  char c[110], v[110], s[110], m[110];
+  snprintf(c, sizeof c, "%s", cond); snprintf(v, sizeof v, "%s", via); snprintf(s, sizeof s, "%s", sector); snprintf(m, sizeof m, "%s", motivo);
+  suavizarMayus(c, false); suavizarMayus(v, true); suavizarMayus(s, true); suavizarMayus(m, false);
+  for (int intento = 0; intento < 4; intento++) {
+    if (intento == 2) { char* k = strchr(s, ','); if (k) *k = 0; }
+    if (intento == 3) { char* k = strchr(m, ','); if (k) *k = 0; if (strlen(s) > 40) { s[40] = 0; char* e = strrchr(s, ' '); if (e) *e = 0; } }
+    const char* vv = intento >= 1 ? "" : v;
+    snprintf(out, n, "%s%s%s%s%s%s%s", c[0] ? c : "Novedad", (vv[0] || s[0]) ? ": " : "", vv, (vv[0] && s[0]) ? ", " : "", s, m[0] ? ". " : "", m);
+    if (strlen(out) <= maxLen) return;
+  }
+  if (strlen(out) > maxLen) { out[maxLen] = 0; char* e = strrchr(out, ' '); if (e) *e = 0; size_t k = strlen(out); if (k + 4 <= n) memcpy(out + k, "...", 4); }
+}

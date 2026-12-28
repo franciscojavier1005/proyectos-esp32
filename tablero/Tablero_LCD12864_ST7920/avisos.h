@@ -392,6 +392,7 @@ bool lanzarAlerta(TipoAlerta tipo, const char* t1, const char* t2, const char* t
   { uint8_t r, g, b; colorDeAlerta(tipo, dir, r, g, b);
     if (tipo == AL_NOTICIA && !strcmp(t1, AJ.busqNombre[1])) { r = 200; g = 255; b = 0; }      // 1.4 (20-dic): Cedenar, verde limón
     else if (tipo == AL_NOTICIA && !strcmp(t1, AJ.busqNombre[2])) { r = 0; g = 200; b = 255; } // Aguas de Tumaco, azul agua
+    else if (tipo == AL_NOTICIA && !strcmp(t1, "VÍA")) { r = 255; g = 90; b = 0; }               // 2.0.44: las vías, naranja
     luzEvento(r, g, b, (uint32_t)AJ.segLuz * 1000UL); }
   snprintf(alerta.t1, sizeof(alerta.t1), "%s", t1); snprintf(alerta.t2, sizeof(alerta.t2), "%s", t2);
   snprintf(alerta.t3, sizeof(alerta.t3), "%s", t3);
@@ -488,6 +489,32 @@ void revisarFichaje() {
   vistoGuardar("fichv", clave); vistoGuardar("fichu", String(fichaje.texto).substring(0, 110));
   if (!vista.length()) return;                                   // al estrenar no avisa lo viejo
   lanzarAlerta(AL_NOTICIA, "AMÉRICA: FICHAJE", fichaje.fuente, fichaje.texto, 60);
+}
+// 2.0.44 (28-dic, pedido suyo): una novedad grave en sus vías (cierre total, derrumbe, explosión, ataque,
+// bloqueo...) interrumpe con el aviso «VÍA», luz naranja. Una vez por novedad; la primera lectura tras
+// encender solo memoriza. Lo que dicen las noticias (sin confirmar en la tabla oficial) también avisa,
+// con el medio y su asterisco, una vez por noticia.
+void revisarVias() {
+  for (int i = 0; i < nVias; i++) {
+    if (!vias[i].grave) continue;
+    bool visto = false; for (int k = 0; k < nViasAvisadas; k++) if (viasAvisadas[k] == vias[i].h) visto = true;
+    if (visto) continue;
+    if (nViasAvisadas < 8) viasAvisadas[nViasAvisadas++] = vias[i].h;
+    else { for (int k = 1; k < 8; k++) viasAvisadas[k - 1] = viasAvisadas[k]; viasAvisadas[7] = vias[i].h; }
+    if (viasLeidas && AJ.alUltima) lanzarAlerta(AL_NOTICIA, "VÍA", "Policía Nacional", vias[i].t.texto, 60);
+  }
+  viasLeidas = true;
+}
+void revisarViaNoticia() {
+  if (!hayViaNoticia) return;
+  static char ultima[120] = "";
+  uint32_t h = hashTexto(viaNoticia.texto);
+  if (h == viaNotHash) return;
+  bool parecida = ultima[0] && mismaNoticia(viaNoticia.texto, ultima);
+  viaNotHash = h; snprintf(ultima, sizeof ultima, "%s", viaNoticia.texto);
+  bool primera = !viaNotLeida; viaNotLeida = true;
+  if (primera || parecida || !AJ.alUltima) return;
+  lanzarAlerta(AL_NOTICIA, "VÍA", viaNoticia.fuente, viaNoticia.texto, 60);
 }
 // 1.4: el dólar bajó del umbral (TRM o mercado), una vez por día
 void revisarDolarAlto();
