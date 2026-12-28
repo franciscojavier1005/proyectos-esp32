@@ -843,7 +843,7 @@ void dibujarTumaco() {
   int yT  = top + (TAM == 0 ? 27 : (TAM == 1 ? 38 : 62));   // línea base de la temperatura
   int y1  = top + (TAM == 0 ? 10 : (TAM == 1 ? 13 : 24));   // columna derecha: 1.ª línea
   int dyC = TAM == 0 ? 12 : (TAM == 1 ? 14 : 28);           // y su paso
-  iconoAnimado(1, top + 1, s, clima.codigo, clima.dia); pantallaAnimada = true;   // 2.0.1: el ícono se anima; 2.0.28: con todos los cielos
+  if (TAM != 0) { iconoAnimado(1, top + 1, s, clima.codigo, clima.dia); pantallaAnimada = true; }   // 2.0.1: el ícono se anima; 2.0.28: con todos los cielos
   fmtNum(clima.temp, 0, t, sizeof(t)); strlcat(t, "°", sizeof(t));
   // columna derecha
   fuente(F_TXT);
@@ -855,23 +855,26 @@ void dibujarTumaco() {
   int wCol = ancho(sen); if (ancho(hr) > wCol) wCol = ancho(hr); if (hayMM && ancho(l) > wCol) wCol = ancho(l);
   // temperatura: la letra más grande que quepa antes de la columna
   int xT = s + (TAM == 0 ? 3 : 8), limT = W - 2 - wCol - 3;
-  fuente(F_ENORME);
-  if (TAM != 0 || xT + ancho(t) <= limT) { if (xT + ancho(t) > limT) fuente(F_GRANDE); texto(xT, yT, t, COL.texto); }
+  if (TAM != 0) { fuente(F_ENORME); if (xT + ancho(t) > limT) fuente(F_GRANDE); texto(xT, yT, t, COL.texto); }
   else {
-    // 2.0.37 (pedido suyo): en 128x64 (OLED y LCD) el número de la temperatura un 30 % más grande:
-    // de helvB14 pasa a helvB18, y el signo ° va aparte, pequeño y arriba, para que quepa antes de
-    // la columna. Si aun así no cabe, baja de tamaño: nunca queda cortado.
+    // 2.0.38 (pedido suyo, al verla en las placas): la temperatura del tamaño de la hora del modo
+    // nocturno. Prueba la letra de la hora (fub30), luego helvB24, helvB18 y helvB14, y el ícono de
+    // 34 a 26 px, hasta que el número y su ° quepan enteros antes de la columna de la derecha
+    // (máx/mín, sensación y humedad, que siempre se quedan). El ° va aparte, pequeño y arriba.
     char nT[12]; fmtNum(clima.temp, 0, nT, sizeof(nT));
-    const uint8_t* fT[3] = { u8g2_font_helvB18_tf, F_GRANDE, F_TXT };
-    for (int k = 0; k < 3; k++) {
-      fuente(F_TXT); int wG = ancho("°"), ascG = u8f.getFontAscent();
-      fuente(fT[k]); int wN = ancho(nT), asc = u8f.getFontAscent();
-      if (xT + wN + 1 + wG <= limT || k == 2) {
-        texto(xT, yT, nT, COL.texto);
-        fuente(F_TXT); texto(xT + wN + 1, yT - asc + ascG, "°", COL.texto);
-        break;
-      }
-    }
+    const uint8_t* fT[4] = { F_RELOJ, u8g2_font_helvB24_tf, u8g2_font_helvB18_tf, F_GRANDE };
+    static const int SI[3] = { 34, 30, 26 };
+    fuente(F_TXT); int wG = ancho("°"), ascG = u8f.getFontAscent();
+    int kF = 3, sI = 26;
+    for (int k = 0; k < 4 && kF == 3; k++) { fuente(fT[k]); int wN = ancho(nT), asc = u8f.getFontAscent();
+      if (top + 2 + asc > H - 3 - altoLinea + 1) continue;        // tan alta que pisaría la línea del cielo
+      for (int q = 0; q < 3; q++) if (SI[q] + 3 + wN + 1 + wG <= limT) { kF = k; sI = SI[q]; break; } }
+    s = sI; xT = s + 3;
+    fuente(fT[kF]); int wN = ancho(nT), asc = u8f.getFontAscent();
+    int yN = top + 2 + asc; if (yN < yT) yN = yT;                   // la base, bajo la cabecera
+    iconoAnimado(1, top + 1, s, clima.codigo, clima.dia); pantallaAnimada = true;
+    texto(xT, yN, nT, COL.texto);
+    fuente(F_TXT); texto(xT + wN + 1, yN - asc + ascG, "°", COL.texto);
   }
   fuente(F_TXT);
   int yc = y1;
@@ -1089,6 +1092,9 @@ void dibujarReloj() {
 }
 // El clima de Tumaco, sencillo: temperatura grande con su ícono, el cielo en palabras y la humedad.
 void dibujarNoche() {
+  // 2.0.38 (pedido suyo): en 128x64 (OLED y LCD), de noche también la pantalla completa de
+  // Tumaco: ícono animado, temperatura grande y, a la derecha, máx/mín, sensación y humedad
+  if (TAM == 0) { dibujarTumaco(); return; }
   int top = cabecera(AJ.principal.nombre, COL.azul, horaCab ? horaCab : horaTxt);
   char t[16], l[24];
   int s = (TAM == 0) ? 22 : (TAM == 1 ? 40 : 80);
