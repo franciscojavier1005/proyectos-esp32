@@ -197,7 +197,7 @@ int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.33:
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.35"
+#define VERSION "2.0.36"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -1116,6 +1116,8 @@ static void horaCorta(long long segLocal, char* out, size_t n) {
 // ------------------------------ avisos ------------------------------
 // (sonidoPendiente se declara arriba) 1.3: suena al empezar el siguiente mensaje (F1, Claude, MotoGP), no de noche
 // 1.3: ícono del tiempo según el código de Open-Meteo (WMO) y si es de día
+// 2.0.36 (28-dic, pedido suyo): la olita que va junto al oleaje, según la altura real de las olas
+const char* iconoOla(float h) { return h >= OLEAJE_FUERTE_M ? ICONO_OLA3 : h >= 1.0f ? ICONO_OLA2 : ICONO_OLA1; }
 const char* iconoCielo(int cod, bool dia) {
   if (cod < 0) return "";
   if (cod >= 95) return ICONO_TORMENTA;
@@ -2423,7 +2425,7 @@ bool armarMensajeBase(int k) {
       if (hayPleamar && pleamar.altura >= PUJA_M) strlcat(tx, SEP "Puja", sizeof(tx));
       if (!isnan(puntosMar[0].ola)) {                         // 2.0: el oleaje junto a la marea
         char o[12]; fmtNum(puntosMar[0].ola, 1, o, sizeof(o));
-        char c2[48]; snprintf(c2, sizeof(c2), "%sOlas en %s %s m", tx[0] ? SEP : "", puntosMar[0].nombre, o); strlcat(tx, c2, sizeof(tx)); }
+        char c2[56]; snprintf(c2, sizeof(c2), "%s%sOlas en %s %s m", tx[0] ? SEP : "", iconoOla(puntosMar[0].ola), puntosMar[0].nombre, o); strlcat(tx, c2, sizeof(tx)); }   // 2.0.36: con olita
       if (tx[0]) { strlcat(tx, " *", sizeof(tx)); parte(tx); }
       GuiaCampo g = guiaTradicional(edad);
       snprintf(tx, sizeof(tx), "Saber tradicional. Sembrar: %s. Podar: %s", g.sembrar, g.podar); parte(tx);
@@ -2462,7 +2464,7 @@ bool armarMensajeBase(int k) {
         if (!isnan(m.fondo)) { fmtNum(m.fondo, 1, f, sizeof(f)); snprintf(ex, sizeof(ex), ", mar de fondo %s m", f);
           if (!isnan(m.periodo)) { char pe[12]; snprintf(pe, sizeof(pe), " (%.0f s)", m.periodo); strlcat(ex, pe, sizeof(ex)); } }
         int nv = nivelMar(m.olaMax, m.fondoMax, m.periodo, OLEAJE_FUERTE_M, MAR_LEVA_M, MAR_LEVA_FONDO_M, MAR_LEVA_PERIODO_S);
-        snprintf(tx, sizeof(tx), "%s: olas %s m%s%s", m.nombre, o, ex, nv == 2 ? ". Mar de leva" : nv == 1 ? ". Oleaje fuerte" : "");
+        snprintf(tx, sizeof(tx), "%s: %solas %s m%s%s", m.nombre, iconoOla(m.ola), o, ex, nv == 2 ? ". Mar de leva" : nv == 1 ? ". Oleaje fuerte" : "");
         parte(tx); n++;
       }
       if (n) strlcat(partes[nPartes - 1].t, " *", sizeof(partes[nPartes - 1].t));

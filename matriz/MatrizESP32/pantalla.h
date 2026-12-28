@@ -46,6 +46,41 @@ static uint8_t letraPrg[] = {5, 0x30, 0x48, 0x45, 0x40, 0x20};  // ¿
 #define ICONO_LLUVIA "\x13"
 #define ICONO_TORMENTA "\x14"
 #define ICONO_LUNA "\x15"
+// 2.0.36 (28-dic, pedido suyo): olita junto al oleaje, más alta cuanto más fuerte (8 de ancho).
+#define ICONO_OLA1 "\x1A"   // menos de 1 m
+#define ICONO_OLA2 "\x1B"   // de 1 m hasta el oleaje fuerte
+#define ICONO_OLA3 "\x0F"   // oleaje fuerte
+static uint8_t letraOla1[] = {8, 0x70, 0x78, 0x78, 0x78, 0x70, 0x60, 0x60, 0x60};
+static uint8_t letraOla2[] = {8, 0x70, 0x78, 0x7C, 0x78, 0x70, 0x60, 0x40, 0x60};
+static uint8_t letraOla3[] = {8, 0x70, 0x7C, 0x7E, 0x7C, 0x70, 0x40, 0x40, 0x40};
+// 2.0.36: íconos animados. Cuando un texto trae uno, la matriz lo dibuja ella misma (pasando o quieto) y
+// el ícono cambia de cuadro mientras se ve: el sol titila, la nube flota, las gotas caen, el rayo
+// parpadea, las estrellas junto a la luna titilan y la ola avanza (más rápido cuanto más fuerte).
+struct IconoAnim { uint8_t code, ancho, n; uint16_t ms; const uint8_t* q; };
+static const uint8_t ANIM_SOL[] = {0x08,0x22,0x1C,0x5D,0x1C,0x22,0x08, 0x08,0x00,0x1C,0x5D,0x1C,0x00,0x08,
+                                   0x08,0x22,0x1C,0x5D,0x1C,0x22,0x08, 0x00,0x22,0x1C,0x1C,0x1C,0x22,0x00};
+static const uint8_t ANIM_PARCIAL[] = {0x15,0x2A,0x25,0x24,0x24,0x28,0x10, 0x10,0x28,0x24,0x24,0x24,0x28,0x10};
+static const uint8_t ANIM_NUBE[] = {0x18,0x24,0x22,0x22,0x24,0x24,0x18, 0x30,0x48,0x44,0x44,0x48,0x48,0x30};
+static const uint8_t ANIM_LLUVIA[] = {0x24,0x1A,0x29,0x19,0x29,0x1A,0x04, 0x44,0x2A,0x49,0x29,0x49,0x2A,0x04, 0x14,0x4A,0x19,0x49,0x19,0x4A,0x04};
+static const uint8_t ANIM_TORMENTA[] = {0x04,0x0A,0x29,0x79,0x19,0x0A,0x04, 0x04,0x0A,0x29,0x79,0x19,0x0A,0x04,
+                                        0x04,0x0A,0x09,0x09,0x09,0x0A,0x04, 0x04,0x0A,0x29,0x79,0x19,0x0A,0x04};
+static const uint8_t ANIM_LUNA[] = {0x1C,0x3E,0x63,0x41,0x41,0x00,0x00, 0x1C,0x3E,0x63,0x41,0x41,0x00,0x02,
+                                    0x1C,0x3E,0x63,0x41,0x41,0x10,0x02, 0x1C,0x3E,0x63,0x41,0x41,0x00,0x02};
+static const uint8_t ANIM_OLA1[] = {0x70,0x78,0x78,0x78,0x70,0x60,0x60,0x60, 0x78,0x78,0x70,0x60,0x60,0x60,0x70,0x78,
+                                    0x70,0x60,0x60,0x60,0x70,0x78,0x78,0x78, 0x60,0x60,0x70,0x78,0x78,0x78,0x70,0x60};
+static const uint8_t ANIM_OLA2[] = {0x70,0x78,0x7C,0x78,0x70,0x60,0x40,0x60, 0x7C,0x78,0x70,0x60,0x40,0x60,0x70,0x78,
+                                    0x70,0x60,0x40,0x60,0x70,0x78,0x7C,0x78, 0x40,0x60,0x70,0x78,0x7C,0x78,0x70,0x60};
+static const uint8_t ANIM_OLA3[] = {0x70,0x7C,0x7E,0x7C,0x70,0x40,0x40,0x40, 0x7E,0x7C,0x70,0x40,0x40,0x40,0x70,0x7C,
+                                    0x70,0x40,0x40,0x40,0x70,0x7C,0x7E,0x7C, 0x40,0x40,0x70,0x7C,0x7E,0x7C,0x70,0x40};
+static const IconoAnim ICONOS_ANIM[] = {
+  {0x10, 7, 4, 300, ANIM_SOL}, {0x11, 7, 2, 450, ANIM_PARCIAL}, {0x12, 7, 2, 500, ANIM_NUBE}, {0x13, 7, 3, 180, ANIM_LLUVIA},
+  {0x14, 7, 4, 160, ANIM_TORMENTA}, {0x15, 7, 4, 350, ANIM_LUNA},
+  {0x1A, 8, 4, 320, ANIM_OLA1}, {0x1B, 8, 4, 220, ANIM_OLA2}, {0x0F, 8, 4, 140, ANIM_OLA3}};
+static inline const IconoAnim* iconoAnimado(uint8_t c) {
+  for (const IconoAnim& x : ICONOS_ANIM) if (x.code == c) return &x;
+  return nullptr;
+}
+static inline const uint8_t* cuadroIcono(const IconoAnim* ic, uint32_t ms) { return ic->q + ((ms / ic->ms) % ic->n) * ic->ancho; }
 
 
 // Efectos de entrada y salida, con nombres propios (no dependen de la librería)
@@ -103,12 +138,42 @@ static const Propio PROPIOS[] = {
   {0x01, letraAa}, {0x02, letraEe}, {0x03, letraIi}, {0x04, letraOo}, {0x05, letraUu}, {0x06, letraNn}, {0x07, letraUe},     // 1.4
   {0x1C, letraAdm}, {0x1D, letraPrg},                                               // ¡ ¿ (antes 0x1C/0x1D eran A y P chiquitas)
   {0x0E, letraDosPuntos},                                                           // 2.0.4
-  {0x16, letraArena0}, {0x17, letraArena1}, {0x18, letraArena2}, {0x19, letraArena3} // 2.0.2
+  {0x16, letraArena0}, {0x17, letraArena1}, {0x18, letraArena2}, {0x19, letraArena3}, // 2.0.2
+  {0x1A, letraOla1}, {0x1B, letraOla2}, {0x0F, letraOla3}                           // 2.0.36
 };
 class PantallaMax7219 : public Pantalla {
   MD_Parola p;
   char buf[260];
   uint8_t anchoPropio[256];                          // 2.0.5: ancho de cada letra propia (0xFF = de la fuente)
+  // 2.0.36: un texto con íconos animados lo dibuja la matriz misma, columna por columna
+  bool propio = false, pCorre = false; uint8_t pc[1800]; uint16_t pn = 0;
+  struct PosIcono { uint16_t x; const IconoAnim* ic; } pos[24]; uint8_t npos = 0;
+  uint16_t pVel = 30, pPausa = 0; Efecto pEntra = EF_FIJO; uint32_t pT0 = 0, pUlt = 0xFFFFFFFF;
+  void armar(const char* t) {
+    MD_MAX72XX* mx = p.getGraphicObject(); uint8_t tmp[16]; pn = 0; npos = 0;
+    for (const uint8_t* q = (const uint8_t*)t; *q; q++) {
+      uint8_t a = 0; const uint8_t* d = nullptr;
+      for (const Propio& x : PROPIOS) if (x.code == *q) { a = x.d[0]; d = x.d + 1; break; }
+      if (!d) { a = mx->getChar(*q, sizeof(tmp), tmp); d = tmp; }
+      if (pn + a + 1 >= sizeof(pc)) break;
+      const IconoAnim* ic = iconoAnimado(*q);
+      if (ic && npos < 24) { pos[npos].x = pn; pos[npos].ic = ic; npos++; }
+      memcpy(pc + pn, d, a); pn += a;
+      if (a && q[1]) pc[pn++] = 0;                     // una columna entre letras, como MD_Parola
+    }
+  }
+  uint8_t colEn(int i, uint32_t ms) {
+    if (i < 0 || i >= (int)pn) return 0;
+    for (uint8_t k = 0; k < npos; k++) if (i >= pos[k].x && i < pos[k].x + pos[k].ic->ancho) return cuadroIcono(pos[k].ic, ms)[i - pos[k].x];
+    return pc[i];
+  }
+  void dibujar(int ini, int corre, uint32_t ms) {     // corre > 0: sube esas filas (entra o sale por arriba)
+    MD_MAX72XX* mx = p.getGraphicObject();
+    mx->control(MD_MAX72XX::UPDATE, MD_MAX72XX::OFF); mx->clear();
+    for (int x = 0; x < 32; x++) { uint8_t v = corre >= 8 ? 0 : colEn(ini + x, ms) >> corre;
+      for (int y = 0; y < 8; y++) if (v & (1 << y)) mx->setPoint(y, 31 - x, true); }
+    mx->control(MD_MAX72XX::UPDATE, MD_MAX72XX::ON);
+  }
   static textEffect_t parola(Efecto e) {
     switch (e) {
       case EF_FIJO:     return PA_PRINT;
@@ -136,22 +201,60 @@ public:
     for (const Propio& x : PROPIOS) p.addChar(x.code, x.d);      // letras e íconos dibujados a mano
     p.displayClear(); p.setIntensity(BRILLO_DEF); }
   void brillo(uint8_t n) override { p.setIntensity(n > 15 ? 15 : n); }
+  // 2.0.36: un cuadro del texto propio (lo llama termino() en la placa; la prueba lo llama con su reloj).
+  // Pasando: entra por la derecha y sale por la izquierda, una columna cada 'vel' ms, como MD_Parola.
+  // Quieto: centrado; "cae" desde arriba si así entra, se queda 'pausa' ms y sale subiendo.
+  bool cuadroPropio(uint32_t ahora) {
+    if (!propio) return true;
+    uint32_t t = ahora - pT0;
+    if (pCorre) {
+      uint32_t paso = t / (pVel ? pVel : 1);
+      if (paso > (uint32_t)pn + 32) { propio = false; return true; }
+      uint32_t clave = paso * 64 + (ahora / 40) % 64;
+      if (clave != pUlt) { pUlt = clave; dibujar((int)paso - 32, 0, ahora); }
+      return false;
+    }
+    uint32_t v2 = pVel / 2 > 10 ? pVel / 2 : 10, ent = pEntra == EF_CAER ? 8 * v2 : 0;
+    int ini = -(32 - (int)pn) / 2, corre;
+    if (t < ent) corre = 8 - (int)(t / v2);
+    else if (t < ent + pPausa) corre = 0;
+    else if (t < ent + pPausa + 8 * v2) corre = 1 + (int)((t - ent - pPausa) / v2);
+    else { propio = false; return true; }
+    uint32_t clave = (uint32_t)(corre + 1) * 64 + (ahora / 40) % 64;
+    if (clave != pUlt) { pUlt = clave; dibujar(ini, corre, ahora); }
+    return false;
+  }
+  bool esPropio() const { return propio; }
+  uint16_t columnasPropio() const { return pn; }
   void mostrar(const char* t, Efecto entra, Efecto sale, uint16_t pausa, uint16_t vel) override {
     // 2.0: se borra antes de empezar. Si lo anterior quedó quieto (lo que parpadea, la hora fija,
     // "¡Festivo!"), los efectos que corren lo empujaban junto con el texto nuevo y se veían
     // pegados ("...0,6%AZUCAR", "...13.904CACAO NY").
     p.displayClear();
     snprintf(buf, sizeof(buf), "%s", t);
+    propio = false;
+    for (const uint8_t* q = (const uint8_t*)buf; *q; q++) if (iconoAnimado(*q)) { propio = true; break; }
+    if (propio) { armar(buf); pCorre = entra == EF_CORRER || pn > columnas(); pVel = vel; pPausa = pausa; pEntra = entra; pT0 = millis(); pUlt = 0xFFFFFFFF; }
     if (entra == EF_CORRER) p.displayText(buf, PA_LEFT, vel, 0, PA_SCROLL_LEFT, PA_SCROLL_LEFT);
     // 1.3.1: las transiciones (entrar y salir) van al doble de rápido que el texto que corre
     else p.displayText(buf, PA_CENTER, vel / 2 > 10 ? vel / 2 : 10, pausa, parola(entra), parola(sale));
   }
   void fijo(const char* t) override {
+    propio = false;                                  // 2.0.36
     snprintf(buf, sizeof(buf), "%s", t);
     p.displayText(buf, PA_CENTER, 0, 0, PA_PRINT, PA_NO_EFFECT);
     p.displayAnimate();
   }
-  bool termino() override { return p.displayAnimate(); }
+  bool termino() override {
+    if (propio) {
+#ifdef IMITACION_PAROLA
+      propio = false; return true;                   // en la prueba del computador el reloj lo lleva la prueba
+#else
+      return cuadroPropio(millis());
+#endif
+    }
+    return p.displayAnimate();
+  }
   uint16_t columnas() override { return N_MODULOS * 8; }
   // 2.0.5: el ancho se calcula aquí, letra por letra, SIN usar getTextColumns de MD_Parola. Esa función
   // usa el mismo búfer donde MD_Parola guarda la letra que está pasando; en la 2.0.4 la hora se medía
@@ -170,6 +273,7 @@ public:
   void encender(bool si) override { p.displayShutdown(!si); }
   // 2.0.29: animaciones (gotas, rayo, confeti). MD_MAX72XX cuenta las columnas desde la derecha y las filas desde arriba.
   void puntos(const uint8_t* col) override {
+    propio = false;                                  // 2.0.36
     MD_MAX72XX* mx = p.getGraphicObject();
     mx->control(MD_MAX72XX::UPDATE, MD_MAX72XX::OFF); mx->clear();
     for (int x = 0; x < 32; x++) for (int y = 0; y < 8; y++) if (col[x] & (1 << y)) mx->setPoint(y, 31 - x, true);
