@@ -410,8 +410,74 @@ void dibujarEconomiaGrafica() {
   fmtNum(real, TAM == 0 ? 1 : 2, v, sizeof v); snprintf(l, sizeof l, "real %s %%", v);
   textoDer(W - 2, H - 2, l, real >= 0 ? COL.verde : COL.rojo);
 }
-int paginasEconomia() { llenarEconomia(); filasQuitarPrimeras(3); return 1 + (nFilas ? subpantallasFilas() : 0); }
+static void llenarTasas();
+int paginasEconomia() { llenarTasas(); return 1 + (nFilas ? subpantallasFilas() : 0) + (isnan(AJ.desempleo) ? 0 : 1); }
+// 2.0.43 (pedido suyo): primero la inflación con su meta, y después las tasas
+static void filasQuitarEt(const char* a, const char* b) {
+  int j = 0; for (int i = 0; i < nFilas; i++) if (strcmp(filas[i].et, a) && strcmp(filas[i].et, b)) filas[j++] = filas[i];
+  nFilas = j;
+}
+static void llenarTasas() { llenarEconomia(); filasQuitarEt(TAM == 0 ? "Inflación" : "Inflación año", "Tasa real"); filasQuitarEt("Desempleo", "");
+  if (TAM == 0) for (int i = 0; i < nFilas; i++) if (!strcmp(filas[i].et, "Tasa BanRep")) strlcpy(filas[i].et, "BanRep", sizeof(filas[i].et)); }   // que no se corte
+// Pantalla 1, «Inflación»: el último dato del DANE en grande con su flecha; debajo, una regla de
+// 0 a 8 % con la franja de la meta del Banco de la República (3 %, entre 2 y 4 %) y un triángulo
+// donde está la inflación (dentro o fuera de la franja); al pie, el desempleo del DANE con su mes.
+static void dibujarInflacion() {
+  int top = cabecera("Inflación", COL.morado, horaCab ? horaCab : horaTxt);
+  float inf = AJ.inflacion;
+  char v[16], l[40], m[16];
+  snprintf(m, sizeof m, inflacionLeida ? "%s" : "%s*", AJ.inflacionMes.c_str());
+  fmtNum(inf, 2, v, sizeof v); strlcat(v, " %", sizeof v);
+  int t = tendencia(AJ.inflacion, AJ.inflacionAnt, 0.01f);
+  fuente(F_TXT); int yV = top + (TAM == 0 ? 15 : 28);
+  snprintf(l, sizeof l, TAM == 0 ? "Año a %s" : "Inflación año, a %s", m); texto(2, yV, l, COL.tenue);
+  fuente(TAM == 0 ? F_GRANDE : F_ENORME);
+  bool fuera = !isnan(inf) && (inf > 4.0f || inf < 2.0f);
+  uint16_t cI = fuera ? COL.rojo : COL.verde;
+  int wv = ancho(v); texto(W - 2 - wv, yV, v, ES_COLOR ? cI : COL.texto);
+  fuente(F_TXT); flecha(W - 2 - wv - anchoFlecha() - 2, yV, t, COL.rojo, COL.verde);   // subir es malo
+  // la regla, grande: la franja de la meta (2 a 4 %), la marca del 3 % con «meta 3 %» debajo y
+  // una flecha encima que señala dónde va la inflación (pedido suyo)
+  float mx = 8; if (!isnan(inf) && inf + 1 > mx) mx = ceilf(inf + 1);
+  int tt = TAM == 0 ? 3 : 7, h = TAM == 0 ? 8 : 18, yR = yV + (TAM == 0 ? 3 : 14) + tt + 2;
+  int x0 = 3, x1 = W - 4;
+  auto X = [&](float p) { if (p < 0) p = 0; if (p > mx) p = mx; return x0 + (int)((x1 - x0) * p / mx); };
+  dsp.drawRect(x0, yR, x1 - x0 + 1, h, COL.tenue);
+  int a = X(2), b = X(4);
+#if ES_COLOR
+  dsp.fillRect(a, yR + 1, b - a, h - 2, RGB565(0x2E, 0x7D, 0x32));
+#else
+  for (int x = a; x <= b; x += 2) dsp.drawFastVLine(x, yR + 1, h - 2, 1);
+#endif
+  int xm = X(3); dsp.drawFastVLine(xm, yR - 1, h + 2, COL.texto); dsp.drawFastVLine(xm + 1, yR - 1, h + 2, COL.texto);
+  if (!isnan(inf)) { int xi = X(inf);
+    dsp.fillTriangle(xi, yR - 1, xi - tt, yR - 1 - tt, xi + tt, yR - 1 - tt, cI);
+    dsp.drawFastVLine(xi, yR, h, cI); }
+  fuente(F_CHICA); const char* mt = "meta 3 %"; int yE = yR + h + (TAM == 0 ? 9 : 18);
+  int xl = xm + 1 - ancho(mt) / 2; if (xl < 1) xl = 1; if (xl + ancho(mt) > W - 1) xl = W - 1 - ancho(mt);
+  texto(xl, yE, mt, COL.tenue);
+  // al pie, la tasa real
+  { float tbr = !isnan(tasaBrOf) ? tasaBrOf : AJ.tasaBR;
+    float real = ((1.0f + tbr / 100.0f) / (1.0f + inf / 100.0f) - 1.0f) * 100.0f;
+    char r[16]; fmtNum(real, 2, r, sizeof r); strlcat(r, " %", sizeof r);
+    fuente(F_TXT); int yT = H - (TAM == 0 ? 2 : 6);
+    texto(2, yT, "Tasa real", COL.texto); textoDer(W - 2, yT, r, real >= 0 ? COL.verde : COL.rojo); }
+}
+// Última pantalla, «Desempleo»: el dato del DANE en grande, con su mes, la flecha y la fuente
+static void dibujarDesempleo() {
+  int top = cabecera("Desempleo", COL.morado, horaCab ? horaCab : horaTxt);
+  char v[16], l[40]; num(AJ.desempleo, 1, v, sizeof v); strlcat(v, " %", sizeof v);
+  int t = tendencia(AJ.desempleo, AJ.desempleoAnt, 0.05f);
+  fuente(TAM == 0 ? F_ENORME : F_ENORME); int aV = u8f.getFontAscent(), wv = ancho(v);
+  int yV = top + aV + (TAM == 0 ? 3 : 14);
+  textoCentro(yV, v, COL.texto);
+  fuente(F_TXT); flecha((W - wv) / 2 - anchoFlecha() - 3, yV, t, COL.rojo, COL.verde);   // subir es malo
+  snprintf(l, sizeof l, TAM == 0 ? "%s, fuente DANE" : "Nacional, %s. Fuente: DANE", AJ.desempleoMes.c_str());
+  textoCentro(H - (TAM == 0 ? 4 : 8), l, COL.tenue);
+}
 void dibujarEconomia(int sub) {
-  if (sub == 0) { dibujarEconomiaGrafica(); return; }
-  llenarEconomia(); filasQuitarPrimeras(3); dibujarFilas("Economía", COL.morado, sub - 1);
+  if (sub == 0) { dibujarInflacion(); return; }
+  llenarTasas(); int nt = nFilas ? subpantallasFilas() : 0;
+  if (sub > nt) { dibujarDesempleo(); return; }   // la última: el desempleo
+  dibujarFilas("Tasas", COL.morado, sub - 1);
 }

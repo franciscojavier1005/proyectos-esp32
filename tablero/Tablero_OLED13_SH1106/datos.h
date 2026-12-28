@@ -410,6 +410,22 @@ static bool bajarLibranzaOficial() {
   }
   return false;
 }
+// 2.0.43 (pedido suyo): crédito de vivienda y crédito agropecuario, promedio de los bancos en la
+// última semana reportada, del mismo conjunto de la Superfinanciera (w9zh-vetq). Si la consulta
+// no trae dato, la fila no sale (nunca un valor fijo).
+float vivOf = NAN, agroOf = NAN; char vivFecha[8] = "", agroFecha[8] = "";
+static bool bajarPromedioProducto(const char* like, float& out, char* fecha, size_t nf) {
+  String url = String("https://www.datos.gov.co/resource/w9zh-vetq.json?$select=fecha_corte,avg(tasa_efectiva_promedio)"
+                      "&$where=tipo_entidad%3D%271%27%20AND%20producto_de_cr_dito%20like%20%27") + like +
+               "%27&$group=fecha_corte&$order=fecha_corte%20DESC&$limit=1";
+  JsonDocument filtro, doc;
+  JsonObject f0 = filtro.add<JsonObject>(); f0["avg_tasa_efectiva_promedio"] = true; f0["fecha_corte"] = true;
+  if (!pedirJson(url.c_str(), filtro, doc)) return false;
+  float t = atof(doc[0]["avg_tasa_efectiva_promedio"] | "");
+  if (!(t > 3 && t < 60)) return false;
+  out = t; diaMesIso(doc[0]["fecha_corte"] | "", fecha, nf);
+  return true;
+}
 static bool bajarCdtOficial() {
   JsonDocument filtro, doc;
   JsonObject f0 = filtro.add<JsonObject>(); f0["tasa"] = true; f0["fechacorte"] = true;
@@ -504,6 +520,8 @@ bool bajarInflacionBanrep() {
 bool bajarTasasOficiales() {
   bajarCacaoAgronet(); bajarInflacionBanrep();
   bool a = bajarUsuraOficial(), b = bajarLibranzaOficial(), c = bajarCdtOficial(), br = bajarTasaBanrep();
+  bajarPromedioProducto("%25ivienda%25", vivOf, vivFecha, sizeof(vivFecha));        // 2.0.43
+  bajarPromedioProducto("%25gropecuari%25", agroOf, agroFecha, sizeof(agroFecha));
   marcar(fTasasOf, a || b || c || br);
   Serial.printf("[Tasas] BanRep %s\n", br ? "ok" : "falló");
   Serial.printf("[Tasas] usura %s, libranza %s, CDT %s\n", a ? "ok" : "falló", b ? "ok" : "falló", c ? "ok" : "falló");

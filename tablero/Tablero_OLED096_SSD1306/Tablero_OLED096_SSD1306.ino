@@ -1608,10 +1608,6 @@ void llenarEconomia() {
   float real = ((1.0f + tbr / 100.0f) / (1.0f + AJ.inflacion / 100.0f) - 1.0f) * 100.0f;
   fmtNum(real, 2, v, sizeof(v)); strlcat(v, "%", sizeof(v));
   agregar("Tasa real", v, real >= 0 ? COL.verde : COL.rojo);
-  // 1.4 (20-dic): desempleo nacional del DANE (a mano en Ajustes); subir es malo
-  fmtNum(AJ.desempleo, 1, v, sizeof(v)); strlcat(v, "%", sizeof(v));
-  t = tendencia(AJ.desempleo, AJ.desempleoAnt, 0.05f);
-  agregar("Desempleo", v, COL.texto, AJ.desempleoMes.c_str(), COL.tenue); conTend(t, true);
   // 1.4 (20-dic): usura, libranza y CDT salen de la Superfinanciera (datos.gov.co); lo de
   // Ajustes queda solo de respaldo si la consulta falla. Al lado va el mes o la fecha del dato.
   bool usOf = !isnan(usuraOf);
@@ -1632,7 +1628,13 @@ void llenarEconomia() {
   } else if (AJ.popLibranza > 0) { fmtNum(AJ.popLibranza, 2, v, sizeof(v)); strlcat(v, "%", sizeof(v)); agregar(TAM == 0 ? "Pop. libranza" : "Popular libranza", v, COL.texto, "Ajustes", COL.tenue); }
   if (!isnan(cdtOf)) { fmtNum(cdtOf, 2, v, sizeof(v)); strlcat(v, "%", sizeof(v)); { if (TAM == 0) agregar("CDT Pop.", v, COL.verde); else agregar("Popular CDT 1 año", v, COL.verde, cdtFecha, COL.tenue); } }
   else if (AJ.popCdt > 0) { fmtNum(AJ.popCdt, 2, v, sizeof(v)); strlcat(v, "%", sizeof(v)); agregar(TAM == 0 ? "Pop. CDT" : "Popular CDT", v, COL.verde, "Ajustes", COL.tenue); }
-  // 1.4 (20-dic): sin la fila "Inflación a mano" (con el desempleo ya son 8 filas)
+  // 2.0.43 (pedido suyo): después del CDT, el crédito de vivienda y el agropecuario (si hay dato)
+  if (!isnan(vivOf)) { fmtNum(vivOf, 2, v, sizeof(v)); strlcat(v, "%", sizeof(v)); agregar(TAM == 0 ? "Vivienda" : "Crédito vivienda", v, COL.texto, TAM == 0 ? "" : vivFecha, COL.tenue); }
+  if (!isnan(agroOf)) { fmtNum(agroOf, 2, v, sizeof(v)); strlcat(v, "%", sizeof(v)); agregar(TAM == 0 ? "Agro" : "Crédito agropecuario", v, COL.texto, TAM == 0 ? "" : agroFecha, COL.tenue); }
+  // 1.4: desempleo nacional del DANE; subir es malo. 2.0.43 (pedido suyo): al final de todo
+  num(AJ.desempleo, 1, v, sizeof(v)); strlcat(v, "%", sizeof(v));
+  t = tendencia(AJ.desempleo, AJ.desempleoAnt, 0.05f);
+  agregar("Desempleo", v, COL.texto, AJ.desempleoMes.c_str(), COL.tenue); conTend(t, true);
 }
 
 // ---------- Luna y marea ----------
