@@ -81,12 +81,13 @@ void dibujarHorasGrafica() {
   auto X = [&](int i) { return x0 + (x1 - x0) * i / (n - 1); };
   auto Y = [&](float t) { return yB - (int)((t - lo) / (hi - lo) * (yB - yT) + 0.5f); };
   int paso = (x1 - x0) / (n - 1), w = paso - (TAM == 0 ? 3 : 4); if (w < 2) w = 2;
+  float rv = revelado(); int nVer = (int)ceilf(n * rv);   // 2.0.37 (pedido suyo): la gráfica se dibuja sola
   // lluvia: probabilidad (o milímetros si el servicio no da probabilidad)
   for (int i = 0; i < n; i++) {
     int p = clima.horaProb[i];
     if (p < 0 && !isnan(clima.horaMm[i])) p = (int)(clima.horaMm[i] * 20); if (p > 100) p = 100;
     if (p <= 0) continue;
-    int h = p * hLl / 100; if (h < 1) h = 1;
+    int h = (int)(p * hLl / 100 * rv); if (h < 1) h = 1;   // 2.0.37: las barras crecen al entrar
     int x = X(i) - w / 2; if (x < x0 - w / 2) x = x0 - w / 2;
     barraLluvia(x, yLl - h, w, h, ES_COLOR ? (p >= 60 ? COL.azul : RGB565(0x5A, 0x7A, 0xB0)) : 1);
   }
@@ -101,13 +102,13 @@ void dibujarHorasGrafica() {
   }
 #endif
   int px = -1, py = -1;
-  for (int i = 0; i < n; i++) {
+  for (int i = 0; i < nVer; i++) {
     if (isnan(clima.horaTemp[i])) { px = -1; continue; }
     int x = X(i), y = Y(clima.horaTemp[i]);
     if (px >= 0) { dsp.drawLine(px, py, x, y, COL.ambar); if (TAM > 0) dsp.drawLine(px, py + 1, x, y + 1, COL.ambar); }   // 2.0.29: una sola línea en 128x64 (OLED y LCD)
     px = x; py = y;
   }
-  for (int i = 0; i < n; i++) if (!isnan(clima.horaTemp[i])) {
+  for (int i = 0; i < nVer; i++) if (!isnan(clima.horaTemp[i])) {
     bool marca = (i == iMax || i == iMin);
     int r = marca ? (TAM == 0 ? 2 : 4) : (TAM == 0 ? 1 : 2);
     if (TAM == 0 && !marca) continue;              // 2.0.29: en 128x64 solo la máxima y la mínima llevan punto
@@ -268,8 +269,9 @@ void dibujarCacaoSemanas() {
   snprintf(d, sizeof d, "%s%s %% en %d sem.", pc >= 0 ? "+" : "-", p, sem);
   fuente(F_CHICA); textoDer(W - 2, yV, d, pc >= 0 ? COL.verde : COL.rojo);
   int ranuras = n < 6 ? 6 : n, x0 = 2, x1 = W - 2, paso = (x1 - x0) / ranuras, w = paso - (TAM == 0 ? 3 : 6);
+  float rv = revelado();
   for (int i = 0; i < n; i++) {
-    int x = x0 + i * paso + (paso - w) / 2, h = (int)((semCacao[i].valor - lo) / (hi - lo) * (yB - yT)); if (h < 2) h = 2;
+    int x = x0 + i * paso + (paso - w) / 2, h = (int)((semCacao[i].valor - lo) / (hi - lo) * (yB - yT) * rv); if (h < 2) h = 2;   // 2.0.37: crecen al entrar
     if (i == n - 1) barra(x, yB - h, w, h, COL.ambar);
     else {
 #if ES_COLOR
@@ -357,7 +359,9 @@ void dibujarEconomiaGrafica() {
   float tbr = !isnan(tasaBrOf) ? tasaBrOf : AJ.tasaBR, inf = AJ.inflacion, meta = 3.0f;
   float maxV = escalaPar(tbr, inf);
   int x0 = 3, x1 = W - 5;
+  float rv = revelado();                            // 2.0.37: las barras crecen al entrar
   auto X = [&](float v) { if (isnan(v) || v < 0) v = 0; return x0 + (int)(v / maxV * (x1 - x0)); };
+  auto XB = [&](float v) { return x0 + (int)((X(v) - x0) * rv); };
   int h = TAM == 0 ? 6 : (H - top) / 5, sep = TAM == 0 ? 3 : h / 2;
   char v[16], l[48];
   fuente(TAM == 0 ? F_CHICA : F_TXT); int aE = u8f.getFontAscent();
@@ -365,14 +369,14 @@ void dibujarEconomiaGrafica() {
   fmtNum(inf, 2, v, sizeof v);
   snprintf(l, sizeof l, TAM == 0 ? "Inflación %s%s: %s %%" : "Inflación %s%s (DANE): %s %%", AJ.inflacionMes.c_str(), inflacionLeida ? "" : "*", v);
   texto(x0, y1, l, COL.texto);
-  int b1 = y1 + 2; barra(x0, b1, X(inf) - x0, h, inf > meta + 1 ? COL.rojo : (inf > meta ? COL.ambar : COL.verde));
+  int b1 = y1 + 2; barra(x0, b1, XB(inf) - x0, h, inf > meta + 1 ? COL.rojo : (inf > meta ? COL.ambar : COL.verde));
   int y2 = b1 + h + sep + aE;
   fmtNum(tbr, 2, v, sizeof v); snprintf(l, sizeof l, "Tasa BanRep: %s %%", v); texto(x0, y2, l, COL.texto);
-  int b2 = y2 + 2; barra(x0, b2, X(tbr) - x0, h, COL.azul);
+  int b2 = y2 + 2; barra(x0, b2, XB(tbr) - x0, h, COL.azul);
   // meta del 3 %: línea punteada que cruza las dos barras
   int xm = X(meta);                              // solo sobre las barras: no tapa los textos
   for (int r = 0; r < 2; r++) { int ya = (r ? b2 : b1) - 2, yz = (r ? b2 : b1) + h + 2;
-    int xFin = r ? X(tbr) : X(inf); int y0b = r ? b2 : b1;
+    int xFin = r ? XB(tbr) : XB(inf); int y0b = r ? b2 : b1;
     for (int yy = ya; yy < yz; yy++) {           // en las de un color, la línea se «apaga» dentro de la barra llena
       bool dentro = xm < xFin && yy >= y0b && yy < y0b + h;
       uint16_t c = ES_COLOR ? COL.verde : (dentro ? 0 : 1);
