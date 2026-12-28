@@ -199,7 +199,7 @@ volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alar
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.40"
+#define VERSION "2.0.41"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -727,7 +727,7 @@ const int N_CIUDADES = N_CIUDADES_TOTAL - N_RESERVA;   // las de la rueda; las d
 #define MUNDO_POR_VUELTA 4      // de las del mundo salen 4 en cada vuelta, por turnos
 float temp = NAN, humedad = NAN, lluviaProb = NAN; int codCielo = -1;
 // 1.2: más del clima de Tumaco (Open-Meteo, no oficial)
-float tMax = NAN, tMin = NAN, sensacion = NAN, viento = NAN, uv = NAN, lluviaProxHora = NAN;
+float tMax = NAN, tMin = NAN, sensacion = NAN, viento = NAN, vientoDir = NAN, uv = NAN, lluviaProxHora = NAN;   // 2.0.41: vientoDir (grados)
 char amanecer[8] = "", atardecer[8] = "";
 float lluviaAyer = NAN;                 // mm medidos ayer por el IDEAM en Tumaco (oficial)
 Extremo pleamar, bajamar; bool hayPleamar = false, hayBajamar = false;   // 1.2: también bajamar
@@ -901,9 +901,9 @@ bool bajarTasas() {
   return alguno;
 }
 bool bajarClima() {
-  char url[460];          // 1.4: antes 300 y la dirección (unos 400 caracteres) se cortaba
+  char url[520];          // 2.0.41: 520 (dirección del viento); 1.4: antes 300 y la dirección (unos 400 caracteres) se cortaba
   snprintf(url, sizeof(url), "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"
-           "&current=temperature_2m,relative_humidity_2m,pressure_msl,weather_code,apparent_temperature,wind_speed_10m,uv_index"
+           "&current=temperature_2m,relative_humidity_2m,pressure_msl,weather_code,apparent_temperature,wind_speed_10m,wind_direction_10m,uv_index"
            "&daily=precipitation_probability_max,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_sum"
            "&hourly=precipitation_probability,temperature_2m,weather_code&forecast_hours=8"
            "&forecast_days=3&timezone=America%%2FBogota", LATITUD, LONGITUD);
@@ -918,7 +918,7 @@ bool bajarClima() {
   for (int i = 0; i < 3; i++) prob3[i] = numero(d["daily"]["precipitation_probability_max"][i]);
   // 1.2: máxima y mínima, sensación, viento, UV, sol y lluvia en la próxima hora
   tMax = numero(d["daily"]["temperature_2m_max"][0]); tMin = numero(d["daily"]["temperature_2m_min"][0]);
-  sensacion = numero(d["current"]["apparent_temperature"]); viento = numero(d["current"]["wind_speed_10m"]);
+  sensacion = numero(d["current"]["apparent_temperature"]); viento = numero(d["current"]["wind_speed_10m"]); vientoDir = numero(d["current"]["wind_direction_10m"]);   // 2.0.41: de dónde sopla
   uv = numero(d["current"]["uv_index"]);
   float p0 = numero(d["hourly"]["precipitation_probability"][0]), p1 = numero(d["hourly"]["precipitation_probability"][1]);
   lluviaProxHora = isnan(p1) ? p0 : (isnan(p0) ? p1 : max(p0, p1));
@@ -2477,7 +2477,7 @@ bool armarMensajeBase(int k) {
           parte("Sensación térmica alta*"); snprintf(b, sizeof(b), "ST %.0f" GRADO, sensacion); parteParpadea(b, 5000, sensacion);
         } else { snprintf(b, sizeof(b), "Sensación térmica %.0f" GRADO "C*", sensacion); parte(b); }
       }
-      if (!isnan(viento)) { snprintf(b, sizeof(b), "Viento %.0f km/h*", viento); parte(b); }
+      if (!isnan(viento)) { snprintf(b, sizeof(b), "Viento %.0f km/h%s%s*", viento, isnan(vientoDir) ? "" : " ", isnan(vientoDir) ? "" : puntoCardinal(vientoDir)); parte(b); }   // 2.0.41: con la sigla
       if (!isnan(uv) && uv > 0 && dia) {                      // 1.3: el UV solo de día
         const char* n = uv < 3 ? "bajo" : uv < 6 ? "moderado" : uv < 8 ? "alto" : uv < 11 ? "muy alto" : "extremo";
         // 2.0.39: con UV muy alto (8 o más de fábrica, en Ajustes), la gorra y el bloqueador animados y el consejo

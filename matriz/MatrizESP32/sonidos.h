@@ -134,9 +134,12 @@ static const Nota S_SISMO_AVISO[] = { {C7,60},{SIL,300},{C7,60},{SIL,300},{C7,60
 static const Nota S_DOLAR_SUBE[] = { {C7,180},{E7,180},{G7,500} };
 // Dólar bajo: tres notas que bajan
 static const Nota S_DOLAR_BAJA[] = { {G7,180},{E7,180},{C7,500} };
-// Marea de puja: una ola que sube y baja despacio, dos veces
-static const Nota S_PUJA[] = { {D7,220},{E7,220},{FS7,220},{G7,440},{FS7,220},{E7,220},{D7,440},{SIL,150},
-                      {D7,220},{E7,220},{FS7,220},{G7,440},{FS7,220},{E7,220},{D7,600} };
+// Marea de puja: una ola que sube y baja despacio, dos veces.
+// 2.0.41 (28-dic, pedido suyo: el de antes era agudo y desagradable): más grave y ligada, como un vaivén de
+// mar en escala pentatónica (sol, si, re, mi), que termina tranquila. Sirve también para mar de leva y oleaje.
+static const Nota S_PUJA[] = { {784,260},{988,260},{1175,420},{988,260},{784,460},{0,160},
+                               {880,260},{1047,260},{1319,420},{1047,260},{880,460},{0,160},
+                               {784,240},{988,240},{1175,240},{1319,300},{1175,260},{988,260},{784,800} };
 // Fórmula 1 / MotoGP: semáforo de largada (cuatro toques y la salida aguda)
 static const Nota S_CARRERA[] = { {E7,150},{SIL,250},{E7,150},{SIL,250},{E7,150},{SIL,250},{E7,150},{SIL,450},{B7,800} };
 // Última hora: tin-tin de noticiero
@@ -265,7 +268,7 @@ void sonar(Sonido s) {
     case SON_CACAO:       notasPiezo(S_CACAO, N_NOTAS(S_CACAO)); break;                    // marimba de currulao
     case SON_LLUVIA:      sLluvia(); break;
     case SON_TORMENTA:    sTormenta(); break;
-    case SON_PUJA:        notasPiezo(S_PUJA, N_NOTAS(S_PUJA)); break;                      // ola que sube y baja
+    case SON_PUJA:        notasLigadas(S_PUJA, N_NOTAS(S_PUJA)); break;                    // ola que sube y baja (2.0.41: ligada y suave)
     case SON_F1:          notasPiezo(S_CARRERA, N_NOTAS(S_CARRERA)); break;                // semáforo de largada
     case SON_MOTO:        sMoto(); break;                                                  // David Alonso, Aprilia
     case SON_CLAUDE:      notasPiezo(S_CLAUDE, N_NOTAS(S_CLAUDE)); break;
