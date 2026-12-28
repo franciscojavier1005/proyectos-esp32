@@ -212,7 +212,14 @@ void buscarGithub() {
   if (!abrir(http, cli, base + "tablero_" PANTALLA_ID ".bin")) { estadoGithub = "No se pudo bajar el binario de la " + v + "."; return; }
   int largo = http.getSize();
   if (largo > 0 && largo != tam) { http.end(); estadoGithub = "El binario de la " + v + " no tiene el tamaño anunciado; no se instaló."; return; }
-  Stream& s = http.getStream(); uint8_t cab[256]; size_t nc = s.readBytes(cab, sizeof cab);   // 2.0.19: revisa el núcleo antes de escribir
+  // 2.0.19: revisa el núcleo antes de escribir. 2.0.36 (falla que él vio en la LCD, de señal débil:
+  // «el archivo no es un programa para esta placa»): readBytes se rendía al primer segundo sin datos
+  // y la cabecera llegaba incompleta. Ahora espera hasta tener los 256 bytes (o 15 s).
+  Stream& s = http.getStream(); uint8_t cab[256]; size_t nc = 0; uint32_t tCab = millis();
+  while (nc < sizeof cab && millis() - tCab < 15000) {
+    int d = s.available(); if (d <= 0) { if (!http.connected() && !s.available()) break; delay(5); continue; }
+    nc += s.readBytes(cab + nc, (size_t)d < sizeof cab - nc ? (size_t)d : sizeof cab - nc);
+  }
   { String m; if (!binarioCompatible(cab, nc, m)) { http.end(); estadoGithub = "La " + v + " no se instaló: " + m + "."; return; } }
   respaldarTodo(false);                            // 2.0.19: copia completa de los ajustes antes de instalar
   if (!Update.begin(tam)) { http.end(); estadoGithub = "No cabe la " + v + ": " + String(Update.errorString()); return; }
