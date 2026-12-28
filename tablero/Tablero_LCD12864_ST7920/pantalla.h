@@ -155,7 +155,14 @@ const uint16_t ALERTA_FONDO = 1;
 #endif
 
 // ---------------- Tamaño y fuentes según la pantalla ----------------
+// 2.0.50 (para que quepan las versiones nuevas): en las pantallas de 128x64, TAM es una constante; así el
+// compilador deja fuera del programa las letras grandes y el código de las pantallas de 128x128 y 240.
+#if defined(PANTALLA_SSD1306_128x64) || defined(PANTALLA_SH1106_128x64) || defined(PANTALLA_ST7920_128x64)
+#define TAM_FIJO 1
+int W = 128, H = 64; constexpr int TAM = 0;
+#else
 int W = 128, H = 64, TAM = 0;          // TAM: 0 = 128x64, 1 = 128x128, 2 = 240 o más
+#endif
 const uint8_t* F_RELOJ = u8g2_font_fub30_tf;
 // 2.0.35 (pedido suyo: en la LCD vio mensajes en letra delgada): la letra angosta de respaldo es
 // helvR08, salvo en la LCD 12864, donde todo va en negrita (helvB08)
@@ -202,7 +209,9 @@ void pantallaIniciar() {
 #endif
   dsp.setRotation(ROTACION_PANTALLA);
   W = dsp.width(); H = dsp.height();
+#ifndef TAM_FIJO
   TAM = (W >= 200 || H >= 200) ? 2 : (H >= 100 ? 1 : 0);
+#endif
   if (TAM == 0) {
     // 1.4: OLED de 0,96". Las fuentes helv de u8g2 vienen de las de 100 ppp: helvB08
     // ya tiene mayúsculas de 8 px y helvB10 de 11 px (demasiado grande para 128 px de
