@@ -120,7 +120,8 @@
 //  Alarmas de puja, mar de leva y oleaje: el zumbador suena en cada pasada.
 //  2.0.9 (23-dic-2026): el kilo de cacao (Agronet + 500) se subía al siguiente múltiplo de 500.
 //  2.0.34 (27-dic-2026): ya no; el cacao en Colombia sale con el precio de Agronet sin sumarle nada,
-//  redondeado a la centena más cercana (16.304 -> 16.300; 16.980 -> 17.000), como él pidió.
+//  redondeado a la centena más cercana, como él pidió.
+//  2.0.35 (27-dic-2026): al 500 más cercano (16.304 -> 16.500; 16.200 -> 16.000), como pagan los compradores.
 //  2.0.10 (23-dic-2026): hora local en las ciudades del mundo y, en cada moneda, la hora de la ciudad más
 //  importante de su huso (euro: Fráncfort; libra: Londres; yen: Tokio...). Calculada en la placa (logica.h).
 //  2.0.11 (23-dic-2026): noticia de NASA Ciencia en español (canal oficial ciencia.nasa.gov), de los últimos 7 días.
@@ -196,7 +197,7 @@ int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.33:
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.34"
+#define VERSION "2.0.35"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -2312,9 +2313,10 @@ bool armarMensajeBase(int k) {
       Cotiz& c = cotiz[COT_CACAO];
       if (isnan(c.precio) && !(AJ.cacaoRef > 0)) return false;
       if (AJ.cacaoRef > 0) {                                  // 1.9.2: Colombia (Agronet, oficial), quieto y parpadeando 5 s como el de NY
-        // 2.0.34 (27-dic, pedido suyo): el precio de Agronet sin sumarle nada, redondeado a la centena más
-        // cercana, como se dicen los precios: 16.304 -> 16.300; 16.980 -> 17.000
-        float kilo = roundf(AJ.cacaoRef / 100.0f) * 100.0f; char v[20], rot[80]; fmtNum(kilo, 0, v, sizeof(v));
+        // 2.0.34 (27-dic, pedido suyo): el precio de Agronet sin sumarle nada.
+        // 2.0.35 (27-dic): redondeado al 500 más cercano, como pagan los compradores (desde 250 sube):
+        // 16.304 -> 16.500; 16.200 -> 16.000; 16.250 -> 16.500. Después pasa el valor real.
+        float kilo = roundf(AJ.cacaoRef / 500.0f) * 500.0f; char v[20], rot[80]; fmtNum(kilo, 0, v, sizeof(v));
         snprintf(rot, sizeof(rot), "Cacao en Colombia $/kg (Agronet %s)", AJ.cacaoRefMes.c_str());
         parte(rot); parteParpadea(v, (uint16_t)(AJ.cacaoColSeg * 1000), kilo);   // 10 s de fábrica (NY: 5 s)
         if (fabsf(roundf(AJ.cacaoRef) - kilo) >= 1) { char r[20], t[48]; fmtNum(AJ.cacaoRef, 0, r, sizeof(r)); snprintf(t, sizeof t, "Valor real de Agronet: $%s/kg", r); parte(t); }   // 2.0.34: y el valor real
