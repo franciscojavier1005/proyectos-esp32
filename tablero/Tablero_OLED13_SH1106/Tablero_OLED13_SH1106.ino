@@ -566,6 +566,7 @@ void llenarCacao() {
   if (isnan(dif)) agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa $/kg", "--");
   else { num(dif, 0, v, sizeof(v)); agregar(TAM == 0 ? "Col. - bolsa" : "Colombia - bolsa $/kg", v, dif >= 0 ? COL.verde : COL.rojo); }
 }
+float redondeo500(float x) { return floorf(x / 500.0f + 0.5f) * 500.0f; }   // 2.0.37: cacao en grande
 // 1.6 (21-dic): el kilo de cacao en Colombia (referencia nacional, Agronet) en número grande,
 // quieto y parpadeando AJ.segCacao segundos (10 de fábrica), antes de la tabla de la bolsa.
 extern bool faseParpadeo; bool parpadeoPermitido();
@@ -582,7 +583,9 @@ void dibujarCacaoColombia() {
   // 2.0.1 (pedido suyo): redondeado hacia arriba al siguiente múltiplo de 500 (16.428 → 16.500)
   // 2.0.35 (pedido suyo): el precio de Agronet sin sumar nada, redondeado a la centena más cercana
   // (16.304 -> 16.300; 16.980 -> 17.000); debajo, en letra pequeña, el valor real de Agronet
-  float kgGrande = suma ? kiloCacaoTumaco(AJ.cacaoRef, AJ.cacaoSuma) : (AJ.cacaoRef > 0 ? roundf(AJ.cacaoRef / 100.0f) * 100.0f : AJ.cacaoRef);
+  // 2.0.37 (pedido suyo, como pagan los compradores): al múltiplo de 500 más cercano; desde 250 sube
+  // (16.304 -> 16.500; 16.240 -> 16.000; 16.980 -> 17.000)
+  float kgGrande = suma ? kiloCacaoTumaco(AJ.cacaoRef, AJ.cacaoSuma) : (AJ.cacaoRef > 0 ? redondeo500(AJ.cacaoRef) : AJ.cacaoRef);
   num(kgGrande, 0, v, sizeof(v)); snprintf(l, sizeof(l), "$%s", v);
   fuente(F_GRANDE);
   int hG = TAM == 0 ? 14 : (TAM == 1 ? 18 : 24);
@@ -843,9 +846,25 @@ void dibujarTumaco() {
   num(clima.humedad, 0, a, sizeof(a)); snprintf(hr, sizeof(hr), "HR %s%%", a);
   int wCol = ancho(sen); if (ancho(hr) > wCol) wCol = ancho(hr); if (hayMM && ancho(l) > wCol) wCol = ancho(l);
   // temperatura: la letra más grande que quepa antes de la columna
-  int xT = s + (TAM == 0 ? 3 : 8);
-  fuente(F_ENORME); if (xT + ancho(t) > W - 2 - wCol - 3) fuente(F_GRANDE);
-  texto(xT, yT, t, COL.texto);
+  int xT = s + (TAM == 0 ? 3 : 8), limT = W - 2 - wCol - 3;
+  fuente(F_ENORME);
+  if (TAM != 0 || xT + ancho(t) <= limT) { if (xT + ancho(t) > limT) fuente(F_GRANDE); texto(xT, yT, t, COL.texto); }
+  else {
+    // 2.0.37 (pedido suyo): en 128x64 (OLED y LCD) el número de la temperatura un 30 % más grande:
+    // de helvB14 pasa a helvB18, y el signo ° va aparte, pequeño y arriba, para que quepa antes de
+    // la columna. Si aun así no cabe, baja de tamaño: nunca queda cortado.
+    char nT[12]; fmtNum(clima.temp, 0, nT, sizeof(nT));
+    const uint8_t* fT[3] = { u8g2_font_helvB18_tf, F_GRANDE, F_TXT };
+    for (int k = 0; k < 3; k++) {
+      fuente(F_TXT); int wG = ancho("°"), ascG = u8f.getFontAscent();
+      fuente(fT[k]); int wN = ancho(nT), asc = u8f.getFontAscent();
+      if (xT + wN + 1 + wG <= limT || k == 2) {
+        texto(xT, yT, nT, COL.texto);
+        fuente(F_TXT); texto(xT + wN + 1, yT - asc + ascG, "°", COL.texto);
+        break;
+      }
+    }
+  }
   fuente(F_TXT);
   int yc = y1;
   if (hayMM) textoDer(W - 2, yc, l, COL.tenue);
