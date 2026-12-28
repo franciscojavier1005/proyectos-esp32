@@ -162,7 +162,10 @@ static const Villancico VILLANCICOS[] = {
 };
 #define N_VILLANCICOS ((int)(sizeof(VILLANCICOS) / sizeof(VILLANCICOS[0])))
 
-static inline uint16_t hzMidi(uint8_t m) { return m ? (uint16_t)(440.0 * pow(2.0, (m - 69) / 12.0) + 0.5) : 0; }
+#ifndef VILLANCICO_TRANSPONER
+#define VILLANCICO_TRANSPONER 0   // semitonos; la matriz 2.0.42 usa -12 (una octava más abajo, más suave)
+#endif
+static inline uint16_t hzMidi(uint8_t m) { return m ? (uint16_t)(440.0 * pow(2.0, (m - 69 + VILLANCICO_TRANSPONER) / 12.0) + 0.5) : 0; }
 // ¿Época de villancicos? Del 1 de diciembre al 6 de enero (Reyes)
 static inline bool epocaVillancicos(int mes, int dia) { return mes == 12 || (mes == 1 && dia <= 6); }
 // Toca uno entero (bloquea: unos 10 a 20 s). pin < 0 = sin zumbador

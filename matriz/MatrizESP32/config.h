@@ -276,3 +276,5 @@ static const char* TEMAS_DEF =
   ".pr button{width:auto;margin:6px 6px 0 0;padding:8px 12px;background:#2b3a55;color:#e4e6eb;font-weight:normal}</style>"
 
 extern "C" bool verifyRollbackLater() { return true; }
+// 2.0.42 (28-dic, pedido suyo): volumen de fábrica 70 % (antes 100). Sismo y tsunami siempre a todo volumen.
+#define VOL_DEF 70

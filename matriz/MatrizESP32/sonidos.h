@@ -24,6 +24,64 @@
 #define AS7 3729
 #define B7  3951
 #define C8  4186
+// 2.0.42: notas de las octavas 5 y 6 (las melodías bajaron una octava: suenan más suaves en el piezo)
+#ifndef C5
+#define C5 523
+#endif
+#ifndef CS5
+#define CS5 554
+#endif
+#ifndef D5
+#define D5 587
+#endif
+#ifndef DS5
+#define DS5 622
+#endif
+#ifndef E5
+#define E5 659
+#endif
+#ifndef F5
+#define F5 698
+#endif
+#ifndef FS5
+#define FS5 740
+#endif
+#ifndef G5
+#define G5 784
+#endif
+#ifndef GS5
+#define GS5 831
+#endif
+#ifndef A5
+#define A5 880
+#endif
+#ifndef AS5
+#define AS5 932
+#endif
+#ifndef B5
+#define B5 988
+#endif
+#ifndef C6
+#define C6 1047
+#endif
+#ifndef CS6
+#define CS6 1109
+#endif
+#ifndef D6
+#define D6 1175
+#endif
+#ifndef DS6
+#define DS6 1245
+#endif
+#ifndef FS6
+#define FS6 1480
+#endif
+#ifndef GS6
+#define GS6 1661
+#endif
+#ifndef AS6
+#define AS6 1865
+#endif
 #define SIL 0
 
 enum Sonido : uint8_t { SON_NADA, SON_GOL_AMERICA, SON_GOL_BAYERN, SON_GOL_OTRO, SON_SISMO, SON_TSUNAMI, SON_LUZ, SON_AGUA, SON_WIFI,
@@ -108,60 +166,64 @@ static const MelodiaHora MEL_HORA5[] = {{"Carillón de Westminster", HORA_WESTMI
                                         {"Canción de cuna de Brahms", SIESTA_BRAHMS, N_NOTAS(SIESTA_BRAHMS)}, {"Gymnopédie n.º 1 de Satie", SIESTA_SATIE, N_NOTAS(SIESTA_SATIE)}};
 
 // ------------------------- melodías -------------------------
+// 2.0.42 (28-dic, pedido suyo: melodías más suaves en todo el tablero): todas las melodías que no son alarma
+// bajaron una octava (de 2 a 4 kHz pasan a 1 a 2 kHz, lejos del punto donde el piezo chilla) y las más
+// cantadas suenan ligadas. Sismo y tsunami (sirenas) siguen igual, a todo volumen.
 // Himno de la alegría (Beethoven, 9.ª sinfonía, dominio público): igual que antes
 static const Nota S_HIMNO[] = {
-  {E7,400},{E7,400},{F7,400},{G7,400},{G7,400},{F7,400},{E7,400},{D7,400},
-  {C7,400},{C7,400},{D7,400},{E7,400},{E7,600},{D7,200},{D7,800},
-  {E7,400},{E7,400},{F7,400},{G7,400},{G7,400},{F7,400},{E7,400},{D7,400},
-  {C7,400},{C7,400},{D7,400},{E7,400},{D7,600},{C7,200},{C7,800}
+  {E6,400},{E6,400},{F6,400},{G6,400},{G6,400},{F6,400},{E6,400},{D6,400},
+  {C6,400},{C6,400},{D6,400},{E6,400},{E6,600},{D6,200},{D6,800},
+  {E6,400},{E6,400},{F6,400},{G6,400},{G6,400},{F6,400},{E6,400},{D6,400},
+  {C6,400},{C6,400},{D6,400},{E6,400},{D6,600},{C6,200},{C6,800}
 };
 // Para Elisa (Beethoven, dominio público), primera frase
 static const Nota S_ELISA[] = {
-  {E7,200},{DS7,200},{E7,200},{DS7,200},{E7,200},{B6,200},{D7,200},{C7,200},{A6,600},{SIL,200},
-  {C7,200},{E7,200},{A7,200},{B7,600},{SIL,200},
-  {E7,200},{GS7,200},{B7,200},{C7,600},{SIL,200},
-  {E7,200},{DS7,200},{E7,200},{DS7,200},{E7,200},{B6,200},{D7,200},{C7,200},{A6,800}
+  {E6,200},{DS6,200},{E6,200},{DS6,200},{E6,200},{B5,200},{D6,200},{C6,200},{A5,600},{SIL,200},
+  {C6,200},{E6,200},{A6,200},{B6,600},{SIL,200},
+  {E6,200},{GS6,200},{B6,200},{C6,600},{SIL,200},
+  {E6,200},{DS6,200},{E6,200},{DS6,200},{E6,200},{B5,200},{D6,200},{C6,200},{A5,800}
 };
 
 // ------------------------- avisos del tablero -------------------------
 
 // Gol: fanfarria rápida que sube y remata en lo más agudo, dos veces
-static const Nota S_GOL[] = { {C7,120},{E7,120},{G7,120},{C8,360},{SIL,120},
-                     {C7,120},{E7,120},{G7,120},{C8,180},{G7,120},{C8,600} };
+static const Nota S_GOL[] = { {C6,120},{E6,120},{G6,120},{C7,360},{SIL,120},
+                     {C6,120},{E6,120},{G6,120},{C7,180},{G6,120},{C7,600} };
 // Sismo lejano (aviso): tres toques secos iguales
-static const Nota S_SISMO_AVISO[] = { {C7,60},{SIL,300},{C7,60},{SIL,300},{C7,60} };   // suave: toques cortos y más graves
+static const Nota S_SISMO_AVISO[] = { {C6,60},{SIL,300},{C6,60},{SIL,300},{C6,60} };   // suave: toques cortos y más graves
 // Dólar alto: tres notas que suben
-static const Nota S_DOLAR_SUBE[] = { {C7,180},{E7,180},{G7,500} };
+static const Nota S_DOLAR_SUBE[] = { {C6,180},{E6,180},{G6,500} };
 // Dólar bajo: tres notas que bajan
-static const Nota S_DOLAR_BAJA[] = { {G7,180},{E7,180},{C7,500} };
-// Marea de puja: una ola que sube y baja despacio, dos veces.
+static const Nota S_DOLAR_BAJA[] = { {G6,180},{E6,180},{C6,500} };
+// Marea de puja: una ola que sube y baja despacio.
+// 2.0.42 (28-dic, pedido suyo: "suaviza la melodía, sobre todo la de la fase de la luna"): otra vez más
+// grave (re, mi, sol en la quinta octava), dos olas y no tres, y termina en do.
 // 2.0.41 (28-dic, pedido suyo: el de antes era agudo y desagradable): más grave y ligada, como un vaivén de
 // mar en escala pentatónica (sol, si, re, mi), que termina tranquila. Sirve también para mar de leva y oleaje.
-static const Nota S_PUJA[] = { {784,260},{988,260},{1175,420},{988,260},{784,460},{0,160},
-                               {880,260},{1047,260},{1319,420},{1047,260},{880,460},{0,160},
-                               {784,240},{988,240},{1175,240},{1319,300},{1175,260},{988,260},{784,800} };
+static const Nota S_PUJA[] = { {D5,320},{E5,320},{G5,520},{E5,320},{D5,520},{SIL,120},
+                               {C5,320},{D5,320},{E5,420},{D5,320},{C5,900} };   // 2.0.42: más grave, corta y tranquila (unos 4,4 s)
 // Fórmula 1 / MotoGP: semáforo de largada (cuatro toques y la salida aguda)
-static const Nota S_CARRERA[] = { {E7,150},{SIL,250},{E7,150},{SIL,250},{E7,150},{SIL,250},{E7,150},{SIL,450},{B7,800} };
+static const Nota S_CARRERA[] = { {E6,150},{SIL,250},{E6,150},{SIL,250},{E6,150},{SIL,250},{E6,150},{SIL,450},{B6,800} };
 // Última hora: tin-tin de noticiero
-static const Nota S_NOTICIA[] = { {B7,160},{SIL,60},{B7,160},{SIL,60},{G7,160},{SIL,60},{B7,500} };
+static const Nota S_NOTICIA[] = { {B6,160},{SIL,60},{B6,160},{SIL,60},{G6,160},{SIL,60},{B6,500} };
 // Cedenar (corte o aviso de energía): timbre de dos tonos, din-don grave, una vez
-static const Nota S_ENERGIA[] = { {E7,350},{C7,700} };
+static const Nota S_ENERGIA[] = { {E6,350},{C6,700} };
 // Aguas de Tumaco (bombeo): timbre de dos tonos más agudo, din-don dos veces
-static const Nota S_AGUA[] = { {B7,250},{G7,400},{SIL,150},{B7,250},{G7,500} };
+static const Nota S_AGUA[] = { {B6,250},{G6,400},{SIL,150},{B6,250},{G6,500} };
 // Wi-Fi conectado. 2.0.21 (pedido suyo, 25-dic): antes era un pitido agudo y seco (do de 4,2 kHz);
 // ahora tres notas suaves que suben, en el registro bajo del piezo (1,6 a 2,6 kHz), como un timbre de espera
-static const Nota S_WIFI_SI[] = { {G6,220},{C7,220},{E7,520} };
+static const Nota S_WIFI_SI[] = { {G5,220},{C6,220},{E6,520} };
 // Wi-Fi perdido: dos pitidos graves
-static const Nota S_WIFI_NO[] = { {G7,200},{SIL,80},{D7,400} };   // cae, pero agudo para que el piezo lo dé
+static const Nota S_WIFI_NO[] = { {G6,200},{SIL,80},{D6,400} };   // cae, pero agudo para que el piezo lo dé
 // Gol del Bayern: un "tadá" grave de dos golpes (sol-do), dos veces. Distinto del gol del
 // América y del tadá agudo que va antes del Himno en los triunfos colombianos.
-static const Nota S_GOL_BAYERN[] = { {G6,150},{SIL,50},{C7,600},{SIL,250},{G6,150},{SIL,50},{C7,800} };
+static const Nota S_GOL_BAYERN[] = { {G5,150},{SIL,50},{C6,600},{SIL,250},{G5,150},{SIL,50},{C6,800} };
 // Arranque: escala rápida que sube; suena sola al encender para comprobar el zumbador
-static const Nota S_ARRANQUE[] = { {C7,70},{D7,70},{E7,70},{G7,70},{A7,70},{C8,200} };
+static const Nota S_ARRANQUE[] = { {C6,70},{D6,70},{E6,70},{G6,70},{A6,70},{C7,200} };
 // Novedad de Claude y Anthropic: destello corto y luminoso, sube, baja un poco y remata arriba (propio)
-static const Nota S_CLAUDE[] = { {E7,80},{A7,80},{C8,80},{SIL,60},{A7,80},{C8,450} };
+static const Nota S_CLAUDE[] = { {E6,80},{A6,80},{C7,80},{SIL,60},{A6,80},{C7,450} };
 // Tadá: dos notas, corta y larga, antes del Himno en los triunfos colombianos
-static const Nota S_TADA[] = { {G7,130},{SIL,40},{C8,550},{SIL,300} };
+static const Nota S_TADA[] = { {G6,130},{SIL,40},{C7,550},{SIL,300} };
 // Cacao se mueve fuerte: marimba de currulao, melodía propia. Escala de cinco notas
 // (do re mi sol la), golpes cortos y picados, en 6/8 con el acento corrido como en el
 // Pacífico. Cada golpe lleva un "rebote" corto antes, como el tablón de la marimba.
@@ -169,11 +231,11 @@ static const Nota S_TADA[] = { {G7,130},{SIL,40},{C8,550},{SIL,300} };
 #define M(f) {f,25},{SIL,15},{f,70},{SIL,90}
 #define R    {SIL,200}
 static const Nota S_CACAO[] = {
-  M(G7), R,     M(E7), M(G7), M(A7), R,         // compás 1
-  M(G7), M(E7), R,     M(D7), M(E7), R,         // compás 2
-  M(C7), R,     M(D7), M(E7), M(G7), R,         // compás 3
-  M(A7), M(G7), M(E7), R,     M(D7), M(C7),     // compás 4: cierra abajo
-  M(E7), R,     M(G7), M(A7), R,     M(C8)      // remate arriba
+  M(G6), R,     M(E6), M(G6), M(A6), R,         // compás 1
+  M(G6), M(E6), R,     M(D6), M(E6), R,         // compás 2
+  M(C6), R,     M(D6), M(E6), M(G6), R,         // compás 3
+  M(A6), M(G6), M(E6), R,     M(D6), M(C6),     // compás 4: cierra abajo
+  M(E6), R,     M(G6), M(A6), R,     M(C7)      // remate arriba
 };
 #undef M
 #undef R
@@ -182,19 +244,19 @@ static const Nota S_CACAO[] = {
 // rápidos que suben, tres golpes y un remate con trino arriba. Reemplaza al Himno en los triunfos
 // colombianos (Selección, deportistas y goles de los clubes de los colombianos). Unos 2,9 s con el tadá.
 static const Nota S_VICTORIA[] = {
-  {C7,70},{E7,70},{G7,70},{C8,180},{SIL,60},
-  {D7,70},{F7,70},{A7,70},{B7,180},{SIL,60},
-  {G7,100},{G7,100},{G7,100},{C8,40},{B7,40},{C8,40},{B7,40},{C8,40},{B7,40},{C8,450} };
+  {C6,70},{E6,70},{G6,70},{C7,180},{SIL,60},
+  {D6,70},{F6,70},{A6,70},{B6,180},{SIL,60},
+  {G6,100},{G6,100},{G6,100},{C7,40},{B6,40},{C7,40},{B6,40},{C7,40},{B6,40},{C7,450} };
 
 // 2.0.21 (25-dic, pedido suyo): bienvenida al encender, melódica y suave, como la música de espera de una
 // llamada. Antes sonaba la fanfarria de victoria (rápida y aguda). Melodía propia en 3/4, como un vals lento,
 // en el registro bajo del piezo (1,3 a 2,8 kHz), que suena más redondo y menos chillón que el agudo.
 // Notas ligadas (el silencio entre una y otra es corto). Unos 5,7 segundos. El volumen no cambia.
 static const Nota S_INICIO[] = {
-  {E7,270},{D7,135},{C7,135},{D7,270},{G6,540},          // la frase baja y descansa en sol
-  {C7,270},{E7,270},{G7,405},{F7,135},{E7,540},{D7,270},  // sube con calma y vuelve
-  {C7,270},{B6,135},{A6,135},{G6,270},{C7,270},           // baja como una pregunta
-  {E7,270},{D7,270},{C7,810} };                           // y cierra en casa (do)
+  {E6,270},{D6,135},{C6,135},{D6,270},{G5,540},          // la frase baja y descansa en sol
+  {C6,270},{E6,270},{G6,405},{F6,135},{E6,540},{D6,270},  // sube con calma y vuelve
+  {C6,270},{B5,135},{A5,135},{G5,270},{C6,270},           // baja como una pregunta
+  {E6,270},{D6,270},{C6,810} };                           // y cierra en casa (do)
 
 // Sonidos que no son una lista de notas (copiados de la prueba del zumbador)
 static void sLluvia() {            // gotas cortas a destiempo, 6 segundos
@@ -202,30 +264,30 @@ static void sLluvia() {            // gotas cortas a destiempo, 6 segundos
   while (millis() - t0 < 6000) {
     uint32_t t = millis() - t0;
     int pausa = (t < 1500 || t > 4500) ? random(120, 300) : random(30, 110);
-    zOn(random(3000, 4500)); pausaZ(random(18, 35));
+    zOn(random(1800, 2800)); pausaZ(random(18, 35));   // 2.0.42: gotas más graves (antes 3 a 4,5 kHz)
     zOff(); pausaZ(pausa);
   }
 }
 static void sTormenta() {          // gotas y un rayo (descarga de agudo a grave) con chisporroteo
   uint32_t t0 = millis();
-  while (millis() - t0 < 3000) { zOn(random(3000, 4500)); pausaZ(random(18, 35)); zOff(); pausaZ(random(30, 120)); }
+  while (millis() - t0 < 3000) { zOn(random(1800, 2800)); pausaZ(random(18, 35)); zOff(); pausaZ(random(30, 120)); }
   pausaZ(200);
   for (int i = 0; i < 40; i++) {
-    int base = 4000 - i * 80;
-    zOn(base + random(-400, 400)); pausaZ(random(4, 12));
+    int base = 2600 - i * 45;   // 2.0.42: antes 4000 - i*80
+    zOn(base + random(-250, 250)); pausaZ(random(4, 12));
     if (random(0, 4) == 0) { zOff(); pausaZ(random(3, 10)); }
   }
   zOff(); pausaZ(60);
-  for (int i = 0; i < 25; i++) { zOn(random(1500, 4500)); pausaZ(random(3, 8)); zOff(); pausaZ(random(15, 60)); }
+  for (int i = 0; i < 25; i++) { zOn(random(1000, 2600)); pausaZ(random(3, 8)); zOff(); pausaZ(random(15, 60)); }
 }
 static void sMoto() {              // moto de MotoGP que acelera con tres cambios
-  int base = 1100;
+  int base = 700;                  // 2.0.42: una octava más abajo (antes 1100 a 3300 Hz)
   for (int marcha = 0; marcha < 3; marcha++) {
-    int tope = base + 1400;
+    int tope = base + 900;
     for (int f = base; f < tope; f += 12) { zOn(f + ((f / 12) % 2 ? 90 : -90)); pausaZ(7); }
-    zOff(); pausaZ(60); base += 500;
+    zOff(); pausaZ(60); base += 320;
   }
-  for (int k = 0; k < 40; k++) { zOn(3300 + (k % 2 ? 120 : -120)); pausaZ(10); }
+  for (int k = 0; k < 40; k++) { zOn(2000 + (k % 2 ? 80 : -80)); pausaZ(10); }
   zOff();
 }
 
@@ -251,20 +313,20 @@ void sonar(Sonido s) {
   sonandoUrgente = s == SON_SISMO || s == SON_TSUNAMI;   // 2.0.31: estos dos, siempre a todo volumen
   switch (s) {
     case SON_GOL_AMERICA: notasPiezo(S_GOL, N_NOTAS(S_GOL)); break;                       // fanfarria
-    case SON_GOL_BAYERN:  notasPiezo(S_GOL_BAYERN, N_NOTAS(S_GOL_BAYERN)); break;         // tadá grave doble
+    case SON_GOL_BAYERN:  notasLigadas(S_GOL_BAYERN, N_NOTAS(S_GOL_BAYERN)); break;         // tadá grave doble
     case SON_GOL_OTRO:                                                                     // clubes de colombianos: triunfo colombiano
-    case SON_COLOMBIA:    notasPiezo(S_TADA, N_NOTAS(S_TADA)); notasPiezo(S_VICTORIA, N_NOTAS(S_VICTORIA)); break;   // tadá + fanfarria de victoria
-    case SON_HIMNO:       notasPiezo(S_HIMNO, N_NOTAS(S_HIMNO)); break;
+    case SON_COLOMBIA:    notasLigadas(S_TADA, N_NOTAS(S_TADA)); notasLigadas(S_VICTORIA, N_NOTAS(S_VICTORIA)); break;   // tadá + fanfarria de victoria
+    case SON_HIMNO:       notasLigadas(S_HIMNO, N_NOTAS(S_HIMNO)); break;
     case SON_SISMO:       sirenaSismo(); break;                                                      // 2.0.25: sirena (antes pitidos de un tono)
     case SON_SISMO_LEJANO: notasPiezo(S_SISMO_AVISO, N_NOTAS(S_SISMO_AVISO)); break;
     case SON_TSUNAMI:     sirenaTsunami(); break;                                                    // 2.0.25: también en el activo
-    case SON_LUZ:         notasPiezo(S_ENERGIA, N_NOTAS(S_ENERGIA)); break;                // Cedenar: din-don grave
-    case SON_AGUA:        notasPiezo(S_AGUA, N_NOTAS(S_AGUA)); break;                      // Aguas de Tumaco: din-don agudo doble
-    case SON_WIFI:        notasPiezo(S_WIFI_SI, N_NOTAS(S_WIFI_SI)); break;
-    case SON_WIFI_NO:     notasPiezo(S_WIFI_NO, N_NOTAS(S_WIFI_NO)); break;
+    case SON_LUZ:         notasLigadas(S_ENERGIA, N_NOTAS(S_ENERGIA)); break;                // Cedenar: din-don grave
+    case SON_AGUA:        notasLigadas(S_AGUA, N_NOTAS(S_AGUA)); break;                      // Aguas de Tumaco: din-don agudo doble
+    case SON_WIFI:        notasLigadas(S_WIFI_SI, N_NOTAS(S_WIFI_SI)); break;
+    case SON_WIFI_NO:     notasLigadas(S_WIFI_NO, N_NOTAS(S_WIFI_NO)); break;
     case SON_ULTIMA:      notasPiezo(S_NOTICIA, N_NOTAS(S_NOTICIA)); break;                // tin-tin de noticiero
-    case SON_DOLAR_SUBE:  notasPiezo(S_DOLAR_SUBE, N_NOTAS(S_DOLAR_SUBE)); break;
-    case SON_DOLAR_BAJA:  notasPiezo(S_DOLAR_BAJA, N_NOTAS(S_DOLAR_BAJA)); break;
+    case SON_DOLAR_SUBE:  notasLigadas(S_DOLAR_SUBE, N_NOTAS(S_DOLAR_SUBE)); break;
+    case SON_DOLAR_BAJA:  notasLigadas(S_DOLAR_BAJA, N_NOTAS(S_DOLAR_BAJA)); break;
     case SON_CACAO:       notasPiezo(S_CACAO, N_NOTAS(S_CACAO)); break;                    // marimba de currulao
     case SON_LLUVIA:      sLluvia(); break;
     case SON_TORMENTA:    sTormenta(); break;
@@ -272,9 +334,9 @@ void sonar(Sonido s) {
     case SON_F1:          notasPiezo(S_CARRERA, N_NOTAS(S_CARRERA)); break;                // semáforo de largada
     case SON_MOTO:        sMoto(); break;                                                  // David Alonso, Aprilia
     case SON_CLAUDE:      notasPiezo(S_CLAUDE, N_NOTAS(S_CLAUDE)); break;
-    case SON_ELISA:       notasPiezo(S_ELISA, N_NOTAS(S_ELISA)); break;                    // melodía extra (sin evento propio)
+    case SON_ELISA:       notasLigadas(S_ELISA, N_NOTAS(S_ELISA)); break;                    // melodía extra (sin evento propio)
     case SON_ARRANQUE:    notasPiezo(S_ARRANQUE, N_NOTAS(S_ARRANQUE)); break;
-    case SON_VICTORIA:    notasPiezo(S_VICTORIA, N_NOTAS(S_VICTORIA)); break;      // fanfarria (antes, también la bienvenida)
+    case SON_VICTORIA:    notasLigadas(S_VICTORIA, N_NOTAS(S_VICTORIA)); break;      // fanfarria (antes, también la bienvenida)
     case SON_INICIO:      notasLigadas(S_INICIO, N_NOTAS(S_INICIO)); break;         // 2.0.21: bienvenida suave
     default: break;
   }

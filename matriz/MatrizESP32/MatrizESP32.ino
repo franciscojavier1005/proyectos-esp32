@@ -194,12 +194,13 @@ int siestaDesde = SIESTA_DESDE_DEF, siestaHasta = SIESTA_HASTA_DEF;   // 2.0.33:
 #define VILLANCICO_TONO zTono      // 2.0.31: con el volumen de Ajustes
 #define VILLANCICO_SILENCIO zSilencio
 #define VILLANCICO_CORTAR cortarSonido   // 2.0.38
+#define VILLANCICO_TRANSPONER -12      // 2.0.42: villancicos una octava más abajo, más suaves
 volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alarma
 #include "animaciones.h"   // 2.0.29
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.41"
+#define VERSION "2.0.42"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -299,7 +300,7 @@ static const ClaveR CLAVES_RESPALDO[] = {
   {"inflm",'s'},{"liga1",'s'},{"liga2",'s'},{"urlact",'s'},{"usuram",'s'},{"webclave",'s'},
   {"ahorro",'i'},{"atenm",'i'},{"bnoche",'i'},{"brillo",'i'},{"cacseg",'i'},{"eqv",'i'},{"fichd",'i'},{"nochem",'i'},{"sildm",'i'},
   {"silhm",'i'},{"temasv",'i'},{"vel",'i'},{"wpot",'i'},{"luztipo",'i'},{"luzseg",'i'},{"luzbri",'i'},
-  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},{"vol",'i'},{"sied",'i'},{"sieh",'i'},
+  {"famil",'b'},{"autoact2",'b'},{"h12",'b'},{"halt",'b'},{"pres",'b'},{"villa",'b'},{"vtasas",'b'},{"zactivo",'b'},{"zmodo",'i'},{"vol",'i'},{"vol70",'b'},{"sied",'i'},{"sieh",'i'},
   {"brusco",'f'},{"stal",'f'},{"uval",'f'},{"cacbase",'f'},{"cacpct",'f'},{"cacref",'f'},{"desem",'f'},{"desema",'f'},{"dmax",'f'},{"dmin",'f'},
   {"infl",'f'},{"infla",'f'},{"popcdt",'f'},{"poplib",'f'},{"tbr",'f'},{"usura",'f'}};
 bool respaldoRecuperado = false; int respaldoDatos = 0; bool urlCambiada = false;   // 2.0.31
@@ -456,12 +457,19 @@ void cargarAjustes() {
   if (!AJ.saludo.length()) AJ.saludo = SALUDO_DEF; if (!AJ.cocina.length()) AJ.cocina = COCINA_DEF; if (!AJ.perro.length()) AJ.perro = PERRO_DEF;
   AJ.zumbActivo = p.getBool("zactivo", ZUMBADOR_ACTIVO_DEF);   // 2.0.15
   zumbadorModo = constrain(p.getInt("zmodo", AJ.zumbActivo ? 1 : ZUMBADOR_MODO_DEF), 0, 2);
-  volumenZ = constrain(p.getInt("vol", 100), 10, 100);   // 2.0.31
+  volumenZ = constrain(p.getInt("vol", VOL_DEF), 10, 100);   // 2.0.31
+  // 2.0.42 (28-dic, pedido suyo: "bájale el volumen a un 70 % de lo que está"): una sola vez, al llegar esta
+  // versión, el volumen guardado baja al 70 % (en pasos de 10). Después manda lo que él elija en Ajustes.
+  bool bajarVol = !p.getBool("vol70", false), volGuardado = p.isKey("vol");
   siestaDesde = constrain(p.getInt("sied", SIESTA_DESDE_DEF), 0, 1439); siestaHasta = constrain(p.getInt("sieh", SIESTA_HASTA_DEF), 0, 1439);   // 2.0.33   // 2.0.25: sin elegir, lo de antes
   zumbadorActivo = zumbadorModo == 1; AJ.zumbActivo = zumbadorActivo;
   luzTipo = constrain(p.getInt("luztipo", LUZ_TIPO_DEF), 0, 2); luzSeg = constrain(p.getInt("luzseg", LUZ_SEG_DEF), 3, 120);   // 2.0.21
   luzBrillo = constrain(p.getInt("luzbri", LUZ_BRILLO_DEF), 1, 100);
   p.end();
+  if (bajarVol) {                                  // 2.0.42: solo si ya tenía un volumen guardado (100 → 70)
+    if (volGuardado) volumenZ = constrain((volumenZ * 7 + 50) / 100 * 10, 10, 100);   // en pasos de 10: 100→70, 80→60
+    Preferences w; if (w.begin("matriz", false)) { w.putInt("vol", volumenZ); w.putBool("vol70", true); w.end(); }
+  }
   // 2.0.19: lo grande sale de la NVS: la lista de temas pasa a /temas.txt y se borran las listas de avisados viejas
   if (temasViejos && fsListo && (LittleFS.exists("/temas.txt") || guardarTemasArchivo(AJ.temasTxt))) {
     Preferences q; q.begin("matriz", false); q.remove("temasb"); q.remove("temas"); q.end();
