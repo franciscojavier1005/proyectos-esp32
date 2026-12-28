@@ -37,8 +37,9 @@
 // y dibujarPaso(const Paso&...) necesita conocer Paso.
 enum Pag { P_DIVISAS, P_TUMACO, P_DETALLE, P_HORAS, P_DIAS, P_CIUDADES, P_CRIPTO, P_MATERIAS,
            P_ACCIONES, P_SISMOS, P_LUNA, P_GUIA, P_NOTICIA, P_DOLAR, P_ECONOMIA, P_ALERTA, P_ALERTA2, P_INFO, P_SEMANA, P_INDICES, P_LLUVIA, P_CACAO, P_BUSQ, P_FECHA, P_RELOJ, P_NOCHE,
-           P_MAR, P_SALUDO, P_FAMILIA, P_RECORDAR, P_MUNDO, P_ONDA };   // 2.0: hora en el mundo y la onda de la marea   // 1.9: estado del mar, saludo, textos del día, recordatorio de la noche   // 1.6: P_RELOJ y P_NOCHE = modo noche   // 1.5: P_FECHA = hoy, con el día de la semana y el festivo   // 1.4 (20-dic): cacao aparte; P_BUSQ = Última hora, Colombia gana, Cedenar, Aguas
+           P_MAR, P_SALUDO, P_FAMILIA, P_RECORDAR, P_MUNDO, P_ONDA, P_DOLAREURO };   // 2.0.35: el dólar TRM y el euro en cuadros   // 2.0: hora en el mundo y la onda de la marea   // 1.9: estado del mar, saludo, textos del día, recordatorio de la noche   // 1.6: P_RELOJ y P_NOCHE = modo noche   // 1.5: P_FECHA = hoy, con el día de la semana y el festivo   // 1.4 (20-dic): cacao aparte; P_BUSQ = Última hora, Colombia gana, Cedenar, Aguas
 struct Paso { uint8_t pag; uint8_t arg; };
+int lineasPag = 0, capacidadPag = 0;              // 2.0.35: cuánto texto tiene la pantalla de texto que se dibujó
 // 1.9: categorías de los textos del día para la familia (P_FAMILIA, arg = categoría)
 enum { FAM_VERSICULO, FAM_DATO, FAM_EFEMERIDE, FAM_FRASE, FAM_UNIVERSAL, FAM_TUMACO, FAM_PLANTA,
        FAM_SALUD, FAM_MATAS, FAM_MASCOTA, FAM_PENSAR, FAM_RETO, FAM_N };
@@ -326,6 +327,7 @@ void construirOrden() {
   // Tumaco, planta medicinal, consejos de la casa, la mascota y el reto de matemáticas
   if (AJ.verFamilia) for (int k = 0; k < FAM_N; k++) p(P_FAMILIA, k);
   // 4. Mercados: divisas, dólar, índices, acciones, materias primas, cacao, cripto
+  p(P_DOLAREURO);                                  // 2.0.35 (pedido suyo): el dólar TRM y el euro en cuadros, primero
   p(P_DIVISAS, 0); p(P_DIVISAS, 1); p(P_DIVISAS, 2); p(P_MUNDO); p(P_DOLAR); p(P_SEMANA);   // 2.0: la hora en el mundo
   p(P_INDICES); p(P_ACCIONES, 0); p(P_ACCIONES, 1);
   p(P_MATERIAS, 0); p(P_MATERIAS, 1); p(P_MATERIAS, 2); p(P_MATERIAS, 3); p(P_CACAO); p(P_CRIPTO);
@@ -352,7 +354,15 @@ uint32_t msPaso(const Paso& s) {
   }
   if (s.pag == P_NOCHE) return (uint32_t)AJ.segClima * 1000UL;
   bool clima = s.pag == P_TUMACO || s.pag == P_DETALLE || s.pag == P_HORAS || s.pag == P_DIAS || s.pag == P_LLUVIA || s.pag == P_CIUDADES;
-  return (uint32_t)(clima ? AJ.segClima : AJ.segPantalla) * 1000UL;
+  uint32_t ms = (uint32_t)(clima ? AJ.segClima : AJ.segPantalla) * 1000UL;
+  // 2.0.35 (pedido suyo): en las pantallas de texto (versículo, frases, datos, efemérides, noticias,
+  // titulares) el tiempo va con la cantidad de texto: la pantalla llena dura lo de siempre, una
+  // con dos renglones dura menos. Nunca menos de 4 s.
+  bool texto = s.pag == P_FAMILIA || s.pag == P_NOTICIA || s.pag == P_BUSQ || s.pag == P_RECORDAR;
+  if (texto && lineasPag > 0 && capacidadPag > 0 && lineasPag < capacidadPag) {
+    uint32_t p = ms * (uint32_t)lineasPag / (uint32_t)capacidadPag; ms = p < 4000 ? (ms < 4000 ? ms : 4000) : p;
+  }
+  return ms;
 }
 // Cuántas subpantallas tiene cada página (y si hay algo que mostrar)
 int subpantallas(const Paso& s);
@@ -516,6 +526,33 @@ void llenarMaterias(int grupo = 0) {
     filaMateria(TAM == 0 ? "GLP kg" : "Propano (GLP) $/kg", 9, materia[9].precio * tasa / 1.923f);       // galón = 1,92 kg
   }
 }
+// 2.0.35 (27-dic, pedido suyo): el dólar (la TRM) y el euro en cuadros destacados, como el kilo
+// de cacao. Lo que parpadea es el número (aparece y desaparece), no el fondo.
+int idxEuro() { for (int i = 0; i < AJ.nMonedas; i++) if (!strcmp(AJ.monedas[i], "EUR")) return i; return -1; }
+extern bool faseAlarma, pantallaAnimada;
+static void cuadroValor(int y0, int h, const char* et, float v) {
+  uint16_t cMarco = ES_COLOR ? COL.verde : 1;
+  dsp.drawRect(1, y0, W - 2, h, cMarco); if (TAM > 0) dsp.drawRect(2, y0 + 1, W - 4, h - 2, cMarco);
+  fuente(F_TXT); int aE = u8f.getFontAscent(), xE = TAM == 0 ? 5 : 10;
+  texto(xE, y0 + (h + aE) / 2, et, COL.texto);
+  int libre = W - 2 * xE - ancho(et) - 6;
+  char t[24]; const uint8_t* fv = F_TXT;
+  const uint8_t* cand[] = {F_ENORME, F_GRANDE, u8g2_font_helvB12_tf, u8g2_font_helvB10_tf, F_TXT};
+  bool listo = false;
+  for (int dec = 2; dec >= 0 && !listo; dec -= 2)
+    for (auto f : cand) { if (isnan(v)) snprintf(t, sizeof(t), "--"); else { num(v, dec, t, sizeof(t)); conPesos(t, sizeof(t)); }
+      fuente(f); if (ancho(t) <= libre && u8f.getFontAscent() <= h - 4) { fv = f; listo = true; break; } }
+  fuente(fv); int aV = u8f.getFontAscent();
+  pantallaAnimada = true;
+  if (!(parpadeoPermitido() && faseAlarma)) texto(W - xE - ancho(t), y0 + (h + aV) / 2, t, ES_COLOR ? COL.verde : 1);
+}
+void dibujarDolarEuro() {
+  int top = cabecera(TAM == 0 ? "Dólar y euro" : "Dólar TRM y euro", COL.verde, horaCab ? horaCab : horaTxt);
+  int e = idxEuro(); bool hayE = e >= 0 && !isnan(monedaCop[e]);
+  int alto = H - 2 - top, sep = TAM == 0 ? 2 : 6;
+  if (hayE) { int h = (alto - sep) / 2; cuadroValor(top, h, TAM == 0 ? "TRM" : "Dólar TRM", trm); cuadroValor(top + h + sep, h, "Euro", monedaCop[e]); }
+  else cuadroValor(top, alto, TAM == 0 ? "TRM" : "Dólar TRM", trm);
+}
 // ---------- Cacao (1.4, 20-dic: pantalla propia) ----------
 // Bolsa de Nueva York (USD por tonelada y en pesos por kilo) y la referencia nacional del
 // cacao seco (Agronet, a mano en Ajustes: no hay servicio que la placa pueda leer).
@@ -543,7 +580,10 @@ void dibujarCacaoColombia() {
   fuente(F_TXT); textoCentro(yE, suma ? (TAM == 0 ? "Kilo en Tumaco" : "Kilo de cacao seco en Tumaco")
                                       : (TAM == 0 ? "Kilo en Colombia" : "Kilo de cacao seco en Colombia"), COL.texto);
   // 2.0.1 (pedido suyo): redondeado hacia arriba al siguiente múltiplo de 500 (16.428 → 16.500)
-  num(kiloCacaoTumaco(AJ.cacaoRef, suma ? AJ.cacaoSuma : 0), 0, v, sizeof(v)); snprintf(l, sizeof(l), "$%s", v);
+  // 2.0.35 (pedido suyo): el precio de Agronet sin sumar nada, redondeado a la centena más cercana
+  // (16.304 -> 16.300; 16.980 -> 17.000); debajo, en letra pequeña, el valor real de Agronet
+  float kgGrande = suma ? kiloCacaoTumaco(AJ.cacaoRef, AJ.cacaoSuma) : (AJ.cacaoRef > 0 ? roundf(AJ.cacaoRef / 100.0f) * 100.0f : AJ.cacaoRef);
+  num(kgGrande, 0, v, sizeof(v)); snprintf(l, sizeof(l), "$%s", v);
   fuente(F_GRANDE);
   int hG = TAM == 0 ? 14 : (TAM == 1 ? 18 : 24);
   int yN = yE + hG + (TAM == 0 ? 5 : 10);
@@ -560,10 +600,11 @@ void dibujarCacaoColombia() {
   // debajo, de dónde sale: «Agronet dic 15.928 +500»; si la placa no logró leer Agronet en su
   // última vuelta, lo dice: «Agronet dic (guardado)», para que se sepa que es el último leído.
   char sm[12]; num(AJ.cacaoSuma, 0, sm, sizeof(sm)); num(AJ.cacaoRef, 0, v, sizeof(v));
-  if (!cacaoAgronetLeido) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s (guardado)" : "Agronet %s: $%s (guardado, sin leer hoy)", AJ.cacaoRefFecha.c_str(), v);
+  if (!cacaoAgronetLeido) snprintf(l, sizeof(l), TAM == 0 ? "Guardado %s: $%s" : "Agronet %s: $%s (guardado, sin leer hoy)", AJ.cacaoRefFecha.c_str(), v);
   else if (suma) snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s %s +%s" : "Agronet %s: $%s + %s en Tumaco", AJ.cacaoRefFecha.c_str(), v, sm);
-  else snprintf(l, sizeof(l), "Agronet %s", AJ.cacaoRefFecha.c_str());
-  fuente(TAM == 0 ? F_CHICA : F_TXT); if (ancho(l) > W - 2) { fuente(TAM == 0 ? u8g2_font_helvR08_tf : F_CHICA); }
+  else snprintf(l, sizeof(l), TAM == 0 ? "Agronet %s: $%s" : "Agronet %s, valor real: $%s", AJ.cacaoRefFecha.c_str(), v);   // 2.0.35: el valor real
+  fuente(TAM == 0 ? F_CHICA : F_TXT); if (ancho(l) > W - 2) { fuente(TAM == 0 ? F_DELGADA : F_CHICA); }
+  if (ancho(l) > W - 2) snprintf(l, sizeof(l), "Agronet: $%s", v);   // 2.0.35: nunca cortado
   textoCentro(yN + (TAM == 0 ? 12 : altoLinea + 6), l, COL.tenue);
 }
 // 1.4: todos los indicadores con dos decimales (divisas, cripto, materias, acciones, índices)
@@ -1154,8 +1195,14 @@ FormaNoticia formaNoticia(const char* texto) {
   FormaNoticia F; char l[8][96]; int y0 = altoCab + 1, libre = H - 3 - y0;
   struct Op { const uint8_t* f; int alto; };
   Op opc[5]; int no = 0;
-  if (TAM == 0 && LETRA_PARRAFO_DELGADA) { opc[no++] = {u8g2_font_helvR14_tf, 17}; opc[no++] = {u8g2_font_helvR12_tf, 15}; opc[no++] = {u8g2_font_helvR10_tf, 13}; opc[no++] = {u8g2_font_helvR08_tf, altoLinea}; opc[no++] = {u8g2_font_helvR08_tf, 10}; }   // 2.0.29: 0,96 delgada
+  if (TAM == 0 && LETRA_PARRAFO_DELGADA) { opc[no++] = {u8g2_font_helvR14_tf, 17}; opc[no++] = {u8g2_font_helvR12_tf, 15}; opc[no++] = {u8g2_font_helvR10_tf, 13}; opc[no++] = {F_DELGADA, altoLinea}; opc[no++] = {F_DELGADA, 10}; }   // 2.0.29: 0,96 delgada
+#if defined(PANTALLA_ST7920_128x64)
+  // 2.0.35 (pedido suyo: en la LCD unos textos salían muy grandes y otros no): en la LCD todos los
+  // textos van con el mismo tamaño, la negrita de siempre; si no caben en una pantalla, en dos
+  else if (TAM == 0) { opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_TXT, altoLinea}; }
+#else
   else if (TAM == 0) { opc[no++] = {F_GRANDE, 17}; opc[no++] = {u8g2_font_helvB12_tf, 15}; opc[no++] = {u8g2_font_helvB10_tf, 13}; opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_CHICA, 10}; }
+#endif
   else if (TAM == 1) { opc[no++] = {F_GRANDE, 21}; opc[no++] = {u8g2_font_helvB12_tf, 15}; opc[no++] = {u8g2_font_helvB10_tf, 13}; opc[no++] = {F_TXT, altoLinea}; }
   else               { opc[no++] = {F_GRANDE, 30}; opc[no++] = {u8g2_font_helvB18_tf, 24}; opc[no++] = {F_NEG, altoLinea}; opc[no++] = {F_TXT, altoLinea}; }
   // Se elige, de mayor a menor: 1) la que llena la pantalla sin palabra sola abajo;
@@ -1172,7 +1219,7 @@ FormaNoticia formaNoticia(const char* texto) {
       if ((pasada == 0 && llena && !viuda && !chica) || (pasada == 1 && llena && !chica) || pasada == 2) elegida = k;
     }
   if (elegida >= 0) { F.f = opc[elegida].f; F.alto = opc[elegida].alto; F.lineas = cab[elegida]; F.paginas = 1; return F; }
-  F.f = (TAM == 0 && LETRA_PARRAFO_DELGADA) ? u8g2_font_helvR08_tf : F_TXT; F.alto = altoLinea; F.lineas = libre / F.alto; F.paginas = 2; return F;
+  F.f = (TAM == 0 && LETRA_PARRAFO_DELGADA) ? F_DELGADA : F_TXT; F.alto = altoLinea; F.lineas = libre / F.alto; F.paginas = 2; return F;
 }
 // ---------- Pantalla de alerta (fija mientras dure la advertencia) ----------
 void dibujarAlerta(int sub) {
@@ -1239,7 +1286,7 @@ FormaAviso formaAviso(const char* t1, const char* t2, const char* t3) {
   Op opc[3]; int no = 0;
   // 2.0.29: en la 0,96 el texto del aviso va en letra delgada; en la 1,3 y la LCD siempre en negrita
   // (si no cabe en una pantalla, va en dos), sin achicarse a delgada
-  if (TAM == 0 && LETRA_PARRAFO_DELGADA) { opc[no++] = {u8g2_font_helvR08_tf, altoLinea}; opc[no++] = {u8g2_font_helvR08_tf, 10}; opc[no++] = {u8g2_font_5x7_tf, 8}; }
+  if (TAM == 0 && LETRA_PARRAFO_DELGADA) { opc[no++] = {F_DELGADA, altoLinea}; opc[no++] = {F_DELGADA, 10}; opc[no++] = {u8g2_font_5x7_tf, 8}; }
   else if (TAM == 0) { opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_TXT, 10}; }
   else { opc[no++] = {F_TXT, altoLinea}; opc[no++] = {F_CHICA, TAM == 2 ? 16 : 10}; }
   int alto0 = altoLinea + (TAM == 0 ? 1 : 6);                    // título
@@ -1259,7 +1306,7 @@ FormaAviso formaAviso(const char* t1, const char* t2, const char* t3) {
       }
     }
   // ni con la letra más chica: dos páginas, sin la fuente, con la letra normal
-  A.f3 = (TAM == 0 && LETRA_PARRAFO_DELGADA) ? u8g2_font_helvR08_tf : F_TXT; A.h3 = altoLinea; A.n2 = 0; A.paginas = 2;
+  A.f3 = (TAM == 0 && LETRA_PARRAFO_DELGADA) ? F_DELGADA : F_TXT; A.h3 = altoLinea; A.n2 = 0; A.paginas = 2;
   A.l3 = (libre - alto0) / altoLinea; A.y0 = altoLinea - 1;
   return A;
 }
@@ -1443,7 +1490,9 @@ void dibujarDolar() {
     if (TAM == 2 && xAnt >= 0) dsp.drawLine(xAnt, yAnt + 1, x, yy + 1, cLinea);   // más gruesa en la pantalla grande
     xAnt = x; yAnt = yy;
   }
-  if (xAnt >= 0) dsp.fillCircle(xAnt, yAnt, TAM == 2 ? 3 : 1, cLinea);
+  // 2.0.35 (pedido suyo): un punto que titila donde va el dólar ahora, como el de la marea
+  if (xAnt >= 0) { pantallaAnimada = true; int r = TAM == 0 ? 3 : (TAM == 1 ? 4 : 6);
+    if (faseAlarma) dsp.fillCircle(xAnt, yAnt, r, cLinea); else { dsp.fillCircle(xAnt, yAnt, r, COL.fondo); dsp.drawCircle(xAnt, yAnt, r, cLinea); } }
 }
 
 // ---------- Dólar de la semana (TRM de los últimos 7 días hábiles) ----------
@@ -1482,6 +1531,9 @@ void dibujarSemana() {
     if (xAnt >= 0) { dsp.drawLine(xAnt, yAnt, x, yy, cLinea); if (!LINEA_SEMANA_DELGADA) dsp.drawLine(xAnt, yAnt + 1, x, yy + 1, cLinea); }   // 2.0.32: una sola línea en la LCD y, de prueba, en la OLED 0,96
     xAnt = x; yAnt = yy;
   }
+  // 2.0.35 (pedido suyo): un punto que titila donde va hoy, como el de la marea
+  if (xAnt >= 0) { pantallaAnimada = true; int r = TAM == 0 ? 3 : (TAM == 1 ? 4 : 6);
+    if (faseAlarma) dsp.fillCircle(xAnt, yAnt, r, cLinea); else { dsp.fillCircle(xAnt, yAnt, r, COL.fondo); dsp.drawCircle(xAnt, yAnt, r, cLinea); } }
 }
 
 // ---------- Economía: tasa del Banco de la República e inflación ----------
@@ -1739,6 +1791,7 @@ void dibujarTitular(const char* titulo, const Titular& tt, int sub, bool parpade
   if (F.paginas > 1) { alto = F.alto; y = top + alto - 1; }
   for (int i = desde; i < hasta; i++) { texto(2, y, l[i], COL.texto); y += alto; }
   if (F.paginas > 1) marcarPaginas(sub, F.paginas);
+  lineasPag = usadas; capacidadPag = porPag > 0 ? porPag : F.lineas;   // 2.0.35: para el tiempo en pantalla
 }
 
 // ---------- 1.9 (22-dic): saludo y textos del día para la familia ----------
@@ -1777,7 +1830,7 @@ void dibujarSaludo() {
   const char* nom = hayTemp ? temp : NOMBRE_TABLERO;
   const uint8_t* fPie = TAM == 0 ? F_CHICA : F_TXT; fuente(fPie);
   if (!hayTemp && ancho(nom) > W - 4) nom = "Tablero de Tumaco";              // 1.9.8: en negrita no cabe entero en 128 px
-  if (ancho(nom) > W - 4) { fPie = TAM == 0 ? u8g2_font_helvR08_tf : F_CHICA; fuente(fPie); }
+  if (ancho(nom) > W - 4) { fPie = TAM == 0 ? F_DELGADA : F_CHICA; fuente(fPie); }
   char pie[2][96]; int nPie = partirEquilibrado(nom, W - 4, medirUtf8, pie, 2);
   int hPie = TAM == 0 ? 10 : altoLinea;
   // el saludo, en la letra más grande con la que cabe (en dos renglones si el pie usa uno)
@@ -1926,9 +1979,14 @@ void dibujarInfo() {
     int kIp = 0; for (; kIp < 3; kIp++) { fuente(fs[kIp]); if (ancho(ip.c_str()) <= W - 4) break; }
     fuente(fs[kIp]); int aIp = as[kIp];
     y += aIp - altoLinea; textoCentro(y, ip.c_str(), COL.verde); y += altoLinea + (TAM == 0 ? 0 : 4);
-    snprintf(l, sizeof(l), "Señal %s (%d dBm)", S[barrasDeSenal(WiFi.RSSI())], WiFi.RSSI());
-    fuente(F_TXT); if (ancho(l) > W - 4) snprintf(l, sizeof(l), "Señal %s", S[barrasDeSenal(WiFi.RSSI())]);   // 2.0.34: sin los dBm si no caben
-    linea(y, l, COL.tenue, f);
+    // 2.0.35 (pedido suyo: «disminuye la fuente de esa línea»): la señal va en letra más pequeña y
+    // completa, con los dBm; centrada y sin cortar nunca (si ni así cabe, sin espacios y luego sin dBm)
+    { int rs = WiFi.RSSI(); const char* q = S[barrasDeSenal(rs)];
+      fuente(TAM == 0 ? F_DELGADA : F_TXT);
+      snprintf(l, sizeof(l), "Señal %s (%d dBm)", q, rs);
+      if (ancho(l) > W - 2) snprintf(l, sizeof(l), "Señal %s %ddBm", q, rs);
+      if (ancho(l) > W - 2) snprintf(l, sizeof(l), "Señal %s", q);
+      textoCentro(y, l, COL.tenue); y += altoLinea; }
     if (TAM > 0) { snprintf(l, sizeof(l), "Tablero " VERSION); linea(y, l, COL.tenue, f); }
   } else if (hayRed() && !modoAP) {
     int nRedes = 0, orden = 0;
@@ -1985,6 +2043,7 @@ int subpantallas(const Paso& s) {
     case P_CIUDADES: llenarCiudades(); return nFilas ? subpantallasFilas() : 0;
     case P_SISMOS:   return subSismos();          // 1.9: tsunami primero, luego los 5 de hoy y ayer
     case P_DOLAR:    return (dolarEnVivo() || nTrmSerie >= 2) ? 1 : 0;
+    case P_DOLAREURO: { int e = idxEuro(); return (!isnan(trm) || (e >= 0 && !isnan(monedaCop[e]))) ? 1 : 0; }
     case P_ECONOMIA: return paginasEconomia();   // 2.0.5: primero la gráfica de inflación, meta y tasa
     case P_LUNA:     return s.arg == 1 ? 1 : (TAM == 0 ? 3 : 1);   // 1.6: arg 1 = solo la fase (de noche)
     case P_NOCHE:    return isnan(clima.temp) ? 0 : 1;
@@ -2038,7 +2097,7 @@ bool pantallaNoOficial(const Paso& s) {
   }
 }
 void dibujarPaso(const Paso& s, int sub) {
-  limpiar();
+  limpiar(); lineasPag = 0; capacidadPag = 0;
   hayAlarmaEnPantalla = false; pantallaAnimada = false;                     // 1.9.9: la pantalla dice si trae una alarma que parpadea
   marcarPagina(s);
   tituloNoOficial = pantallaNoOficial(s);
@@ -2067,6 +2126,7 @@ void dibujarPaso(const Paso& s, int sub) {
     case P_ALERTA:   dibujarAlerta(sub); break;
     case P_ALERTA2:  dibujarAlertaGeneral(); break;
     case P_DOLAR:    dibujarDolar(); break;
+    case P_DOLAREURO: dibujarDolarEuro(); break;
     case P_SEMANA:   dibujarSemana(); break;
     case P_LLUVIA:   dibujarLluvia(); break;
     case P_ECONOMIA: dibujarEconomia(sub); break;   // 2.0.5
@@ -2281,7 +2341,9 @@ void dibujarConexionExitosa(const char* red, int rssi, int fase) {
   lineaDesplazada(y, red, COL.texto, fase);
   y += TAM == 0 ? 10 : altoLinea + 2;
   char t[48]; snprintf(t, sizeof(t), "Señal %s (%d dBm)", S[b], rssi);
-  fuente(F_CHICA); if (ancho(t) > W - 4) snprintf(t, sizeof(t), "Señal %s", S[b]);   // 2.0.34: completa, sin los dBm si no caben
+  fuente(TAM == 0 ? F_DELGADA : F_CHICA);   // 2.0.35: letra más pequeña, completa con los dBm
+  if (ancho(t) > W - 2) snprintf(t, sizeof(t), "Señal %s %ddBm", S[b], rssi);
+  if (ancho(t) > W - 2) snprintf(t, sizeof(t), "Señal %s", S[b]);
   textoCentro(y, t, COL.tenue);
   mostrar();
 }
@@ -2513,7 +2575,8 @@ void setup() {
   avisosIniciar();
   sonidoArranque();                                // 1.4 (20-dic): escala corta: el zumbador funciona
   dibujarArranque(); mostrar();                    // 1.7: la versión del sketch, bien visible
-  pruebaLuzArranque();                             // 2.0.32: los colores del LED mientras se ve el arranque (3 s)
+  pruebaLuzArranque();                             // 2.0.32; 2.0.35: 1,2 s cada color, sigue mientras busca y se conecta
+  for (int i = 0; i < 30; i++) { delay(100); luzPruebaTick(); }   // la pantalla de arranque, 3 s
   for (int i = 0; i < MAX_MONEDAS; i++) monedaCop[i] = NAN;
   cargarRef();                                     // valores de ayer para las flechas
   cargarCopia();                                   // 1.4: últimos datos guardados (respaldo si no hay red)
@@ -2614,7 +2677,7 @@ void siguientePaso() {
   // Nunca dos de estas seguidas, ni de noche, ni en vez del reto o de la pantalla de conexión.
   {
     struct Rec { uint8_t pag; uint32_t ms; };
-    static const Rec REC[] = {{P_TUMACO, 5UL * 60000UL}, {P_ONDA, 5UL * 60000UL}, {P_DOLAR, 10UL * 60000UL}, {P_CACAO, 10UL * 60000UL}};
+    static const Rec REC[] = {{P_TUMACO, 5UL * 60000UL}, {P_ONDA, 5UL * 60000UL}, {P_DOLAREURO, 10UL * 60000UL}, {P_CACAO, 10UL * 60000UL}};
     static uint32_t ult[4] = {0, 0, 0, 0}; static bool ultimaFueRepetida = false;
     bool repetida = false;
     for (int r = 0; r < 4; r++) if (!ult[r]) ult[r] = millis() | 1;
@@ -2639,6 +2702,7 @@ void siguientePaso() {
 }
 
 void loop() {
+  luzPruebaTick();                                 // 2.0.35: la prueba de colores del LED sigue sola
   webAtender();
   ArduinoOTA.handle();
   if (otaPorcentaje >= 0) {                       // subida por la página web en curso

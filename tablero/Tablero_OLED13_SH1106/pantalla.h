@@ -156,7 +156,14 @@ const uint16_t ALERTA_FONDO = 1;
 
 // ---------------- Tamaño y fuentes según la pantalla ----------------
 int W = 128, H = 64, TAM = 0;          // TAM: 0 = 128x64, 1 = 128x128, 2 = 240 o más
-const uint8_t* F_RELOJ = u8g2_font_fub30_tf;   // 1.6: la hora grande del modo noche
+const uint8_t* F_RELOJ = u8g2_font_fub30_tf;
+// 2.0.35 (pedido suyo: en la LCD vio mensajes en letra delgada): la letra angosta de respaldo es
+// helvR08, salvo en la LCD 12864, donde todo va en negrita (helvB08)
+#if defined(PANTALLA_ST7920_128x64)
+const uint8_t* F_DELGADA = u8g2_font_helvB08_tf;
+#else
+const uint8_t* F_DELGADA = u8g2_font_helvR08_tf;
+#endif   // 1.6: la hora grande del modo noche
 const uint8_t* F_ENORME;   // 1.9.7: la temperatura de la pantalla del clima
 const uint8_t* F_TIT;  const uint8_t* F_TXT;  const uint8_t* F_NEG;  const uint8_t* F_GRANDE;  const uint8_t* F_CHICA;  const uint8_t* F_MINI;
 int altoLinea = 11, altoCab = 12;
@@ -438,7 +445,7 @@ int cabecera(const char* titulo, uint16_t color, const char* hora) {
   if (ancho(t) > xh - 6) { sinRed = true; xh = W - 3 - ancho(hora) - 2; }
   // y si aún no cabe, solo ese título va en la letra angosta de antes, para no perder la hora
   // 2.0.29 (pedido suyo): en la OLED 1,3 y la LCD 12864 el título no se achica a letra delgada
-  if (ancho(t) > xh - 4 && (TAM > 0 || LETRA_PARRAFO_DELGADA)) { fuente(u8g2_font_helvR08_tf); if (ancho(t) <= xh - 4) tituloDelgado++; }
+  if (ancho(t) > xh - 4 && (TAM > 0 || LETRA_PARRAFO_DELGADA)) { fuente(F_DELGADA); if (ancho(t) <= xh - 4) tituloDelgado++; }
   if (ancho(t) > xh - 4) { sinHora = true; xh = W - 3; fuente(F_TIT); }   // título muy largo: se quita también la hora
 #ifdef VER_TITULOS
   if (ancho(t) > xh - (sinRed && !sinHora ? 4 : 6)) fprintf(stderr, "TITULO RECORTADO: %s\n", t);
@@ -666,7 +673,7 @@ bool fila(int& y, const char* etiqueta, const char* valor, uint16_t cValor = COL
   int finEt = xe + ancho(et);
   fuente(F_TXT);
   if (valorAlarma) textoAlarma(xr - ancho(valor), y, valor, cValor);   // 1.9.9: la alarma parpadea
-  else if (valorResalta) textoParpadeo(xr - ancho(valor), y, valor, ES_COLOR ? COL.verde : 1);   // 2.0.4 (pedido suyo): el dólar parpadea, como el cacao (sin sonar)
+  else if (valorResalta) { pantallaAnimada = true; if (!faseAlarma) texto(xr - ancho(valor), y, valor, ES_COLOR ? COL.verde : 1); }   // 2.0.35 (pedido suyo): parpadea el número, no el fondo   // 2.0.4 (pedido suyo): el dólar parpadea, como el cacao (sin sonar)
   else textoDer(xr, y, valor, cValor);
   if (notaTxt && notaTxt[0]) {                       // en el hueco entre la etiqueta y los números
     int x0 = notaX > finEt + 2 ? notaX : finEt + 2, lim = xr - ancho(valor) - (TAM == 0 ? 2 : 8);   // 2.0: 2 px en 128x64
@@ -692,7 +699,7 @@ bool linea(int& y, const char* s, uint16_t c = COL.texto, const uint8_t* f = nul
 }
 // Párrafo envuelto en varias líneas; devuelve cuántas usó
 int parrafo(int& y, const char* s, int maxLineas, uint16_t c = COL.texto, const uint8_t* f = nullptr, int x = 2) {
-  fuente(f ? f : ((TAM == 0 && LETRA_PARRAFO_DELGADA) ? u8g2_font_helvR08_tf : F_TXT));   // 2.0.29: 0,96 delgada
+  fuente(f ? f : ((TAM == 0 && LETRA_PARRAFO_DELGADA) ? F_DELGADA : F_TXT));   // 2.0.29: 0,96 delgada
   char l[8][96]; if (maxLineas > 8) maxLineas = 8;
   int n = partirLineas(s, W - x - 2, medirUtf8, l, maxLineas);
   for (int i = 0; i < n; i++) { texto(x, y, l[i], c); y += altoLinea; }
