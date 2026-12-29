@@ -28,11 +28,31 @@ static inline long diasDesdeCivil(int y, unsigned m, unsigned d) {   // H. Hinna
   return era * 146097L + (long)doe - 719468L;
 }
 
+// 2.0.51: lee enteros con un patrón sencillo, en lugar de sscanf (que trae al programa unos 15 KB
+// de la biblioteca). En el patrón: 'd' = un entero (salta espacios antes, acepta signo), '?' = salta
+// un carácter cualquiera, otro carácter = debe estar tal cual. Devuelve cuántos enteros leyó.
+#include <stdarg.h>
+static inline int escanearEnteros(const char* s, const char* pat, ...) {
+  va_list ap; va_start(ap, pat); int n = 0;
+  if (!s) { va_end(ap); return 0; }
+  for (const char* q = pat; *q; q++) {
+    if (*q == 'd') {
+      while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') s++;
+      bool neg = false; if (*s == '-' || *s == '+') { neg = *s == '-'; s++; }
+      if (*s < '0' || *s > '9') break;
+      long v = 0; while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; }
+      *va_arg(ap, int*) = (int)(neg ? -v : v); n++;
+    } else if (*q == '?') { if (!*s) break; s++; }
+    else { if (*s != *q) break; s++; }
+  }
+  va_end(ap); return n;
+}
+
 // "2026-12-14T21:30", "2026-12-14T21:30:05.123" o "2026-12-14 21:30" (SGC) -> segundos (sin zona)
 static inline long long isoASegundos(const char* s) {
   int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0;
   if (!s) return 0;
-  int n = sscanf(s, "%d-%d-%d%*c%d:%d:%d", &y, &mo, &d, &h, &mi, &se);   // la T o un espacio
+  int n = escanearEnteros(s, "d-d-d?d:d:d", &y, &mo, &d, &h, &mi, &se);   // la T o un espacio
   if (n < 3) return 0;
   return (long long)diasDesdeCivil(y, mo, d) * 86400LL + h * 3600LL + mi * 60LL + se;
 }
@@ -1235,7 +1255,7 @@ static inline bool anotarSemanaCacao(SemanaCacao* v, int& n, long dia, float val
 }
 // "05:54" -> minutos del día (-1 si no se entiende)
 static inline int minutosDeHora(const char* s) {
-  int h, m; if (!s || sscanf(s, "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return -1;
+  int h, m; if (!s || escanearEnteros(s, "d:d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return -1;
   return h * 60 + m;
 }
 // Rumbo completo para la gráfica del viento ("SO" -> "suroeste")
@@ -1268,7 +1288,7 @@ static inline const char* consejoUV(float uvMax, bool corto = false) {
 static inline bool enMapaCosta(float lat, float lon) { return lat >= MAPA_LAT0 && lat <= MAPA_LAT1 && lon >= MAPA_LON0 && lon <= MAPA_LON1; }
 // 2.0.5: "2027-01-23" -> días desde 1970 (0 si no se entiende). Para el aviso de fichajes.
 static inline long diasDeFecha(const char* s) {
-  int y, m, d; if (!s || sscanf(s, "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12 || d < 1 || d > 31) return 0;
+  int y, m, d; if (!s || escanearEnteros(s, "d-d-d", &y, &m, &d) != 3 || m < 1 || m > 12 || d < 1 || d > 31) return 0;
   y -= m <= 2; long era = (y >= 0 ? y : y - 399) / 400; unsigned yoe = (unsigned)(y - era * 400);
   unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
   return era * 146097 + (long)doe - 719468;
@@ -1278,7 +1298,7 @@ static inline long diasDeFecha(const char* s) {
 static inline bool enVentanas(const char* txt, int mes, int dia) {
   int v[16], n = 0; const char* p = txt;
   while (p && *p && n < 16) {
-    if (*p >= '0' && *p <= '9') { int d = 0, m = 0; if (sscanf(p, "%d-%d", &d, &m) == 2 && d >= 1 && d <= 31 && m >= 1 && m <= 12) { v[n++] = m * 100 + d; }
+    if (*p >= '0' && *p <= '9') { int d = 0, m = 0; if (escanearEnteros(p, "d-d", &d, &m) == 2 && d >= 1 && d <= 31 && m >= 1 && m <= 12) { v[n++] = m * 100 + d; }
       while (*p && *p != ' ' && *p != ',') p++; } else p++;
   }
   int hoy = mes * 100 + dia;
@@ -1452,7 +1472,7 @@ static inline long long segDeFechaRss(const char* s) {     // "Sun, 28 Dec 2026 
   int m = -1; for (int i = 0; i < 12; i++) if (!strncmp(p, M[i], 3)) m = i + 1;
   while (*p && *p != ' ') p++; while (*p == ' ') p++;
   int a = atoi(p); while (*p && *p != ' ') p++; while (*p == ' ') p++;
-  int hh = 0, mm = 0, ss = 0; if (sscanf(p, "%d:%d:%d", &hh, &mm, &ss) < 2) return 0;
+  int hh = 0, mm = 0, ss = 0; if (escanearEnteros(p, "d:d:d", &hh, &mm, &ss) < 2) return 0;
   if (d < 1 || m < 1 || a < 2000) return 0;
   return (long long)diasCivil(a, m, d) * 86400LL + hh * 3600 + mm * 60 + ss;
 }

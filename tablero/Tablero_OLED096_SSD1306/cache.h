@@ -216,8 +216,12 @@ String listaRedesAJ(bool json) {
   return r;
 }
 
+// 2.0.51 (pedido suyo: que siempre quede memoria para actualizar): un solo búfer para cargar y
+// guardar la copia (antes eran dos, 2,5 KB cada uno), y los titulares se leen y escriben uno por
+// uno, sin el búfer de 8,5 KB que antes tenían la carga y el guardado (17 KB). El archivo es igual.
+static CopiaDatos copiaBuf;
 void cargarCopia() {
-  static CopiaDatos c;                     // estática: no gasta pila
+  CopiaDatos& c = copiaBuf;
   if (leerArchivo("/copia.bin", &c, sizeof(c)) && c.version == CACHE_VERSION && c.firma == firmaAjustes()) {
     clima = c.clima; fClima = c.fClima; fClima.ok = false;
     for (int i = 0; i < MAX_CIUDADES + N_RESERVA; i++) ciudadDato[i] = c.ciudades[i];
@@ -232,17 +236,22 @@ void cargarCopia() {
     memcpy(mareas, c.mareas, sizeof(mareas)); nMareas = c.nMareas; fMarea = c.fMarea; fMarea.ok = false;
     Serial.println("[Copia] datos anteriores cargados");
   }
-  static CopiaTitulares ct; CopiaTitular* t = ct.t;
-  if (leerArchivo("/titulares.bin", &ct, sizeof(ct)) && ct.firma == (uint32_t)AJ.nTemas) {
-    for (int i = 0; i < AJ.nTemas; i++) if (t[i].texto[0]) {
-      memcpy(titulares[i][0].texto, t[i].texto, sizeof(t[i].texto)); memcpy(titulares[i][0].fuente, t[i].fuente, sizeof(t[i].fuente));
-      nTitulares[i] = 1;
+  if (archivosListos() && LittleFS.exists("/titulares.bin")) {
+    File f = LittleFS.open("/titulares.bin", "r"); uint32_t firma = 0;
+    if (f && f.size() == sizeof(CopiaTitulares) && f.read((uint8_t*)&firma, 4) == 4 && firma == (uint32_t)AJ.nTemas) {
+      CopiaTitular t;
+      for (int i = 0; i < MAX_TEMAS && f.read((uint8_t*)&t, sizeof t) == sizeof t; i++)
+        if (i < AJ.nTemas && t.texto[0]) {
+          memcpy(titulares[i][0].texto, t.texto, sizeof(t.texto)); memcpy(titulares[i][0].fuente, t.fuente, sizeof(t.fuente));
+          nTitulares[i] = 1;
+        }
     }
+    if (f) f.close();
   }
 }
 
 void guardarCopia(bool conTitulares) {
-  static CopiaDatos c; memset((void*)&c, 0, sizeof(c));
+  CopiaDatos& c = copiaBuf; memset((void*)&c, 0, sizeof(c));
   c.version = CACHE_VERSION; c.firma = firmaAjustes();
   c.clima = clima; c.fClima = fClima;
   for (int i = 0; i < MAX_CIUDADES + N_RESERVA; i++) c.ciudades[i] = ciudadDato[i];
@@ -257,11 +266,16 @@ void guardarCopia(bool conTitulares) {
   memcpy(c.mareas, mareas, sizeof(mareas)); c.nMareas = nMareas; c.fMarea = fMarea;
   if (!escribirArchivo("/copia.bin", &c, sizeof(c))) return;
   if (conTitulares) {
-    static CopiaTitulares ct; memset((void*)&ct, 0, sizeof(ct)); CopiaTitular* t = ct.t; ct.firma = (uint32_t)AJ.nTemas;
-    for (int i = 0; i < AJ.nTemas; i++) if (nTitulares[i] > 0) {
-      memcpy(t[i].texto, titulares[i][0].texto, sizeof(t[i].texto)); memcpy(t[i].fuente, titulares[i][0].fuente, sizeof(t[i].fuente));
+    File f = LittleFS.open("/titulares.bin", "w");
+    if (f) {
+      uint32_t firma = (uint32_t)AJ.nTemas; f.write((const uint8_t*)&firma, 4);
+      for (int i = 0; i < MAX_TEMAS; i++) {
+        CopiaTitular t; memset(&t, 0, sizeof t);
+        if (i < AJ.nTemas && nTitulares[i] > 0) { memcpy(t.texto, titulares[i][0].texto, sizeof(t.texto)); memcpy(t.fuente, titulares[i][0].fuente, sizeof(t.fuente)); }
+        f.write((const uint8_t*)&t, sizeof t);
+      }
+      f.close();
     }
-    escribirArchivo("/titulares.bin", &ct, sizeof(ct));
   }
   Serial.printf("[Copia] guardada (%u bytes%s)\n", (unsigned)sizeof(c), conTitulares ? " + titulares" : "");
 }

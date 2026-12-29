@@ -1086,7 +1086,7 @@ void digito7(int x, int y, int w, int h, int g, int n, uint16_t c) {
   if (s & 0x40) dsp.fillRect(x + g, y + m - g / 2, w - 2 * g, g, c);   // g
 }
 void dibujarReloj() {
-  int hh = 0, mm = 0; sscanf(horaTxt, "%d:%d", &hh, &mm);   // la misma hora de la barra de título
+  int hh = 0, mm = 0; escanearEnteros(horaTxt, "d:d", &hh, &mm);   // la misma hora de la barra de título
   int dx = (mm % 5) - 2, dy = (mm % 3) - 1;
   int yR;
 #if ES_COLOR
