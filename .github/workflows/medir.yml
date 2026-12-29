@@ -25,7 +25,5 @@ jobs:
             arduino-cli compile --fqbn "$FQBN" --build-property "compiler.c.elf.extra_flags=-Wl,-Map=$PWD/medida/$car.map" --output-dir build/$car tablero/$car 2>&1 | tail -4
             $SZ -A build/$car/$car.ino.elf > medida/$car.secciones.txt
             $NM -S --size-sort -C build/$car/$car.ino.elf > medida/$car.nm.txt
-            ls build/$car
+            echo "######## $car"; cat medida/$car.secciones.txt; python3 .github/workflows/resumen_mapa.py medida/$car.map medida/$car.nm.txt
           done
-      - uses: actions/upload-artifact@v4
-        with: { name: medida, path: medida }
