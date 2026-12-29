@@ -288,3 +288,5 @@ extern "C" bool verifyRollbackLater() { return true; }
 // Si la RAM está más baja que esto, o ya falló un intento, la matriz reinicia y la instala apenas se conecta.
 #define OTA_BLOQUE_MIN 40000
 #define OTA_RAM_MIN 70000
+// 2.0.46 (29-dic, pedido suyo por llamada: "dejemos más bien las 5"): el historial guarda las últimas 5 actualizaciones (y el arranque más reciente)
+#define HIST_ACTUALIZACIONES 5

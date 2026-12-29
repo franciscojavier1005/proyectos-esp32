@@ -3,6 +3,8 @@
 //  Formato de números, fechas, texto UTF-8, RSS, luna, mareas, sismos.
 // =====================================================================
 #pragma once
+#include <vector>
+#include <string>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
@@ -246,6 +248,24 @@ struct LectorRSS {
     return false;
   }
 };
+
+// 2.0.46 (29-dic, pedido suyo por llamada: las últimas actualizaciones, 5 en config.h): del historial de
+// arranques ("#n vX.Y.Z núcleo ..." una por línea, la más vieja arriba) quedan solo las líneas donde cambió la
+// versión (cada actualización), las últimas "cuantas", y además el arranque más reciente.
+static inline std::string versionDeLinea(const std::string& l) {
+  size_t a = l.find(" v"); if (a == std::string::npos) return ""; size_t b = l.find(' ', a + 2);
+  return l.substr(a + 2, b == std::string::npos ? std::string::npos : b - a - 2);
+}
+static inline std::string recortarHistorial(const std::string& t, int cuantas) {
+  std::vector<std::string> lin; size_t i = 0;
+  while (i < t.size()) { size_t f = t.find('\n', i); if (f == std::string::npos) f = t.size(); if (f > i) lin.push_back(t.substr(i, f - i)); i = f + 1; }
+  std::vector<int> act; std::string prev;
+  for (int k = 0; k < (int)lin.size(); k++) { std::string v = versionDeLinea(lin[k]); if (k == 0 || v != prev) act.push_back(k); prev = v; }
+  std::string o; int desde = (int)act.size() > cuantas ? (int)act.size() - cuantas : 0;
+  for (int j = desde; j < (int)act.size(); j++) o += lin[act[j]] + "\n";
+  if (!lin.empty() && (act.empty() || act.back() != (int)lin.size() - 1)) o += lin.back() + "\n";
+  return o;
+}
 
 // 2.0.43 (28-dic, pedido suyo: las noticias parecían fijas): lee cada noticia del RSS con su fecha
 // (pubDate), para escoger la más nueva que todavía no ha salido. alimentar() da true al cerrar cada <item>.

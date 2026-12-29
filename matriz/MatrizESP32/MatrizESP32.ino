@@ -200,7 +200,7 @@ volatile bool cortarSonido = false;   // 2.0.38: el botón BOOT silencia la alar
 #include "villancicos.h"   // 1.7: villancicos en la hora en punto
 #include "contenidos.h"    // 2.0: mensajes del día para la familia
 
-#define VERSION "2.0.45"
+#define VERSION "2.0.46"
 static const char* AGENTE = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Matriz-ESP32";
 
 // ----------------------------- ajustes -----------------------------
@@ -228,8 +228,11 @@ struct Ajustes {
 } AJ;
 // 1.3: noticias por temas (Google Noticias): de cada tema, el titular más reciente
 #define MAX_TEMAS 53          // 2.0.43: 49 de fábrica (con Ferrari, MotoGP y fútbol colombiano) y espacio para 4 más
-struct Tema { char nombre[28]; char consulta[300]; char tit[220]; bool nuevo; time_t desde, visto; uint32_t vistos[VISTOS_TEMA]; uint8_t nVistos; long long ultSeg; };   // 2.0.43: vistos y fecha de la más nueva   // 1.6: titular completo; 2.0.13: desde cuándo y última vez
+struct Tema { char nombre[28]; uint16_t cIni, cLen; char tit[220]; bool nuevo; time_t desde, visto; uint32_t vistos[VISTOS_TEMA]; uint8_t nVistos; long long ultSeg; };   // 2.0.43: vistos y fecha de la más nueva
+// 2.0.46 (29-dic, pedido suyo: más RAM libre): la búsqueda de cada tema ya no se copia (300 bytes por tema,
+// 16 KB en total): se lee del texto de los temas, que ya está en la memoria (AJ.temasTxt).   // 1.6: titular completo; 2.0.13: desde cuándo y última vez
 Tema temas[MAX_TEMAS]; int nTemas = 0;
+String consultaTema(int i) { return AJ.temasTxt.substring(temas[i].cIni, temas[i].cIni + temas[i].cLen); }   // 2.0.46
 bool esDeporte(const char* nombre) {
   static const char* const D[] = {"América de Cali", "Bayern Múnich", "Selección Colombia", "Colombianos afuera", "David Alonso",
                                   "Aprilia", "Fórmula 1", "Ciclismo", "Más deportes", "Pesas", "Voleibol",
@@ -503,13 +506,14 @@ void cargarAjustes() {
     for (const char* k : {"bganar", "bultr", "bamer"}) if (q.isKey(k)) { String v = q.getString(k, ""); q.remove(k); if (v.length()) vistoGuardar(k, v); }
     q.end(); }
   // 1.3: temas de noticias, "nombre|búsqueda" por línea
-  nTemas = 0; { int a = 0; String t = AJ.temasTxt;
+  nTemas = 0; { int a = 0; const String& t = AJ.temasTxt;   // 2.0.46: sin copia
     while (a < (int)t.length() && nTemas < MAX_TEMAS) {
       int b = t.indexOf('\n', a); if (b < 0) b = t.length();
-      String l = t.substring(a, b); l.trim(); int c = l.indexOf('|');
-      if (c > 0 && c < (int)l.length() - 1) {
-        snprintf(temas[nTemas].nombre, sizeof(temas[0].nombre), "%s", l.substring(0, c).c_str());
-        snprintf(temas[nTemas].consulta, sizeof(temas[0].consulta), "%s", l.substring(c + 1).c_str());
+      int s = a, e = b; while (s < e && isspace((unsigned char)t.charAt(s))) s++; while (e > s && isspace((unsigned char)t.charAt(e - 1))) e--;
+      int c = t.indexOf('|', s); if (c >= e) c = -1;
+      if (c > s && c < e - 1) {
+        snprintf(temas[nTemas].nombre, sizeof(temas[0].nombre), "%s", t.substring(s, c).c_str());
+        temas[nTemas].cIni = (uint16_t)(c + 1); temas[nTemas].cLen = (uint16_t)min(e - c - 1, 299);   // 2.0.46
         temas[nTemas].tit[0] = 0; temas[nTemas].nuevo = false; temas[nTemas].nVistos = 0; temas[nTemas].ultSeg = 0; nTemas++;
       }
       a = b + 1;
@@ -1594,8 +1598,9 @@ void temaMarcarVisto(int i) {                      // se llama cuando el titular
 }
 bool bajarTema(int i) {
   Tema& m = temas[i];
-  bool propia = strstr(m.consulta, "when:") != nullptr, soloAmerica = !strcmp(m.nombre, "América de Cali");
-  char q[640]; codificarUrl(m.consulta, q, sizeof(q));
+  String cons = consultaTema(i);
+  bool propia = strstr(cons.c_str(), "when:") != nullptr, soloAmerica = !strcmp(m.nombre, "América de Cali");
+  char q[640]; codificarUrl(cons.c_str(), q, sizeof(q));
   String url = String("https://news.google.com/rss/search?q=") + q + (propia ? String("") : String("+when:2d")) + "&hl=es-419&gl=CO&ceid=CO:es-419";
   WiFiClientSecure cli; HTTPClient http;
   if (!abrir(http, cli, url)) return false;
@@ -1824,8 +1829,9 @@ static bool leerCopiaArchivo(void* c, size_t n) {
   File f = LittleFS.open("/copia.bin", "r"); if (!f) return false;
   bool ok = f.read((uint8_t*)c, n) == n; f.close(); return ok;
 }
+static CopiaMatriz copiaRam;   // 2.0.46: una sola para leer y guardar (antes dos de 3,3 KB)
 void cargarCopia() {
-  static CopiaMatriz c;
+  CopiaMatriz& c = copiaRam;
   bool ok = leerCopiaArchivo(&c, sizeof(c));
   { Preferences p; if (p.begin("copia", false)) {                 // lo viejo de la NVS
       if (!ok && p.getBytesLength("datos") == sizeof(c)) ok = p.getBytes("datos", &c, sizeof(c)) == sizeof(c);
@@ -1864,7 +1870,7 @@ void cargarCopia() {
 }
 
 void guardarCopia(bool conTitulares) {
-  static CopiaMatriz c;
+  CopiaMatriz& c = copiaRam;
   {
   BLOQUEAR_DATOS;                                    // 1.4: se copia en RAM con candado y se escribe en la flash sin él
   memset((void*)&c, 0, sizeof(c));
@@ -1976,8 +1982,8 @@ bool tocaActualizar() {
 // 2.0.45 (28-dic): memoria de la placa para actualizar (RAM libre, bloque mayor, programa y espacio de la versión nueva)
 String memoriaTxt() {
   const esp_partition_t* sig = esp_ota_get_next_update_partition(nullptr);
-  char b[200]; snprintf(b, sizeof b, "RAM libre %u KB (bloque mayor %u KB); programa %u KB; espacio para la versión nueva %u KB",
-    (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMaxAllocHeap() / 1024), (unsigned)(ESP.getSketchSize() / 1024), (unsigned)(sig ? sig->size / 1024 : 0));
+  char b[240]; snprintf(b, sizeof b, "RAM libre %u KB (bloque mayor %u KB; la más baja desde que encendió %u KB); programa %u KB; espacio para la versión nueva %u KB",
+    (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMaxAllocHeap() / 1024), (unsigned)(ESP.getMinFreeHeap() / 1024), (unsigned)(ESP.getSketchSize() / 1024), (unsigned)(sig ? sig->size / 1024 : 0));
   return String(b);
 }
 bool instalarLimpio = false;   // 2.0.45: arrancó solo para instalar, con la RAM despejada (antes de bajar datos)
@@ -2040,7 +2046,7 @@ void buscarActualizacion() {
   delay(500); ESP.restart();
 }
 // 2.0.24 (26-dic): historial de arranques, para entender la próxima vez qué pasó si una placa amanece sin
-// ajustes. Cada arranque deja una línea en /arranques.txt (las últimas 20): número de arranque, versión,
+// ajustes. Cada arranque deja una línea en /arranques.txt (2.0.46: quedan las últimas 5 actualizaciones y el arranque más reciente): número de arranque, versión,
 // núcleo y ESP-IDF, por qué se reinició, cuántas redes había en la memoria de ajustes y cuántos lugares
 // libres le quedan, si hubo que formatear la memoria de archivos y si se restauró la copia de los ajustes.
 bool fsFormateada = false; String ultimoArranque; bool historialGuardado = false;   // 2.0.30: ¿se pudo escribir la línea de este arranque?
@@ -2067,6 +2073,7 @@ void anotarArranque() {
   String t = leerArchivoTexto("/arranques.txt") + linea + "\n";
   int lineas = 0; for (unsigned i = 0; i < t.length(); i++) if (t.charAt(i) == '\n') lineas++;
   while (lineas > 20) { int f = t.indexOf('\n'); t = t.substring(f + 1); lineas--; }
+  t = String(recortarHistorial(std::string(t.c_str()), HIST_ACTUALIZACIONES).c_str());   // 2.0.46: las últimas 5 actualizaciones y el arranque más reciente
   File f = LittleFS.open("/arranques.txt", "w");
   if (f) { historialGuardado = f.write((const uint8_t*)t.c_str(), t.length()) == t.length(); f.close(); }
   if (historialGuardado) historialGuardado = leerArchivoTexto("/arranques.txt").endsWith((linea + "\n").c_str());   // se lee de vuelta
@@ -3172,7 +3179,11 @@ void paginaInicio() {
     if (clave) h += " type='password' placeholder='(sin cambio)'";
     return h + ">";
   };
-  String h = cabezaAj("Ajustes");   // 2.0.26: fondo oscuro y el nombre de la placa
+  // 2.0.46 (29-dic, pedido suyo: que siempre quede RAM): la página (unos 20 KB) se manda por partes de 2 KB;
+  // antes se armaba entera en la RAM y, al crecer, la iba picando en pedazos.
+  servidor.setContentLength(CONTENT_LENGTH_UNKNOWN); servidor.send(200, "text/html; charset=utf-8", "");
+  String h; h.reserve(2600); h = cabezaAj("Ajustes");   // 2.0.26: fondo oscuro y el nombre de la placa
+  auto volcar = [&]() { if (h.length() > 2048) { servidor.sendContent(h); h = ""; } };
   // 2.0.33 (como el tablero): índice con los íconos para saltar a cada sección
   h += F("<p style='line-height:2.2'><a class='ir' href='#red'>📶 Red</a> <a class='ir' href='#pruebas'>🧪 Pruebas</a> <a class='ir' href='#archivo'>📄 Archivo</a> "
          "<a class='ir' href='#wifi'>📡 Redes</a> <a class='ir' href='#pantalla'>🖥️ Pantalla</a> <a class='ir' href='#avisos'>⚠️ Avisos</a> <a class='ir' href='#umbrales'>📊 Umbrales</a> "
@@ -3180,46 +3191,67 @@ void paginaInicio() {
          "<style>.ir{display:inline-block;padding:4px 10px;margin:2px;border-radius:14px;background:#2a2f3a;color:#e8e8e8;text-decoration:none;white-space:nowrap}</style>");
   // 2.0.26: red rápida (formulario corto) y pruebas
   h += F("<div class='caja'><h2 id='red' style='margin-top:4px'>📶 Red Wi-Fi (rápido)</h2><form method='post' action='/guardar-red'>");
+  volcar();
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += campo("s0", "Red 1 (nombre exacto de la red del celular)", AJ.ssid[0]); h += estadoRedAj(0);
+  volcar();
   h += campo("c0", "Clave", "", true);
+  volcar();
   h += F("<button>💾 Guardar la red y reiniciar</button></form></div>");
+  volcar();
   h += F("<div class='caja pr' id='pruebas'><h2 style='margin-top:4px'>🧪 Pruebas</h2><small>Cada botón pasa su aviso con su sonido y la luz, a cualquier hora.</small><form method='post' action='/probar'>");
+  volcar();
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   for (const PruebaAj& x : PRUEBAS_AJ) h += String("<button name='p' value='") + x.id + "'>" + x.boton + "</button>";
   // 2.0.33 (como el tablero): las cinco melodías de la hora en punto, con la hora parpadeando
   h += F("<p><small>🕐 Melodías de la hora en punto (fuera de Navidad rotan las tres; en la siesta, las dos suaves, bajito):</small></p>");
+  volcar();
   for (int k = 0; k < 5; k++) h += String("<button name='h' value='") + k + "'>" + (k < 3 ? "" : "Siesta: ") + MEL_HORA5[k].nombre + "</button>";
   h += F("</form>");
+  volcar();
   if (ultimaPrueba.length()) h += "<p class='ok'>✓ Prueba enviada: " + ultimaPrueba + "</p>";
   h += F("</div>");
+  volcar();
   // 2.0.21: el mismo archivo de los tableros (ajustes_placas.txt): redes y nombres de una vez
   // 2.0.27 (pedido suyo): el selector muestra solo archivos .txt, y si se elige otro, avisa y no lo manda
   h += F("<h2 id='archivo'>📄 Cargar ajustes desde archivo</h2><p>Elija su <b>ajustes_placas.txt</b> (por ejemplo, de Descargas): se guardan sus redes y nombres de una vez y la matriz se reinicia.</p>"
          "<form method='post' action='/cargar-ajustes' id='fa'><input type='file' accept='.txt,text/plain' id='fa_f'><input type='hidden' name='archivo' id='fa_t'><input type='hidden' name='reiniciar' value='1'>");
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += F("<button type='button' onclick=\"var f=document.getElementById('fa_f').files[0];if(!f){alert('Elija el archivo');return;}if(!/\\.txt$/i.test(f.name)){alert('Ese no es un archivo .txt: elija su ajustes_placas.txt');return;}var r=new FileReader();r.onload=function(){document.getElementById('fa_t').value=r.result;document.getElementById('fa').submit();};r.readAsText(f);\">Cargar ajustes desde archivo</button></form>");
+  volcar();
   h += F("<form method='post' action='/guardar'>");
+  volcar();
   if (AJ.webClave.length()) h += campo("wc", "Clave de esta página", "", true);
   h += F("<h2 id='wifi'>📶 Wi-Fi (se prueban en orden)</h2>");
+  volcar();
   for (int i = 0; i < 4; i++) {
     char n1[8], n2[8], e1[24]; snprintf(n1, 8, "s%d", i); snprintf(n2, 8, "c%d", i); snprintf(e1, 24, "Red %d", i + 1);
     h += campo(n1, e1, AJ.ssid[i]); h += estadoRedAj(i); h += campo(n2, "Clave", "", true);   // 2.0.26: ✓
   }
   // 2.0.3: potencia del Wi-Fi
   h += F("<label>Potencia del Wi-Fi (de fábrica 8,5 dBm: en la Super Mini suele conectar mejor que a toda potencia)</label><select name='wpot'>");
+  volcar();
   for (int i = 0; i < N_POTENCIAS; i++) {
     h += "<option value='" + String(POTENCIAS[i].q) + "'" + (AJ.wifiPot == POTENCIAS[i].q ? " selected" : "") + ">" + POTENCIAS[i].txt + "</option>";
   }
   h += F("</select>");
+  volcar();
   h += F("<h2 id='pantalla'>🖥️ Pantalla</h2>");
+  volcar();
   h += campo("brillo", "Brillo (0 a 15; con 2 o 3 basta el USB)", String(AJ.brillo));
+  volcar();
   h += campo("vel", "Velocidad del texto (ms por paso; menos = más rápido)", String(AJ.velocidad));
+  volcar();
   h += campo("bnoche", "Brillo de noche (0 a 15)", String(AJ.brilloNoche));
+  volcar();
   h += campo("aten", "Brillo bajo desde (hora, p. ej. 21:00 o 21:30)", horaMinTxt(AJ.atenDesde));
+  volcar();
   h += campo("sild", "Noche desde (p. ej. 22:00): solo la hora, sin sonido; pasan sismo y tsunami", horaMinTxt(AJ.silDesde));
+  volcar();
   h += campo("silh", "Hasta (p. ej. 5:00)", horaMinTxt(AJ.silHasta));
+  volcar();
   h += campo("nochem", "De noche, cada cuántos minutos pasan el clima, la luna y un titular (1 a 30; entre medias, la hora)", String(AJ.nocheMin));   // 1.9.2
+  volcar();
   h += String("<label><input type='checkbox' name='halt' style='width:auto'") + (AJ.alternar ? " checked" : "") +
        "> La hora alterna: una vez en 12 horas (5:33 pm) y la siguiente en 24 (17:33)</label>";
   h += String("<label><input type='checkbox' name='h12' style='width:auto'") + (AJ.hora12 ? " checked" : "") +
@@ -3227,28 +3259,40 @@ void paginaInicio() {
   h += String("<label><input type='checkbox' name='pres' style='width:auto'") + (AJ.presencia ? " checked" : "") +
        "> Hay un sensor de presencia en el GPIO 3: la matriz se apaga cuando no hay nadie</label>";
   h += campo("ahorro", "Minutos sin nadie para apagar", String(AJ.ahorroMin));
+  volcar();
   h += String("<label><input type='checkbox' name='villa' style='width:auto'") + (AJ.villancicos ? " checked" : "") +
        "> Villancicos en la hora en punto, del 1 de diciembre al 6 de enero (nunca de noche)</label>";   // 1.7
   h += F("<h2 id='avisos'>⚠️ Avisos</h2><label>Equipos para el gol (liga de ESPN|nombre, uno por línea)</label><textarea name='eq' rows='4'>");
+  volcar();
   h += AJ.equipos; h += F("</textarea>");
+  volcar();
   h += campo("bl", "Búsqueda de cortes de luz (vacía = apagada)", AJ.busqLuz);
+  volcar();
   h += campo("ba", "Búsqueda de cortes de agua (vacía = apagada)", AJ.busqAgua);
+  volcar();
   // 1.3: umbrales, economía y cacao (como el tablero)
   h += F("<h2 id='umbrales'>📊 Umbrales</h2>");
+  volcar();
   // 2.0: los ocho de su interés siempre se detienen; los demás, solo con un cambio brusco
   h += campo("stal", "🌡️ La sensación térmica titila cuando pasa de estos grados", String(AJ.stAlerta, 0));   // 2.0.39
+  volcar();
   h += campo("uval", "🧢 Con el índice UV desde este valor sale la gorra y el bloqueador (8 = muy alto, según la OMS)", String(AJ.uvAlerta, 0));
+  volcar();
   h += campo("brusco", "Los demás indicadores salen solo si cambian más de este % en el día (dólar, euro, bitcoin, Brent, cacao de Colombia, tasa BanRep, inflación y café salen siempre)", String(AJ.umbral, 1));
+  volcar();
   h += String("<label><input type='checkbox' name='vtasas' style='width:auto'") + (AJ.verTasas ? " checked" : "") +
        "> Mostrar también las tasas de crédito (usura, interés corriente, libranza, CDT)</label>";
   h += String("<label><input type='checkbox' name='famil' style='width:auto'") + (AJ.familia ? " checked" : "") +
        "> Mensajes para la familia (dato curioso, reto, consejos, el perro, versículo, recordatorio de la noche)</label>";
   // 2.0.14: actualización por internet
   h += F("<h3 id='actualizacion'>⬇️ Actualización por internet</h3>");
+  volcar();
   h += campo("urlact", "Carpeta de binarios en GitHub (de fábrica, la del repositorio proyectos-esp32)", AJ.urlAct);
+  volcar();
   h += String("<label style='display:flex;align-items:center;gap:12px'><input type='checkbox' name='autoact' style='width:30px;height:30px;flex:none'") + (AJ.autoAct ? " checked" : "") +   // 2.0.30: casilla grande (pedido suyo)
        "> Actualizarse sola (revisa 3 minutos después de conectarse y luego cada 6 horas). Apagada de fábrica: sin marcar, solo con el botón <b>Buscar versión nueva ahora</b></label>";   // 2.0.23
   h += "<p style='color:#f0b429'>Este arranque: " + ultimoArranque + (historialGuardado ? String() : String(" <b>(no se pudo guardar en el historial)</b>")) + "</p>";   // 2.0.30
+  volcar();
   { String hist = fsListo ? leerArchivoTexto("/arranques.txt") : String(); hist.replace("&", "&amp;"); hist.replace("<", "&lt;");   // 2.0.24
     String arch = listaArchivos(); arch.replace("&", "&amp;"); arch.replace("<", "&lt;");   // 2.0.30
     { String inv; int fin = hist.length();   // 2.0.30 (pedido suyo): lo más reciente primero
@@ -3273,9 +3317,10 @@ void paginaInicio() {
     h += "<div style='border:1px solid #f0b429;border-radius:8px;padding:6px 10px;margin:8px 0'><p style='color:#f0b429;margin:2px 0 6px'>🕘 Historial de arranques</p>";
     if (ua.length()) h += "<p style='margin:4px 0 6px'>" + ua + "</p>";
     if (primero.length()) h += "<div style='font-size:.85em;font-family:monospace;background:#fff;color:#111;padding:6px 8px;border-radius:6px;margin:4px 0'>" + primero + "</div>";
-    h += "<details style='margin-top:6px'><summary style='color:#f0b429;cursor:pointer'>Ver los " + String(nResto) + " arranques anteriores y los archivos</summary><div style='font-size:.85em;font-family:monospace'>" + resto +
+    h += "<details style='margin-top:6px'><summary style='color:#f0b429;cursor:pointer'>Ver las " + String(nResto) + " actualizaciones anteriores y los archivos</summary><div style='font-size:.85em;font-family:monospace'>" + resto +
          "</div><p style='color:#f0b429;margin:6px 0 2px'>Archivos en la memoria de la matriz</p><pre style='font-size:.8em;white-space:pre-wrap;color:#ffe2a6'>" + arch + "</pre></details></div>"; }
   h += F("<p><small>Antes de instalar, la matriz guarda una copia de todos los ajustes, y no instala una versión compilada con otro núcleo (este es el " NUCLEO_PLACA ") ni con otro ESP-IDF.</small></p>");
+  volcar();
   { Preferences q; q.begin("matriz", true); size_t libres = q.freeEntries(); q.end();   // 2.0.19
     h += String("<p><small>Versión ") + VERSION + ". " + estadoActualiza + " Memoria: " + memoriaTxt() + ". Memoria de ajustes: " + String((int)libres) + " lugares libres" + (libres < 40 ? " (poca: avise)" : "") + ". " +
          (LittleFS.exists("/respaldo.txt") ? "Respaldo de redes y nombres: guardado aparte." : "Respaldo de redes y nombres: todavía no hay (se hace al guardar una red).") + "</small></p>"; }
@@ -3299,38 +3344,68 @@ void paginaInicio() {
     h += campo("luzbri", "Brillo del LED (1 a 100 %)", String(luzBrillo)); }
   // 2.0.16: nombres de la casa (quedan en la placa; el programa publicado en GitHub no los lleva)
   h += F("<h3>🏠 Nombres de la casa</h3>");
+  volcar();
   h += campo("nsalu", "A quién saluda: ¡Buenas noches, ...! (de fábrica: familia)", AJ.saludo); h += estadoDatoAj("nsalu", AJ.saludo);
+  volcar();
   h += campo("nnino", "Nombre del niño de los retos (vacío: Reto de matemáticas)", AJ.nino); h += estadoDatoAj("nnino", AJ.nino);
+  volcar();
   h += campo("ncoci", "Quién cocina el arroz en los retos", AJ.cocina); h += estadoDatoAj("ncoci", AJ.cocina);
+  volcar();
   h += campo("nperr", "Nombre del perro (de fábrica: el perro)", AJ.perro); h += estadoDatoAj("nperr", AJ.perro);
+  volcar();
   h += F("<h3>⚽ Fichajes del América de Cali</h3>");
+  volcar();
   h += campo("liga1", "Arranque de la Liga I (MM-DD; 2027: 01-23)", AJ.liga1);
+  volcar();
   h += campo("liga2", "Arranque de la Liga II (MM-DD)", AJ.liga2);
+  volcar();
   h += campo("fichd", "Avisar desde cuántos días antes de cada arranque (0 = nunca)", String(AJ.fichDias));
+  volcar();
   h += campo("dmin", "Aviso si el dólar baja de (COP; 0 = sin aviso)", String(AJ.dolarMin, 0));
+  volcar();
   h += campo("dmax", "Aviso si el dólar sube de (COP; 0 = sin aviso)", String(AJ.dolarMax, 0));
+  volcar();
   h += campo("cacbase", "Cacao: referencia en COP/kg (bolsa de NY en pesos; 0 = tomar el de hoy)", String(AJ.cacaoBase, 0));
+  volcar();
   h += campo("cacpct", "Cacao: aviso si se aleja este % arriba o abajo (0 = sin aviso)", String(AJ.cacaoPct, 1));
+  volcar();
   h += F("<h2 id='economia'>💹 Economía (a mano, como el tablero)</h2>");
+  volcar();
   h += campo("tbr", "Tasa del Banco de la República % (respaldo: la placa la baja sola)", String(AJ.tasaBR, 2));
+  volcar();
   h += campo("infl", "Inflación anual % (DANE)", String(AJ.inflacion, 2));
+  volcar();
   h += campo("infla", "Inflación del mes anterior % (para el triangulito)", String(AJ.inflacionAnt, 2));
+  volcar();
   h += campo("inflm", "Mes de la inflación (ene, feb...)", AJ.inflMes);
+  volcar();
   h += campo("desem", "Desempleo % (DANE)", String(AJ.desempleo, 1));
+  volcar();
   h += campo("desema", "Desempleo anterior % (para el triangulito)", String(AJ.desempleoAnt, 1));
+  volcar();
   h += campo("desemm", "Mes del desempleo", AJ.desempMes);
+  volcar();
   h += campo("usura", "Usura % (respaldo: la placa la calcula de la Superfinanciera)", String(AJ.usura, 2));
+  volcar();
   h += campo("usuram", "Mes de la usura", AJ.usuraMes);
+  volcar();
   h += campo("poplib", "Banco Popular libranza % (respaldo; 0 = no se muestra)", String(AJ.popLib, 2));
+  volcar();
   h += campo("popcdt", "Banco Popular CDT % (respaldo; 0 = no se muestra)", String(AJ.popCdt, 2));
+  volcar();
   h += campo("cacref", "Precio del cacao seco en Colombia, COP/kg (respaldo: la placa lo lee de Agronet)", String(AJ.cacaoRef, 0));
+  volcar();
   h += campo("cacrefm", "Mes de ese precio", AJ.cacaoRefMes);
+  volcar();
   h += campo("cacseg", "Segundos que se queda parpadeando el cacao de Colombia (3 a 30)", String(AJ.cacaoColSeg));   // 1.9.2
+  volcar();
   h += F("<h2 id='noticias'>📰 Noticias</h2><label>Temas (nombre|búsqueda de Google Noticias, uno por línea; los deportes van primero)</label><textarea name='temas' rows='10'>");
+  volcar();
   h += AJ.temasTxt; h += F("</textarea>");
+  volcar();
   h += F("<button>💾 Guardar y reiniciar</button></form>"
          "<form method='post' action='/actualizar'><button>⬇️ Buscar versión nueva ahora</button></form></body></html>");
-  servidor.send(200, "text/html; charset=utf-8", h);
+  servidor.sendContent(h); servidor.sendContent("");   // 2.0.46: lo que queda y el final
 }
 void guardar() {
   if (AJ.webClave.length() && servidor.arg("wc") != AJ.webClave) { servidor.send(403, "text/plain", "Clave equivocada"); return; }
