@@ -1,0 +1,31 @@
+name: Medir tamaño (prueba, no publica)
+on:
+  push:
+    branches: ['claude/tablero-medir-*']
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Placas y librerías
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.12
+          arduino-cli lib install "Adafruit GFX Library" "Adafruit SSD1306" "Adafruit SH110X" "Adafruit ST7735 and ST7789 Library" "Adafruit ILI9341" "U8g2_for_Adafruit_GFX" "ArduinoJson" "Adafruit NeoPixel"
+      - name: Compilar y medir
+        run: |
+          FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,PartitionScheme=min_spiffs,FlashSize=4M,FlashMode=dio"
+          NM=$(ls ~/.arduino15/packages/esp32/tools/esp-rv32/*/bin/riscv32-esp-elf-nm | head -1)
+          SZ=$(ls ~/.arduino15/packages/esp32/tools/esp-rv32/*/bin/riscv32-esp-elf-size | head -1)
+          mkdir -p medida
+          for car in Tablero_LCD12864_ST7920 Tablero_OLED13_SH1106; do
+            arduino-cli compile --fqbn "$FQBN" --build-property "compiler.c.elf.extra_flags=-Wl,-Map=$PWD/medida/$car.map" --output-dir build/$car tablero/$car 2>&1 | tail -4
+            $SZ -A build/$car/$car.ino.elf > medida/$car.secciones.txt
+            $NM -S --size-sort -C build/$car/$car.ino.elf > medida/$car.nm.txt
+            ls build/$car
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: medida, path: medida }

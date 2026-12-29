@@ -40,10 +40,36 @@ String diagMemoriaAhora() {
 
 // 2.0.20: los diagnósticos de los últimos arranques quedan en /diag_log.txt, así la página
 // /diagnostico muestra lo que pasó antes y después de una actualización sin el Monitor Serie.
+// 2.0.51 (pedido suyo, 28-dic): el historial guarda solo las últimas 5 actualizaciones (primero dijo 3, luego 5). Cada
+// versión deja una sola entrada (la de su arranque más reciente); al llegar una versión nueva,
+// la más vieja se desecha. Reinicios de la misma versión no suman entradas.
+#define HIST_VERSIONES 5
+static String versionDeEntrada(const String& e) {
+  const char* m = "=== DIAGNÓSTICO "; int a = e.indexOf(m); if (a < 0) return "";
+  a += strlen(m); int b = e.indexOf(" ===", a); return b > a ? e.substring(a, b) : "";
+}
+String recortarHistorial(const String& viejo, const String& nuevo, int maxVers = HIST_VERSIONES) {
+  String ent[12]; int n = 0; String t = viejo; String vNueva = versionDeEntrada(nuevo);
+  int k = t.indexOf("=== DIAGNÓSTICO");
+  while (k >= 0) {
+    int sig = t.indexOf("=== DIAGNÓSTICO", k + 1);
+    String e = sig > 0 ? t.substring(k, sig) : t.substring(k);
+    String v = versionDeEntrada(e);
+    if (v.length() && v != vNueva) {                // misma versión: se queda solo la nueva
+      for (int i = 0; i < n; i++) if (versionDeEntrada(ent[i]) == v) { for (int j = i; j + 1 < n; j++) ent[j] = ent[j + 1]; n--; break; }
+      if (n == 12) { for (int j = 0; j + 1 < n; j++) ent[j] = ent[j + 1]; n--; }
+      ent[n++] = e;
+    }
+    k = sig;
+  }
+  String r; int desde = n - (maxVers - 1); if (desde < 0) desde = 0;
+  for (int i = desde; i < n; i++) r += ent[i];
+  return r + nuevo;
+}
 void diagGuardar(const String& d) {
   if (!archivosListos()) return;
   String t; File f = LittleFS.open("/diag_log.txt", "r"); if (f) { while (f.available()) t += (char)f.read(); f.close(); }
-  t += d; if (t.length() > 6000) { int c = t.indexOf("=== DIAGNÓSTICO", t.length() - 6000); t = c > 0 ? t.substring(c) : t.substring(t.length() - 6000); }
+  t = recortarHistorial(t, d);
   f = LittleFS.open("/diag_log.txt", "w"); if (f) { f.print(t); f.close(); }
 }
 String diagLog() { String t; if (archivosListos()) { File f = LittleFS.open("/diag_log.txt", "r"); if (f) { while (f.available()) t += (char)f.read(); f.close(); } } return t; }
@@ -61,7 +87,8 @@ void diagnosticoAlArrancar() {
 #endif
   // contadores de arranque en los dos lugares
   uint32_t nNvs = 0; { Preferences p; p.begin("diag", false); nNvs = p.getUInt("arr", 0) + 1; p.putUInt("arr", nNvs);
-    String hist = p.getString("vers", ""); if (!hist.endsWith(VERSION)) { hist += (hist.length() ? ">" : ""); hist += VERSION; if (hist.length() > 60) hist = hist.substring(hist.length() - 60); p.putString("vers", hist); }
+    String hist = p.getString("vers", ""); if (!hist.endsWith(VERSION)) { hist += (hist.length() ? ">" : ""); hist += VERSION; { int c = 0; for (int i = hist.length() - 1; i >= 0; i--) if (hist[i] == '>' && ++c == HIST_VERSIONES) { hist = hist.substring(i + 1); break; } }   // 2.0.51: las últimas 5
+      p.putString("vers", hist); }
     d += "Arranques contados en la NVS: " + String(nNvs) + " (versiones: " + hist + ")\n"; p.end(); }
   if (archivosListos()) { uint32_t nFs = 0; File f = LittleFS.open("/diag.txt", "r"); if (f) { nFs = f.parseInt(); f.close(); }
     nFs++; f = LittleFS.open("/diag.txt", "w"); if (f) { f.print(nFs); f.close(); }

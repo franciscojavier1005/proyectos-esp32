@@ -362,15 +362,15 @@ String historialArranquesHtml() {
     partes[n++] = lg.substring(c); lg = lg.substring(0, c);
     if (c == 0) break;
   }
-  String h = "<details class='hist' open><summary>📋 Historial de arranques y de la memoria (lo más reciente arriba)</summary>";
+  String h = "<details class='hist' open><summary>📋 Historial de las últimas 5 actualizaciones (lo más reciente arriba)</summary>";
   if (!n) h += "<pre class='hult'>Todavía no hay arranques anotados.</pre>";
   // 2.0.49 (pedido suyo): a la vista solo el último arranque; los anteriores quedan recogidos y se
   // despliegan con un toque en «Arranques anteriores»
   bool abierto = false;
   for (i = 0; i < n; i++) {
     String t = partes[i]; t.trim(); if (!t.length()) continue;
-    if (i == 0) { h += "<p class='hrot'>Último arranque</p><pre class='hult'>" + esc(t) + "</pre>"; continue; }
-    if (!abierto) { h += "<details class='hant2'><summary>Arranques anteriores (" + String(n - 1) + "): toque para verlos</summary>"; abierto = true; }
+    if (i == 0) { h += "<p class='hrot'>Versión actual (último arranque)</p><pre class='hult'>" + esc(t) + "</pre>"; continue; }
+    if (!abierto) { h += "<details class='hant2'><summary>Actualizaciones anteriores (" + String(n - 1) + "): toque para verlas</summary>"; abierto = true; }
     h += "<pre class='hant'>" + esc(t) + "</pre>";
   }
   if (abierto) h += "</details>";
