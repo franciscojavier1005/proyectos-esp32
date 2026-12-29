@@ -8,7 +8,7 @@
 #include <Update.h>
 #include <esp_ota_ops.h>
 #include <nvs.h>                 // 2.0.8: cuánto queda en la memoria de ajustes
-#include "web_graficas.h"   // 2.0.5: GRAFICAS_JS (se genera de web_src/graficas.js)   // 2.0.5: vuelta atrás si la versión nueva no arranca
+#include "web_graficas.h"   // 2.0.5: GRAFICAS_JS_GZ (2.0.51: comprimidas) (se genera de web_src/graficas.js)   // 2.0.5: vuelta atrás si la versión nueva no arranca
 #include "config.h"
 #include "ajustes.h"
 #include "avisos.h"
@@ -185,7 +185,8 @@ String memoriaProgramaTexto() {
   uint32_t prog = ESP.getSketchSize(), esp = part ? part->size : 0;
   String t = "Programa: " + String(prog / 1024) + " KB. Espacio para versiones nuevas: " + String(esp / 1024) + " KB";
   if (esp > prog) t += " (quedan " + String((esp - prog) / 1024) + " KB libres)";
-  t += ". Memoria RAM libre: " + String(ESP.getFreeHeap() / 1024) + " KB, bloque mayor " + String(ESP.getMaxAllocHeap() / 1024) + " KB.";
+  t += ". Memoria RAM libre: " + String(ESP.getFreeHeap() / 1024) + " KB, bloque mayor " + String(ESP.getMaxAllocHeap() / 1024) +
+       " KB, la menor desde que encendió " + String(ESP.getMinFreeHeap() / 1024) + " KB.";   // 2.0.51
   return t;
 }
 static String leerTextoUrl(const String& url, size_t maxLargo = 16) {
@@ -886,7 +887,8 @@ void webIniciar() {
   servidor.on("/silenciar", HTTP_POST, [] { if (!pedirClave()) return; silenciar(); silenciarAlerta(); servidor.sendHeader("Location", "/"); servidor.send(303); });
   // 1.4: imagen de la pantalla para el espejo (6 bytes de cabecera, la imagen y 1 byte de "apagada")
   servidor.on("/graficas.js", HTTP_GET, [] {     // 2.0.5: las gráficas de la página (curvas suaves)
-    servidor.sendHeader("Cache-Control", "max-age=86400"); servidor.send_P(200, "application/javascript", GRAFICAS_JS); });
+    servidor.sendHeader("Cache-Control", "max-age=86400"); servidor.sendHeader("Content-Encoding", "gzip");   // 2.0.51: comprimidas
+    servidor.send_P(200, "application/javascript", (const char*)GRAFICAS_JS_GZ, sizeof GRAFICAS_JS_GZ); });
   servidor.on("/cargar-ajustes", HTTP_POST, [] {   // 2.0.12: el archivo ajustes_placas.txt
     if (!pedirClave()) return;
     String txt = servidor.arg("archivo"), desc;

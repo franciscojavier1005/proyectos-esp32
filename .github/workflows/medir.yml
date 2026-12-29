@@ -21,7 +21,7 @@ jobs:
           NM=$(ls ~/.arduino15/packages/esp32/tools/esp-rv32/*/bin/riscv32-esp-elf-nm | head -1)
           SZ=$(ls ~/.arduino15/packages/esp32/tools/esp-rv32/*/bin/riscv32-esp-elf-size | head -1)
           mkdir -p medida
-          for car in Tablero_LCD12864_ST7920 Tablero_OLED13_SH1106; do
+          for car in Tablero_LCD12864_ST7920 Tablero_OLED13_SH1106 Tablero_OLED096_SSD1306; do
             arduino-cli compile --fqbn "$FQBN" --build-property "compiler.c.elf.extra_flags=-Wl,-Map=$PWD/medida/$car.map" --output-dir build/$car tablero/$car 2>&1 | tail -4
             $SZ -A build/$car/$car.ino.elf > medida/$car.secciones.txt
             $NM -S --size-sort -C build/$car/$car.ino.elf > medida/$car.nm.txt

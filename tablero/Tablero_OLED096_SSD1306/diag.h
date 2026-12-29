@@ -31,6 +31,10 @@ String diagMemoriaAhora() {
            ", urlgh=" + String(p.isKey("urlgh") ? "sí" : "no") + ", autogh=" + String(p.isKey("autogh") ? (p.getBool("autogh") ? "1" : "0") : "-") + "\n";
       p.end(); } else d += "tablero: la sección no existe o no abre\n"; }
   { Preferences p; if (p.begin("ota", true)) { d += "ota: prueba=" + String(p.getBool("prueba", false) ? "1" : "0") + ", arr=" + String(p.getInt("arr", 0)) + ", malo=" + p.getString("malo", "") + "\n"; p.end(); } }
+  // 2.0.51 (pedido suyo: que siempre quede memoria para actualizar): la RAM en cada arranque y
+  // en cada consulta, así el historial de las 5 actualizaciones muestra cómo va de una versión a otra
+  d += "RAM: libre " + String(ESP.getFreeHeap() / 1024) + " KB, bloque mayor " + String(ESP.getMaxAllocHeap() / 1024) +
+       " KB, la menor desde que encendió " + String(ESP.getMinFreeHeap() / 1024) + " KB; programa " + String(ESP.getSketchSize() / 1024) + " KB\n";
   bool fs = archivosListos();
   d += "LittleFS: " + String(fs ? "montado" : "NO montado");
   if (fs) { d += ", " + String((int)LittleFS.usedBytes()) + " de " + String((int)LittleFS.totalBytes()) + " bytes, respaldo.txt=";
